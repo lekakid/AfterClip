@@ -47,8 +47,6 @@ export function openSettings({ config, onSave }) {
   const seconds = el('input', { type: 'number', min: MIN_BUFFER_SECONDS, max: MAX_BUFFER_SECONDS, step: 5, value: config.bufferSeconds });
   const side = el('select', {}, ...SHORT_SIDES.map((s) => el('option', { value: s, textContent: sideLabel(s) })));
   side.value = String(config.outputShortSide); // loadConfig가 지원하는 값으로 맞춰 둔다
-  const bitrate = el('input', { type: 'number', min: 0, max: 100, step: 0.5, value: config.videoBitrate ? config.videoBitrate / 1e6 : 0 });
-  const bitrateHint = el('div', { className: 'hint' });
   const sizeHint = el('div', { className: 'hint' });
   const hkInput = el('input', { readOnly: true, title: '누른 뒤 원하는 키 조합을 누르세요' });
   const hkClear = el('button', { className: 'secondary', textContent: '끄기', type: 'button' });
@@ -88,21 +86,20 @@ export function openSettings({ config, onSave }) {
     showHotkey();
   });
 
-  // 비트레이트 자동값과 예상 버퍼 크기 안내 (가로 16:9 영상 기준)
+  // 해상도에 따른 비트레이트와 예상 버퍼 크기 안내 (가로 16:9 영상 기준)
   const refreshHints = () => {
     const s = Number(side.value);
-    const auto = autoBitrate(Math.round((s * 16) / 9 / 2) * 2, s);
-    bitrateHint.textContent = `0이면 자동: ${sideLabel(s)} 16:9 영상에서 ${mbps(auto)}`;
-    const bps = (Number(bitrate.value) * 1e6 || auto) + config.audioBitrate;
+    const video = autoBitrate(Math.round((s * 16) / 9 / 2) * 2, s);
+    const bps = video + config.audioBitrate;
     const sec = Number(seconds.value) || 0;
     const mb = Math.round((bps * sec) / 8 / 1048576);
     const over = mb > config.maxBufferMB;
     sizeHint.className = over ? 'hint warn' : 'hint';
     sizeHint.textContent = over
-      ? `예상 버퍼 약 ${mb}MB: 메모리 상한(${config.maxBufferMB}MB)에 걸려 약 ${Math.floor((sec * config.maxBufferMB) / mb)}초만 담김`
-      : `예상 버퍼 약 ${mb}MB (파일 크기와 비슷함)`;
+      ? `${mbps(video)}, 예상 버퍼 약 ${mb}MB: 메모리 상한(${config.maxBufferMB}MB)에 걸려 약 ${Math.floor((sec * config.maxBufferMB) / mb)}초만 담김`
+      : `${mbps(video)}, 예상 버퍼 약 ${mb}MB (파일 크기와 비슷함)`;
   };
-  for (const i of [seconds, side, bitrate]) i.addEventListener('input', refreshHints);
+  for (const i of [seconds, side]) i.addEventListener('input', refreshHints);
 
   const row = (label, control, ...hints) => el('div', { className: 'row' }, el('label', { textContent: label }), control, ...hints);
 
@@ -118,7 +115,6 @@ export function openSettings({ config, onSave }) {
       ...config,
       bufferSeconds: Math.round(clamp(Number(seconds.value), MIN_BUFFER_SECONDS, MAX_BUFFER_SECONDS, config.bufferSeconds)),
       outputShortSide: Number(side.value),
-      videoBitrate: Math.round(clamp(Number(bitrate.value), 0, 100, 0) * 10) / 10 * 1e6,
       hotkey,
       audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
       showOverlay: overlay.checked,
@@ -129,7 +125,6 @@ export function openSettings({ config, onSave }) {
   const reset = () => {
     seconds.value = DEFAULTS.bufferSeconds;
     side.value = String(DEFAULTS.outputShortSide);
-    bitrate.value = DEFAULTS.videoBitrate / 1e6;
     hotkey = DEFAULTS.hotkey;
     offset.value = DEFAULTS.audioOffsetMs;
     overlay.checked = DEFAULTS.showOverlay;
@@ -140,12 +135,11 @@ export function openSettings({ config, onSave }) {
   const box = el('div', { className: 'box', role: 'dialog', ariaLabel: 'ReplayRecorder 설정' },
     el('h2', { textContent: 'ReplayRecorder 설정' }),
     row('저장 길이 (초)', seconds, el('div', { className: 'hint', textContent: `${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)` })),
-    row('출력 해상도', side, el('div', { className: 'hint', textContent: '짧은 변 기준. 원본이 작으면 확대, 크면 축소' })),
-    row('영상 비트레이트 (Mbps)', bitrate, bitrateHint, sizeHint),
+    row('출력 해상도', side, el('div', { className: 'hint', textContent: '짧은 변 기준. 원본이 작으면 확대, 크면 축소' }), sizeHint),
     row('저장 단축키', el('div', { className: 'hk' }, hkInput, hkClear)),
     row('소리 싱크 보정 (ms)', offset, el('div', { className: 'hint', textContent: '+면 소리를 늦게, -면 빠르게' })),
     row('영상 위 버튼', el('label', {}, overlay, ' 영상 위에 녹화 상태와 저장 버튼 표시')),
-    el('p', { className: 'note', textContent: '해상도·비트레이트·싱크 보정을 바꾸면 녹화를 다시 시작해 지금까지 담긴 영상은 비워집니다.' }),
+    el('p', { className: 'note', textContent: '해상도·싱크 보정을 바꾸면 녹화를 다시 시작해 지금까지 담긴 영상은 비워집니다.' }),
     el('div', { className: 'buttons' },
       el('button', { className: 'secondary', textContent: '기본값', type: 'button', onclick: reset }),
       el('span', { className: 'space' }),

@@ -21,7 +21,7 @@ src/
   main.js            진입점. 모든 프레임에서 동작. 메뉴(저장, 설정, 상태 보기, 환경 점검)는 최상위만, 설정 변경 반영, 프레임 사이 명령 통로(GM 저장소)
   frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소)
   app.js             사용자 기능 연결: 저장, 단축키, 영상 위 버튼, 설정 창 (GM API는 넘겨받음 → 시험 페이지에서도 사용)
-  defaults.js        설정 기본값, 해상도 선택지, 자동 비트레이트 계산 (GM API 없음)
+  defaults.js        설정 기본값, 해상도 선택지(480/720/1080), 저장 길이 상한(5분), 비트레이트 계산(설정 없이 해상도로 정함), 예전 설정 보정 (GM API 없음)
   config.js          GM_getValue/GM_setValue로 설정 읽기·저장 (main.js 말고 '$' 모듈을 쓰는 유일한 곳)
   manager.js         녹화 대상 video 선택, 소스 교체(loadstart) 시 버퍼 비우고 새 세션
   replay-session.js  video 하나에 대한 상시 녹화 세션: 시계·캡처·인코더·링 버퍼 연결, MP4 내보내기, 상태

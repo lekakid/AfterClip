@@ -6,7 +6,7 @@ const TAG = '[ReplayRecorder]';
 const MIN_SIZE = 160; // 이보다 작은 영상(미리보기, 광고 썸네일 등)은 무시
 
 // 바뀌면 세션을 다시 시작해야 하는 설정 (인코더·캡처를 만들 때 쓰는 값)
-const RESTART_KEYS = ['outputShortSide', 'videoBitrate', 'audioBitrate', 'audioOffsetMs', 'keyFrameInterval', 'maxEncodeQueue'];
+const RESTART_KEYS = ['outputShortSide', 'audioBitrate', 'audioOffsetMs', 'keyFrameInterval', 'maxEncodeQueue'];
 
 const area = (v) => v.clientWidth * v.clientHeight;
 

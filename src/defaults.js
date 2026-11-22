@@ -3,7 +3,6 @@ export const DEFAULTS = {
   bufferSeconds: 30, // 저장할 길이(초), 최대 MAX_BUFFER_SECONDS
   maxBufferMB: 500, // 버퍼 메모리 상한(MB). 넘으면 오래된 부분부터 버림
   outputShortSide: 720, // 출력 해상도: 짧은 변 기준 (가로 1280x720, 세로 720x1280). 원본이 작으면 확대, 크면 축소. SHORT_SIDES 중 하나
-  videoBitrate: 0, // 목표 영상 비트레이트(bps). 0이면 출력 해상도에 맞춰 자동 (autoBitrate)
   keyFrameInterval: 1, // 키프레임 강제 간격(초) = 잘라내기 오차 상한
   maxEncodeQueue: 5, // 인코더 대기열이 이보다 길면 프레임을 버림
   audioBitrate: 128_000, // 소리 비트레이트(bps)
@@ -23,11 +22,12 @@ export const MAX_BUFFER_SECONDS = 300;
 export const MIN_BUFFER_SECONDS = 5;
 
 /**
- * 저장된 설정을 지금 지원하는 범위로 맞춘다 (예전 버전에서 고른 1440p·원본 크기, 5분 넘는 저장 길이 등).
+ * 저장된 설정을 지금 지원하는 범위로 맞춘다 (예전 버전에서 고른 1440p·원본 크기, 5분 넘는 저장 길이, 없어진 비트레이트 설정 등).
  * 해상도는 지원하는 값 중 가장 가까운 것 (원본 크기(0)는 가장 큰 1080p).
  */
 export function normalizeConfig(cfg) {
-  const out = { ...cfg };
+  // 지금 없는 항목(예전의 videoBitrate 등)은 버린다
+  const out = Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, k in cfg ? cfg[k] : DEFAULTS[k]]));
   if (!SHORT_SIDES.includes(out.outputShortSide)) {
     const want = Number(out.outputShortSide);
     out.outputShortSide = want > 0
@@ -45,7 +45,7 @@ export function normalizeConfig(cfg) {
 const BASE_BITRATE = 6_000_000;
 const BASE_PIXELS = 1280 * 720;
 
-/** 출력 크기에 맞춘 비트레이트(bps). 720p 6Mbps의 픽셀당 비트를 유지하고 0.1Mbps 단위로 맞춘다 */
+/** 영상 비트레이트(bps). 설정 항목은 없고 항상 출력 크기에 맞춰 정한다 (사용자 결정). 720p 6Mbps의 픽셀당 비트를 유지하고 0.1Mbps 단위로 맞춘다 */
 export function autoBitrate(width, height) {
   return Math.max(500_000, Math.round((BASE_BITRATE * (width * height)) / BASE_PIXELS / 100_000) * 100_000);
 }

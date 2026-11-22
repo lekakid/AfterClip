@@ -154,7 +154,7 @@ $('start').onclick = async () => {
     await video.play();
 
     let cfg = {
-      bufferSeconds: 30, maxBufferMB: 500, videoBitrate: 4e6, keyFrameInterval: 1,
+      bufferSeconds: 30, maxBufferMB: 500, keyFrameInterval: 1,
       maxEncodeQueue: 5, audioBitrate: 128000, audioOffsetMs: 0,
     };
     // ?fps0=60 : 시작 fps를 재지 않고 이 값으로 시작 (틀린 framerate를 녹화 중 고치는지 확인)
@@ -167,7 +167,7 @@ $('start').onclick = async () => {
     //   녹화가 끝나도 자동 저장하지 않으므로 버튼이나 단축키로 저장한다 (window.__app.save()도 됨)
     const UI = params.has('ui');
     if (UI) {
-      cfg = { ...DEFAULTS, ...cfg, videoBitrate: 0 };
+      cfg = { ...DEFAULTS, ...cfg };
       params.set('manager', '1');
     }
     // ?manager=1 : 실제 스크립트처럼 ReplayManager가 대상 선택·소스 교체를 처리

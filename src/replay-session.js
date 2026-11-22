@@ -85,8 +85,8 @@ export class ReplaySession {
     // 30으로 시작하고, 실제로 더 많이 받으면 #watchFps()가 60으로 올린다 (내리지는 않는다).
     this.fps = cfg.initialFps ?? 30; // initialFps: 시험용
     this.fpsChanges = 0;
-    // videoBitrate가 0이면 출력 크기에 맞춰 정한다 (720p 6Mbps 기준)
-    this.bitrate = cfg.videoBitrate || autoBitrate(this.width, this.height);
+    // 비트레이트는 출력 크기에 맞춰 정한다 (720p 6Mbps 기준)
+    this.bitrate = autoBitrate(this.width, this.height);
     const config = await pickAvcConfig({ width: this.width, height: this.height, bitrate: this.bitrate, framerate: this.fps });
     if (this.state !== 'starting') return; // 준비 중에 stop() 됨
     if (!config) return this.#fatal(new Error(`${this.width}x${this.height}에서 쓸 수 있는 H.264 설정이 없음`));

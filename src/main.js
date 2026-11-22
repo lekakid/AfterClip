@@ -1,4 +1,4 @@
-import { GM_registerMenuCommand } from '$';
+import { GM_registerMenuCommand, GM_setClipboard } from '$';
 import { loadConfig } from './config.js';
 import { downloadBuffer, makeFileName } from './exporter.js';
 import { inspectMp4 } from './diagnose.js';
@@ -23,12 +23,32 @@ if (window.top === window.self) {
     try {
       const { buffer, info, snapshot } = await manager.exportMp4();
       downloadBuffer(buffer, makeFileName('mp4'));
+      // 진단 로그는 MP4를 다시 읽어 분석한 뒤 완성된다. 복사 버튼은 그때까지 기다렸다가 복사한다.
+      const logReady = inspectMp4(buffer)
+        .catch((e) => ({ error: `${e.name}: ${e.message}` }))
+        .then((mp4) => {
+          const log = JSON.stringify({ version: VERSION, info, snapshot, mp4 }, null, 2);
+          console.log(TAG, '저장 (진단용 전체 결과)', log);
+          return log;
+        });
       toast(
-        `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioNote ? `\n⚠ ${info.audioNote}` : ''}`,
-        { error: !!info.audioNote, duration: info.audioNote ? 8000 : 4000 },
+        `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioNote ? `\n⚠ ${info.audioNote}` : ''}\n진단 로그를 클립보드에 복사할까요?`,
+        {
+          error: !!info.audioNote,
+          duration: 20000,
+          actions: [
+            {
+              label: '로그 복사',
+              onClick: async () => {
+                GM_setClipboard(await logReady, 'text');
+                toast('진단 로그를 클립보드에 복사함');
+              },
+            },
+            { label: '닫기', secondary: true, onClick: () => {} },
+          ],
+        },
       );
-      const mp4 = await inspectMp4(buffer).catch((e) => ({ error: `${e.name}: ${e.message}` }));
-      console.log(TAG, '저장 (진단용 전체 결과)', JSON.stringify({ version: VERSION, info, snapshot, mp4 }, null, 2));
+      await logReady;
     } catch (e) {
       console.error(TAG, '저장 실패', e);
       toast(`저장 실패: ${e.message}`, { error: true });

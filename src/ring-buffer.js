@@ -16,6 +16,7 @@ export class ReplayBuffer {
     this.audio = [];
     this.videoBytes = 0;
     this.audioBytes = 0;
+    this.videoFrom = null; // alignTo() 뒤, 이 시각 이후의 키프레임이 올 때까지 영상을 받지 않는다
   }
 
   get bytes() {
@@ -29,6 +30,10 @@ export class ReplayBuffer {
 
   pushVideo(packet) {
     if (packet.type === 'key') {
+      if (this.videoFrom !== null) {
+        if (packet.timestamp < this.videoFrom) return;
+        this.videoFrom = null;
+      }
       this.gops.push({ start: packet.timestamp, end: packet.timestamp, bytes: 0, packets: [] });
       this.#evict();
     }
@@ -41,27 +46,68 @@ export class ReplayBuffer {
   }
 
   pushAudio(packet) {
-    if (!this.gops.length) return;
     this.audio.push(packet);
     this.audioBytes += packet.byteLength;
+    // 첫 키프레임 전: 영상 인코더 지연 때문에 같은 시각의 소리가 먼저 도착하므로 버리지 않고 들고 있는다.
+    // 키프레임이 오면 #evict()가 그보다 앞선 소리를 버린다. 영상이 오지 않는 동안 쌓이지 않게 2초만 둔다.
+    if (!this.gops.length) {
+      let n = 0;
+      while (n < this.audio.length && this.audio[n].timestamp < packet.timestamp - 2) {
+        this.audioBytes -= this.audio[n].byteLength;
+        n++;
+      }
+      if (n) this.audio.splice(0, n);
+    }
   }
 
   /**
    * 최근 seconds초를 꺼낸다. 시작은 그 시각 이전의 마지막 키프레임이라 실제 길이는
    * seconds 이상, seconds + 키프레임 간격 이하가 된다.
    */
-  snapshot(seconds = this.maxSeconds) {
-    if (!this.gops.length) return null;
-    const cutoff = this.gops.at(-1).end - seconds;
-    let i = this.gops.length - 1;
+  snapshot(seconds = this.maxSeconds, until = Infinity) {
+    // until 이후에 시작하는 GOP는 뺀다 (뒤쪽은 키프레임이 필요 없으니 마지막 GOP는 패킷 단위로 자른다)
+    let last = this.gops.length - 1;
+    while (last > 0 && this.gops[last].start >= until) last--;
+    if (last < 0) return null;
+    const end = Math.min(this.gops[last].end, until);
+    const cutoff = end - seconds;
+    let i = last;
     while (i > 0 && this.gops[i].start > cutoff) i--;
-    const gops = this.gops.slice(i);
+    const gops = this.gops.slice(i, last + 1);
     const start = gops[0].start;
     return {
-      video: gops.flatMap((g) => g.packets),
-      audio: this.audio.filter((p) => p.timestamp >= start),
-      duration: gops.at(-1).end - start,
+      video: gops.flatMap((g) => g.packets).filter((p) => p.timestamp < until),
+      audio: this.audio.filter((p) => p.timestamp >= start && p.timestamp < end),
+      duration: end - start,
     };
+  }
+
+  /** 지금까지 담긴 영상의 끝 시각(초). 없으면 null */
+  get videoEnd() {
+    return this.gops.length ? this.gops.at(-1).end : null;
+  }
+
+  /** 지금까지 담긴 소리의 끝 시각(초). 없으면 null */
+  get audioEnd() {
+    const a = this.audio.at(-1);
+    return a ? a.timestamp + a.duration : null;
+  }
+
+  /**
+   * 지금까지의 영상을 버리고 t초 이후의 키프레임부터 다시 받는다.
+   * 소리가 영상보다 늦게 시작할 때 영상 시작을 소리에 맞추려고 쓴다. 그동안 소리는 계속 받는다.
+   * (pushAudio는 영상이 없을 때도 소리를 받으므로 따로 처리할 것이 없다)
+   */
+  alignTo(t) {
+    this.gops = [];
+    this.videoBytes = 0;
+    this.videoFrom = t;
+  }
+
+  /** 영상만 비운다 (인코더 설정이 바뀌어 이전 패킷과 함께 묶을 수 없을 때). 앞선 소리는 다음 키프레임 때 정리된다 */
+  dropVideo() {
+    this.gops = [];
+    this.videoBytes = 0;
   }
 
   clear() {
@@ -69,6 +115,7 @@ export class ReplayBuffer {
     this.audio = [];
     this.videoBytes = 0;
     this.audioBytes = 0;
+    this.videoFrom = null;
   }
 
   #evict() {

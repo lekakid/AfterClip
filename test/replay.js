@@ -57,10 +57,23 @@ async function makeClip(rate = 48000, channels = 2) {
   }
   await as.add(audio);
 
+  // ?noise=1 : 배경을 매 프레임 바뀌는 노이즈로 채움 (인코더가 비트레이트를 다 쓰게 해서 actualMbps를 볼 수 있게)
+  const noise = params.has('noise') ? new OffscreenCanvas(W / 4, H / 4) : null;
+  const nctx = noise?.getContext('2d');
+  const nimg = noise ? nctx.createImageData(W / 4, H / 4) : null;
+  if (noise) ctx.imageSmoothingEnabled = false;
+
   for (let i = 0; i < CLIP_SEC * FPS; i++) {
     const t = i / FPS;
-    ctx.fillStyle = Math.floor(t) % 2 ? '#123' : '#321';
-    ctx.fillRect(0, 0, W, H);
+    if (noise) {
+      const px = new Uint32Array(nimg.data.buffer);
+      for (let k = 0; k < px.length; k++) px[k] = (Math.random() * 0xffffff) | 0xff000000;
+      nctx.putImageData(nimg, 0, 0);
+      ctx.drawImage(noise, 0, 0, W, H);
+    } else {
+      ctx.fillStyle = Math.floor(t) % 2 ? '#123' : '#321';
+      ctx.fillRect(0, 0, W, H);
+    }
     ctx.fillStyle = '#fff';
     ctx.font = 'bold 96px monospace';
     ctx.fillText(t.toFixed(2), 40, 200);
@@ -88,6 +101,8 @@ $('start').onclick = async () => {
       bufferSeconds: 30, maxBufferMB: 500, videoBitrate: 4e6, keyFrameInterval: 1,
       maxEncodeQueue: 5, audioBitrate: 128000, audioOffsetMs: 0,
     };
+    // ?fps0=60 : 시작 fps를 재지 않고 이 값으로 시작 (틀린 framerate를 녹화 중 고치는지 확인)
+    if (params.has('fps0')) cfg.initialFps = Number(params.get('fps0'));
     // ?manager=1 : 실제 스크립트처럼 ReplayManager가 대상 선택·소스 교체를 처리
     const manager = params.has('manager') ? new ReplayManager({ getConfig: () => cfg }) : null;
     let direct = null;

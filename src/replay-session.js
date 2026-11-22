@@ -9,6 +9,8 @@ import { analyzePackets } from './diagnose.js';
 
 const TAG = '[ReplayRecorder]';
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
+// 소리가 영상보다 이만큼(초) 넘게 늦게 시작하면 영상을 잘라 맞추지 않는다 (소리가 원래 늦게 붙는 영상)
+const MAX_ALIGN_SEC = 2;
 
 /** 원본 비율을 유지하며 짧은 변을 shortSide에 맞춘 출력 크기 (짝수) */
 export function outputSize(srcW, srcH, shortSide = 720) {
@@ -43,7 +45,11 @@ export class ReplaySession {
     // 녹화 중에 원본 화질이 바뀌어도 출력 크기는 그대로이고, 프레임만 이 크기로 맞춰 그린다.
     ({ width: this.width, height: this.height } = outputSize(video.videoWidth, video.videoHeight, cfg.outputShortSide));
     this.sourceSize = `${video.videoWidth}x${video.videoHeight}`;
-    const config = await pickAvcConfig({ width: this.width, height: this.height, bitrate: cfg.videoBitrate });
+    // 하드웨어 인코더는 framerate로 프레임당 비트를 정하므로 실제와 다르면 비트레이트가 그 비율만큼 어긋난다.
+    // 30으로 시작하고, 실제로 더 많이 받으면 #watchFps()가 60으로 올린다 (내리지는 않는다).
+    this.fps = cfg.initialFps ?? 30; // initialFps: 시험용
+    this.fpsChanges = 0;
+    const config = await pickAvcConfig({ width: this.width, height: this.height, bitrate: cfg.videoBitrate, framerate: this.fps });
     if (this.state !== 'starting') return; // 준비 중에 stop() 됨
     if (!config) return this.#fatal(new Error(`${this.width}x${this.height}에서 쓸 수 있는 H.264 설정이 없음`));
     this.encoderConfig = config;
@@ -53,17 +59,31 @@ export class ReplaySession {
       config,
       keyFrameInterval: cfg.keyFrameInterval,
       maxQueue: cfg.maxEncodeQueue,
-      onPacket: (p) => this.buffer.pushVideo(p),
+      onPacket: (p) => {
+        this.buffer.pushVideo(p);
+        this.#alignStart();
+      },
+      onConfigChange: () => {
+        console.log(TAG, '인코더 설정이 바뀌어 이전 영상을 버림');
+        this.buffer.dropVideo();
+      },
       onError: (e) => this.#fatal(e),
     });
     this.audioEncoder = new AudioEncoderWrapper({
       bitrate: cfg.audioBitrate,
-      onPacket: (p) => this.buffer.pushAudio(p),
+      onPacket: (p) => {
+        this.firstAudioTs ??= p.timestamp;
+        this.#alignStart();
+        this.buffer.pushAudio(p);
+      },
       onError: (e) => this.#audioFail(e),
     });
 
     this.videoSource = new VideoFrameSource(video, this.clock, { width: this.width, height: this.height }, {
-      onFrame: (f) => this.videoEncoder.encode(f),
+      onFrame: (f) => {
+        this.videoEncoder.encode(f);
+        this.#watchFps(f.timestamp);
+      },
       onError: (e) => this.#fatal(e),
     });
     if (AudioTrackSource.isSupported(video)) {
@@ -79,7 +99,7 @@ export class ReplaySession {
     }
     this.videoSource.start();
     this.state = 'recording';
-    console.log(TAG, '상시 녹화 시작', `${config.codec} ${this.width}x${this.height}`, video);
+    console.log(TAG, '상시 녹화 시작', `${config.codec} ${this.width}x${this.height} ${this.fps}fps`, video);
   }
 
   stop() {
@@ -95,7 +115,12 @@ export class ReplaySession {
 
   /** 최근 seconds초를 MP4로 묶어 돌려준다 (녹화는 계속된다) */
   async exportMp4(seconds = this.cfg.bufferSeconds) {
-    const snap = this.buffer.snapshot(seconds);
+    // 소리는 캡처·인코딩을 거치며 영상보다 늦게 들어오므로, 저장을 요청한 시점의 영상 끝까지
+    // 소리가 들어오길 최대 1초 기다린 뒤 그 시점에서 자른다 (기다리는 동안 들어온 영상은 넣지 않는다)
+    const until = this.buffer.videoEnd;
+    if (until === null) throw new Error('아직 녹화된 영상이 없음');
+    const waitedMs = await this.#waitAudio(until, 1000);
+    const snap = this.buffer.snapshot(seconds, until);
     if (!snap || !snap.video.length) throw new Error('아직 녹화된 영상이 없음');
 
     const audioConfig = this.audioEncoder.decoderConfig;
@@ -114,6 +139,7 @@ export class ReplaySession {
       },
       info: {
         requestedSec: seconds,
+        audioWaitMs: waitedMs, // 저장 시 소리가 따라오길 기다린 시간
         durationSec: +snap.duration.toFixed(2),
         hasAudio: !!audioConfig && snap.audio.length > 0,
         audioNote: this.#audioNote(snap, audioConfig),
@@ -129,6 +155,11 @@ export class ReplaySession {
     return {
       state: this.state,
       size: `${this.width}x${this.height}`,
+      fps: this.fps ?? null, // 인코더에 준 framerate (30으로 시작, 더 많이 받으면 60)
+      fpsChanges: this.fpsChanges ?? 0, // 녹화 중 framerate를 올린 횟수 (0 또는 1)
+      // 버퍼에 실제로 담긴 fps. fps와 크게 다르면 actualMbps가 그 비율만큼 어긋난다
+      capturedFps: dur > 0 ? +(this.buffer.gops.reduce((n, g) => n + g.packets.length, 0) / dur).toFixed(1) : 0,
+      alignedSec: this.alignedSec ?? 0, // 소리 시작에 맞추려고 잘라 낸 영상 앞부분(초)
       sourceSize: `${this.video.videoWidth}x${this.video.videoHeight}`, // 지금 원본 해상도
       startSourceSize: this.sourceSize, // 녹화 시작 때 원본 해상도
       bufferedSec: +dur.toFixed(1),
@@ -153,6 +184,17 @@ export class ReplaySession {
     };
   }
 
+  /** 소리가 until(초)까지 들어오길 최대 timeoutMs 기다리고, 기다린 시간(ms)을 돌려준다 */
+  async #waitAudio(until, timeoutMs) {
+    const t0 = performance.now();
+    // 소리를 녹화하지 않거나 아직 한 번도 안 들어왔으면 기다리지 않는다
+    if (this.audioError || !this.audioSource || this.buffer.audioEnd === null) return 0;
+    while (performance.now() - t0 < timeoutMs && this.buffer.audioEnd < until - 0.025) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    return Math.round(performance.now() - t0);
+  }
+
   /** 저장한 파일에 소리가 없거나 부족할 때, 사용자에게 보여 줄 이유 (정상이면 null) */
   #audioNote(snap, audioConfig) {
     if (this.audioError) return `소리 녹화 실패: ${this.audioError.message}`;
@@ -164,6 +206,49 @@ export class ReplaySession {
     if (covered < snap.duration - 2) return `소리가 일부만 있음 (${covered.toFixed(1)}초 / ${snap.duration.toFixed(1)}초)`;
     if (d.recentPeak === 0) return '최근 소리가 무음으로 들어오고 있음';
     return null;
+  }
+
+  /**
+   * 최근 1.5초 동안 실제로 받은 fps를 0.5초마다 확인해, framerate보다 20% 넘게 많이 받으면
+   * framerate를 60으로 올려 인코더를 다시 설정한다. 받는 fps는 페이지가 바쁘면 아래로만 흔들리므로
+   * (프레임 콜백은 새 프레임이 나올 때만 불린다) 한 번 올리면 내리지 않는다.
+   * 타임스탬프는 재생 시계 기준이라 일시정지·멈춤 구간은 셈에 들어가지 않는다.
+   */
+  #watchFps(tsUs) {
+    if (this.fps >= 60) return;
+    const w = (this.fpsWindow ??= []);
+    w.push(tsUs);
+    while (w[0] < tsUs - 1.5e6) w.shift();
+    if (tsUs - (this.lastFpsCheckUs ?? -Infinity) < 0.5e6) return;
+    this.lastFpsCheckUs = tsUs;
+    if (tsUs - w[0] < 1.2e6) return;
+    const fps = (w.length - 1) / ((tsUs - w[0]) / 1e6);
+    if (fps <= this.fps * 1.2) return;
+    this.fpsChanges++;
+    console.log(TAG, `받는 fps ${fps.toFixed(1)} → framerate ${this.fps} → 60, 인코더 다시 설정`);
+    this.fps = 60;
+    this.fpsWindow = null;
+    this.encoderConfig = { ...this.encoderConfig, framerate: 60 };
+    this.videoEncoder.reconfigure(this.encoderConfig);
+  }
+
+  /**
+   * 첫 소리 패킷이 영상 시작보다 늦으면, 그 전 영상을 버리고 소리 시각 이후 첫 프레임을
+   * 키프레임으로 만들어 영상을 거기서 다시 시작한다. 저장 파일의 앞부분에 소리 없는 구간이 생기지 않는다.
+   * 인코더 지연 때문에 어느 쪽 첫 패킷이 먼저 도착할지 모르므로, 둘 다 도착한 뒤 한 번만 판단한다.
+   * 소리가 더 이르면 MP4로 묶을 때 앞선 소리를 버려 맞춘다.
+   */
+  #alignStart() {
+    if (this.aligned) return;
+    const audioStart = this.firstAudioTs;
+    const videoStart = this.buffer.gops[0]?.start;
+    if (audioStart === undefined || videoStart === undefined) return;
+    this.aligned = true;
+    const lead = audioStart - videoStart;
+    if (lead <= 0.01 || lead > MAX_ALIGN_SEC) return;
+    this.buffer.alignTo(audioStart);
+    this.videoEncoder.forceKeyFrom(audioStart * 1e6);
+    this.alignedSec = +lead.toFixed(3);
   }
 
   #fatal(e) {

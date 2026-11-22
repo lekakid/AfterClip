@@ -3,6 +3,8 @@ import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource 
 import { ReplaySession } from '../src/replay-session.js';
 import { ReplayManager } from '../src/manager.js';
 import { inspectMp4 } from '../src/diagnose.js';
+import { DEFAULTS } from '../src/defaults.js';
+import { createApp } from '../src/app.js';
 
 const params = new URLSearchParams(location.search);
 const RECORD_SEC = Number(params.get('record') ?? 45); // 녹화할 시간
@@ -97,17 +99,39 @@ $('start').onclick = async () => {
     video.volume = 0.2;
     await video.play();
 
-    const cfg = {
+    let cfg = {
       bufferSeconds: 30, maxBufferMB: 500, videoBitrate: 4e6, keyFrameInterval: 1,
       maxEncodeQueue: 5, audioBitrate: 128000, audioOffsetMs: 0,
     };
     // ?fps0=60 : 시작 fps를 재지 않고 이 값으로 시작 (틀린 framerate를 녹화 중 고치는지 확인)
     if (params.has('fps0')) cfg.initialFps = Number(params.get('fps0'));
+    // ?ui=1 : 사용자 기능(영상 위 버튼, 단축키, 설정 창)까지 붙인다. 설정은 메모리에만 둔다.
+    //   녹화가 끝나도 자동 저장하지 않으므로 버튼이나 단축키로 저장한다 (window.__app.save()도 됨)
+    const UI = params.has('ui');
+    if (UI) {
+      cfg = { ...DEFAULTS, ...cfg, videoBitrate: 0 };
+      params.set('manager', '1');
+    }
     // ?manager=1 : 실제 스크립트처럼 ReplayManager가 대상 선택·소스 교체를 처리
     const manager = params.has('manager') ? new ReplayManager({ getConfig: () => cfg }) : null;
     let direct = null;
     if (manager) {
       manager.init();
+      if (UI) {
+        window.__app = createApp({
+          manager,
+          version: 'test',
+          loadConfig: () => ({ ...cfg }),
+          saveConfig: (next) => ({ ...Object.assign(cfg, next) }),
+          copyText: (t) => navigator.clipboard.writeText(t).catch(() => {}),
+          download: (buffer) => ($('out').src = URL.createObjectURL(new Blob([buffer], { type: 'video/mp4' }))),
+          onSaved: ({ info, snapshot, mp4 }) => {
+            window.__result = { info, snapshot, mp4, sourceTime: video.currentTime };
+            $('log').textContent = '';
+            log(window.__result);
+          },
+        });
+      }
     } else {
       direct = new ReplaySession(video, cfg, { onFatal: (e) => log(`치명적 오류: ${e}`) });
       await direct.start();
@@ -150,6 +174,10 @@ $('start').onclick = async () => {
     }
 
     if (loadTimer) clearInterval(loadTimer);
+    if (UI) {
+      status('녹화 계속 중: 영상 위 버튼이나 단축키로 저장');
+      return;
+    }
     const { buffer, info, snapshot } = await (manager ? manager.exportMp4() : direct.exportMp4());
     if (manager) info.managerStats = manager.stats;
     const mp4 = await inspectMp4(buffer);

@@ -1,11 +1,8 @@
+import { createLayer } from './layer.js';
+
 /**
- * 페이지를 멈추지 않는 알림 (alert는 메인 스레드를 막아 녹화를 끊는다).
- * Shadow DOM으로 페이지 CSS와 격리한다.
- * YouTube 등은 Trusted Types로 innerHTML 대입을 막으므로 DOM을 직접 만든다.
- *
- * 페이지 위에 확실히 보이도록 두 가지를 한다.
- * - Popover API(manual)로 최상위 레이어에 올린다. z-index 경쟁이나 페이지의 쌓임 맥락에 묻히지 않는다.
- * - 전체 화면 중에는 전체 화면 요소 안에 붙인다. 그 밖의 요소는 전체 화면에서 그려지지 않기 때문이다.
+ * 페이지를 멈추지 않는 알림 (alert는 메인 스레드를 막아 녹화를 끊는다). 오른쪽 아래에 쌓인다.
+ * 띄우는 방식은 ui/layer.js 참고.
  */
 const CSS = `
   .wrap { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
@@ -19,47 +16,22 @@ const CSS = `
   button.secondary { background: rgba(255,255,255,.18); }
 `;
 
-// popover 기본 스타일(가운데 정렬, 테두리, 배경)을 지우고 오른쪽 아래에 둔다
-const HOST_CSS = 'position:fixed;z-index:2147483647;inset:auto 16px 16px auto;margin:0;padding:0;border:0;'
-  + 'background:transparent;overflow:visible;pointer-events:none;width:auto;height:auto;';
-
-let host = null;
+let layer = null;
 let wrap = null;
 
 function container() {
-  const parent = document.fullscreenElement ?? document.documentElement;
-  if (!host) {
-    host = document.createElement('replay-recorder-toast');
-    host.style.cssText = HOST_CSS;
-    if ('popover' in host) host.popover = 'manual';
-    const root = host.attachShadow({ mode: 'open' });
-    const style = document.createElement('style');
-    style.textContent = CSS;
+  if (!layer) {
+    layer = createLayer('replay-recorder-toast', { hostCss: 'inset:auto 16px 16px auto;pointer-events:none;', css: CSS, isolate: true });
     wrap = document.createElement('div');
     wrap.className = 'wrap';
-    root.append(style, wrap);
+    layer.root.append(wrap);
   }
-  if (host.parentNode !== parent) parent.append(host);
-  // 다시 띄워서 다른 최상위 레이어 요소(전체 화면, 페이지의 popover)보다 위에 오게 한다
-  if (host.popover) {
-    try {
-      if (host.matches(':popover-open')) host.hidePopover();
-      host.showPopover();
-    } catch {
-      // popover를 못 쓰면 z-index로만 띄운다
-    }
-  }
+  layer.show();
   return wrap;
 }
 
 function hideIfEmpty() {
-  if (host && !wrap.childElementCount && host.popover) {
-    try {
-      host.hidePopover();
-    } catch {
-      // 이미 닫힘
-    }
-  }
+  if (layer && !wrap.childElementCount) layer.hide();
 }
 
 /**

@@ -6,6 +6,7 @@ import { AudioEncoderWrapper } from './encode/audio-encoder.js';
 import { ReplayBuffer } from './ring-buffer.js';
 import { muxMp4 } from './mux/mp4.js';
 import { analyzePackets } from './diagnose.js';
+import { autoBitrate } from './defaults.js';
 
 const TAG = '[ReplayRecorder]';
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
@@ -49,7 +50,9 @@ export class ReplaySession {
     // 30으로 시작하고, 실제로 더 많이 받으면 #watchFps()가 60으로 올린다 (내리지는 않는다).
     this.fps = cfg.initialFps ?? 30; // initialFps: 시험용
     this.fpsChanges = 0;
-    const config = await pickAvcConfig({ width: this.width, height: this.height, bitrate: cfg.videoBitrate, framerate: this.fps });
+    // videoBitrate가 0이면 출력 크기에 맞춰 정한다 (720p 6Mbps 기준)
+    this.bitrate = cfg.videoBitrate || autoBitrate(this.width, this.height);
+    const config = await pickAvcConfig({ width: this.width, height: this.height, bitrate: this.bitrate, framerate: this.fps });
     if (this.state !== 'starting') return; // 준비 중에 stop() 됨
     if (!config) return this.#fatal(new Error(`${this.width}x${this.height}에서 쓸 수 있는 H.264 설정이 없음`));
     this.encoderConfig = config;
@@ -99,7 +102,24 @@ export class ReplaySession {
     }
     this.videoSource.start();
     this.state = 'recording';
-    console.log(TAG, '상시 녹화 시작', `${config.codec} ${this.width}x${this.height} ${this.fps}fps`, video);
+    console.log(TAG, '상시 녹화 시작', `${config.codec} ${this.width}x${this.height} ${this.fps}fps ${this.bitrate / 1e6}Mbps`, video);
+  }
+
+  /** 저장 길이·메모리 상한은 녹화를 다시 시작하지 않고 바꾼다 (줄이면 다음 키프레임 때 오래된 부분을 버림) */
+  setLimits({ bufferSeconds, maxBufferMB }) {
+    this.cfg = { ...this.cfg, bufferSeconds, maxBufferMB };
+    this.buffer.maxSeconds = bufferSeconds;
+    this.buffer.maxBytes = maxBufferMB * 1024 * 1024;
+  }
+
+  /** 영상 위 표시용 간단한 상태 (자주 불리므로 가볍게) */
+  brief() {
+    return {
+      state: this.state,
+      bufferedSec: this.buffer.duration,
+      targetSec: this.cfg.bufferSeconds,
+      audioOk: !this.audioError && !!this.audioSource,
+    };
   }
 
   stop() {
@@ -155,6 +175,7 @@ export class ReplaySession {
     return {
       state: this.state,
       size: `${this.width}x${this.height}`,
+      bitrateMbps: this.bitrate ? this.bitrate / 1e6 : null, // 인코더에 준 목표 비트레이트
       fps: this.fps ?? null, // 인코더에 준 framerate (30으로 시작, 더 많이 받으면 60)
       fpsChanges: this.fpsChanges ?? 0, // 녹화 중 framerate를 올린 횟수 (0 또는 1)
       // 버퍼에 실제로 담긴 fps. fps와 크게 다르면 actualMbps가 그 비율만큼 어긋난다

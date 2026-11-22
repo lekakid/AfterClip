@@ -7,6 +7,7 @@
 - 응답, 코드 주석, 화면 문구, 커밋 메시지는 한국어로 쓴다.
 - UI 라이브러리는 쓰지 않는다. 외부 의존성은 Mediabunny만 쓴다 (추가하려면 먼저 묻는다).
 - 기능을 고친 뒤에는 `test/replay.html`로 재현·검증하고, 수치(길이, 빈 구간, 삐 소리 간격)로 확인한다.
+- 브라우저 시험을 시작하기 전에 사용자에게 Claude 앱의 브라우저 창을 열어 달라고 먼저 요청하고, 열렸다고 하면 시작한다. 창이 숨겨져 있으면 프레임이 드물게 담겨 수치를 믿을 수 없다 (아래 참고).
 - 커밋과 푸시는 요청받았을 때만 한다.
 
 ## 명령
@@ -17,8 +18,10 @@
 ## 구조
 ```
 src/
-  main.js            진입점. 최상위 프레임에서만 동작. Tampermonkey 메뉴(저장, 상태 보기, 환경 점검)
-  config.js          설정 기본값과 GM_getValue/GM_setValue ('$' 모듈을 쓰는 유일한 곳)
+  main.js            진입점. 최상위 프레임에서만 동작. Tampermonkey 메뉴(저장, 설정, 상태 보기, 환경 점검), 다른 탭 설정 변경 반영
+  app.js             사용자 기능 연결: 저장, 단축키, 영상 위 버튼, 설정 창 (GM API는 넘겨받음 → 시험 페이지에서도 사용)
+  defaults.js        설정 기본값, 해상도 선택지, 자동 비트레이트 계산 (GM API 없음)
+  config.js          GM_getValue/GM_setValue로 설정 읽기·저장 (main.js 말고 '$' 모듈을 쓰는 유일한 곳)
   manager.js         녹화 대상 video 선택, 소스 교체(loadstart) 시 버퍼 비우고 새 세션
   replay-session.js  video 하나에 대한 상시 녹화 세션: 시계·캡처·인코더·링 버퍼 연결, MP4 내보내기, 상태
   ring-buffer.js     GOP 단위로 인코딩된 패킷 보관, 최근 N초 꺼내기
@@ -33,7 +36,11 @@ src/
   exporter.js        파일 이름, 다운로드
   diagnose.js        패킷 분석, MP4 다시 읽어 검증 (진단용)
   probe.js           환경 점검 메뉴 (진단용)
+  ui/layer.js        Shadow DOM + popover 최상위 층 (전체 화면 대응, 입력이 페이지로 새지 않게)
   ui/toast.js        페이지를 멈추지 않는 알림
+  ui/overlay.js      영상 오른쪽 위 녹화 상태·저장·설정 버튼 (영상 위에서 마우스를 움직일 때만)
+  ui/settings.js     설정 창
+  ui/hotkey.js       단축키 문자열('Alt+KeyS', e.code 기준)과 전역 단축키
 test/replay.html     개발 서버용 재현 시험 페이지
 ```
 
@@ -48,6 +55,7 @@ test/replay.html     개발 서버용 재현 시험 페이지
 | `load=250&every=400` | 400ms마다 250ms짜리 긴 작업 (YouTube 같은 무거운 페이지 흉내) |
 | `switchAt=20&switchRate=44100&switchCh=2` | 20초 시점에 소리 형식이 다른 영상으로 소스 교체 |
 | `gapAt=20&gapSec=5` | 20초 시점에 소리만 5초 끊김 |
+| `ui=1` | 영상 위 버튼·단축키·설정 창까지 붙임 (`manager=1` 포함). 자동 저장하지 않으므로 버튼·단축키·`window.__app.save()`로 저장 |
 
 결과는 `window.__result`(저장 정보, 패킷 분석, MP4 재분석)와 `await window.__beeps()`(디코딩한 소리의 삐 소리 개수와 간격. `oddIntervals`가 비어 있으면 정상)로 확인한다.
 테스트 페이지에서는 GM API가 없으므로 `ReplayManager`에 `getConfig`를 넣어 준다.
@@ -60,6 +68,7 @@ test/replay.html     개발 서버용 재현 시험 페이지
 - **44.1kHz 캡처 트랙은 512샘플(11.6ms) 조각에 20ms 단위로 끊긴 타임스탬프가 붙어** 조각마다 ±20ms씩 흔들린다. 소리 위치는 받은 샘플 수로 이어 가고, 타임스탬프는 60ms 넘게 벌어질 때만 빠진 구간으로 본다.
 - **video 소스가 바뀌면 `captureStream` 스트림에 새 소리 트랙이 추가되고, 이전 트랙은 `live`인 채 데이터만 끊긴다.** 새 트랙이 생기면 갈아타야 한다. 캡처 트랙의 샘플레이트는 원본을 따른다 (44.1kHz 소스면 44.1kHz).
 - **`alert()`는 메인 스레드를 막아 녹화를 끊는다.** 알림은 `ui/toast.js`를 쓴다.
+- **Claude 앱 브라우저 창이 숨겨져 있으면** 프레임 콜백이 드물게 와서(30초에 100여 장) 화면 갱신·CSS 전환도 멈춘다. 프레임 수·fps 관련 수치는 창이 보일 때 잰다.
 - **YouTube는 Trusted Types를 써서 `innerHTML` 대입이 막힌다.** DOM은 `createElement`로 만든다.
 - **YouTube는 페이지 CSP 때문에 blob URL로 AudioWorklet 모듈을 불러올 수 없다.**
 - 1080p 하드웨어 H.264(`avc1.640033`)는 설정 비트레이트를 거의 그대로 따른다 (8Mbps 설정 → 실측 7.83Mbps).

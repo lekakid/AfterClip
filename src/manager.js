@@ -5,6 +5,9 @@ import { ReplaySession } from './replay-session.js';
 const TAG = '[ReplayRecorder]';
 const MIN_SIZE = 160; // 이보다 작은 영상(미리보기, 광고 썸네일 등)은 무시
 
+// 바뀌면 세션을 다시 시작해야 하는 설정 (인코더·캡처를 만들 때 쓰는 값)
+const RESTART_KEYS = ['outputShortSide', 'videoBitrate', 'audioBitrate', 'audioOffsetMs', 'keyFrameInterval', 'maxEncodeQueue'];
+
 const area = (v) => v.clientWidth * v.clientHeight;
 
 /**
@@ -80,6 +83,27 @@ export class ReplayManager {
     this.session?.stop();
     this.session = null;
     if (video.videoWidth) this.#startFor(video);
+  }
+
+  /**
+   * 설정이 바뀌었을 때 녹화에 반영한다. 인코딩에 관계된 항목이 바뀌면 세션을 다시 시작하고(버퍼가 비워짐),
+   * 저장 길이·메모리 상한만 바뀌면 지금 버퍼를 그대로 둔 채 바꾼다.
+   * @returns {boolean} 세션을 다시 시작했는지
+   */
+  applyConfig(prev, next) {
+    if (RESTART_KEYS.some((k) => prev[k] !== next[k])) {
+      const had = !!this.session;
+      this.restart();
+      return had;
+    }
+    if (prev.bufferSeconds !== next.bufferSeconds || prev.maxBufferMB !== next.maxBufferMB) this.session?.setLimits(next);
+    return false;
+  }
+
+  /** 영상 위 표시용 간단한 상태 */
+  brief() {
+    if (this.session) return this.session.brief();
+    return { state: this.target ? 'waiting' : 'none' };
   }
 
   async exportMp4(seconds) {

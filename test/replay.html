@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>ReplayRecorder 재현 시험</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+    video { width: 480px; background: #000; display: block; margin: 8px 0; }
+    pre { background: #f4f4f4; padding: 8px; max-height: 480px; overflow: auto; white-space: pre-wrap; }
+    button { font-size: 16px; padding: 6px 12px; }
+  </style>
+</head>
+<body>
+  <h1>ReplayRecorder 재현 시험</h1>
+  <p>시험 영상 생성 → 재생 → <span id="wait"></span>초 녹화 → 최근 30초 저장 → 저장된 MP4 분석</p>
+  <button id="start">시작</button>
+  <div id="status">대기</div>
+  <video id="src" playsinline></video>
+  <h2>저장 결과</h2>
+  <video id="out" controls></video>
+  <pre id="log"></pre>
+  <script type="module" src="./replay.js"></script>
+</body>
+</html>

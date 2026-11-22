@@ -1,10 +1,10 @@
 const pad = (n) => String(n).padStart(2, '0');
 
 /** 예: 페이지제목_20261122-183005.mp4 */
-export function makeFileName(ext = 'mp4') {
+export function makeFileName(ext = 'mp4', pageTitle = document.title) {
   const d = new Date();
   const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-  const title = (document.title || location.hostname)
+  const title = (pageTitle || document.title || location.hostname)
     .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
     .replace(/\s+/g, ' ')
     .trim()

@@ -1,0 +1,33 @@
+// iframe 속 영상 시험의 최상위 프레임. 실제 스크립트의 main.js처럼 최상위 쪽 연결(createTopBridge)을 붙인다.
+// ?child=… 뒤의 파라미터는 그대로 iframe(test/replay.html)에 넘긴다.
+import { ReplayManager } from '../src/manager.js';
+import { createApp } from '../src/app.js';
+import { createTopBridge } from '../src/frames.js';
+import { DEFAULTS } from '../src/defaults.js';
+
+const params = new URLSearchParams(location.search);
+params.set('child', '1');
+document.getElementById('child').src = `./replay.html?${params}`;
+
+// 실제 스크립트는 GM 저장소를 쓰지만, 시험 페이지에서는 같은 출처 BroadcastChannel로 흉내 낸다
+const bc = new BroadcastChannel('replay-recorder-bus');
+const bus = { send: (m) => bc.postMessage(m), listen: (fn) => bc.addEventListener('message', (e) => fn(e.data)) };
+
+const cfg = { ...DEFAULTS };
+const manager = new ReplayManager({ getConfig: () => cfg });
+manager.init();
+const bridge = createTopBridge({ bus });
+window.__bridge = bridge;
+window.__topDownloads = 0;
+window.__top = createApp({
+  manager,
+  version: 'test-top',
+  loadConfig: () => ({ ...cfg }),
+  saveConfig: (next) => ({ ...Object.assign(cfg, next) }),
+  copyText: () => {},
+  download: () => window.__topDownloads++, // 최상위에는 영상이 없으므로 불리면 안 된다
+  delegate: bridge.delegate,
+});
+setInterval(() => {
+  document.getElementById('status').textContent = `iframe 보고: ${JSON.stringify(bridge.frames())}`;
+}, 1000);

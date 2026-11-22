@@ -8,6 +8,46 @@ const pad = (n) => String(n).padStart(2, '0');
 const d = new Date();
 const BUILD_VERSION = `${pkg.version}.${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`;
 
+/**
+ * 개발 서버 전용: 시험 영상을 PUT으로 받아 두었다가 GET으로 돌려준다 (test/replay.html?cross=1).
+ * 다른 출처(localhost ↔ 127.0.0.1)에서 불러와 교차 출처 영상을 만들기 위해 쓴다.
+ */
+function clipStore() {
+  let clip = null;
+  return {
+    name: 'replay-test-clip',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__clip', (req, res) => {
+        if (req.method === 'PUT') {
+          const chunks = [];
+          req.on('data', (c) => chunks.push(c));
+          req.on('end', () => {
+            clip = Buffer.concat(chunks);
+            res.end('ok');
+          });
+          return;
+        }
+        if (!clip) {
+          res.statusCode = 404;
+          return res.end();
+        }
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Accept-Ranges', 'bytes');
+        const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? '');
+        if (m) {
+          const start = Number(m[1] || 0);
+          const end = m[2] ? Math.min(Number(m[2]), clip.length - 1) : clip.length - 1;
+          res.statusCode = 206;
+          res.setHeader('Content-Range', `bytes ${start}-${end}/${clip.length}`);
+          return res.end(clip.subarray(start, end + 1));
+        }
+        res.end(clip);
+      });
+    },
+  };
+}
+
 export default defineConfig({
   server: {
     port: 3100,
@@ -19,6 +59,7 @@ export default defineConfig({
     __BUILD_VERSION__: JSON.stringify(BUILD_VERSION),
   },
   plugins: [
+    clipStore(),
     monkey({
       entry: 'src/main.js',
       userscript: {

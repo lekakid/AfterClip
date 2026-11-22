@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>ReplayRecorder iframe 시험</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+    iframe { width: 560px; height: 760px; border: 1px solid #999; display: block; }
+    pre { background: #f4f4f4; padding: 8px; max-height: 240px; overflow: auto; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>ReplayRecorder iframe 시험 (최상위 프레임)</h1>
+  <p>iframe 안의 "시작"을 누른 뒤, 최상위에서 단축키·<code>window.__top.save()</code>로 저장하면 iframe이 저장한다.</p>
+  <div id="status">대기</div>
+  <iframe id="child" allow="autoplay; fullscreen"></iframe>
+  <pre id="log"></pre>
+  <script type="module" src="./frame.js"></script>
+</body>
+</html>

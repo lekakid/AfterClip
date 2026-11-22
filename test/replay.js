@@ -1,10 +1,11 @@
 // 개발 서버에서만 쓰는 재현 시험 페이지. Tampermonkey 없이 녹화 모듈을 직접 불러온다.
-import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource } from 'mediabunny';
+import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, Input, BlobSource, ALL_FORMATS, VideoSampleSink } from 'mediabunny';
 import { ReplaySession } from '../src/replay-session.js';
 import { ReplayManager } from '../src/manager.js';
 import { inspectMp4 } from '../src/diagnose.js';
 import { DEFAULTS } from '../src/defaults.js';
 import { createApp } from '../src/app.js';
+import { createFrameBridge } from '../src/frames.js';
 
 const params = new URLSearchParams(location.search);
 const RECORD_SEC = Number(params.get('record') ?? 45); // 녹화할 시간
@@ -19,21 +20,59 @@ const log = (o) => ($('log').textContent += (typeof o === 'string' ? o : JSON.st
 $('wait').textContent = RECORD_SEC;
 window.__result = null;
 
-/** 저장된 MP4의 소리를 디코딩해 삐 소리 시작 시각 목록을 돌려준다 */
-window.__beeps = async () => {
+/** 저장된 MP4의 소리에서 삐 소리 시작 시각(초) 목록 */
+async function beepStarts() {
   const buf = await (await fetch($('out').src)).arrayBuffer();
   const ab = await new AudioContext().decodeAudioData(buf);
   const d = ab.getChannelData(0);
+  // 소리 크기는 경로에 따라 다르다 (Web Audio 경로는 요소 볼륨이 적용된 소리) → 최대값의 30%를 기준으로
+  let peak = 0;
+  for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+  const thr = Math.max(0.005, peak * 0.3);
   const on = [];
   let last = -1;
   for (let i = 0; i < d.length; i++) {
-    if (Math.abs(d[i]) > 0.1) {
+    if (Math.abs(d[i]) > thr) {
       if (last < 0 || i - last > ab.sampleRate * 0.5) on.push(+(i / ab.sampleRate).toFixed(3));
       last = i;
     }
   }
+  return { ab, on, peak };
+}
+
+/** 저장된 MP4의 소리를 디코딩해 삐 소리 개수와 간격을 돌려준다 */
+window.__beeps = async () => {
+  const { ab, on, peak } = await beepStarts();
   const iv = on.slice(1).map((t, i) => +(t - on[i]).toFixed(3));
-  return { decodedSec: +ab.duration.toFixed(2), beeps: on.length, first: on[0], last: on.at(-1), oddIntervals: iv.filter((x) => x < 0.9 || x > 1.1) };
+  return { peak: +peak.toFixed(3), decodedSec: +ab.duration.toFixed(2), beeps: on.length, first: on[0], last: on.at(-1), oddIntervals: iv.filter((x) => x < 0.9 || x > 1.1) };
+};
+
+/**
+ * 저장된 MP4의 영상·소리 싱크. 시험 영상은 매 정수 초에 배경색이 바뀌고 삐 소리가 시작되므로,
+ * 영상에서 배경색이 바뀐 시각과 가장 가까운 삐 소리 시작의 차이를 잰다. offsetMs가 +면 소리가 늦다.
+ */
+window.__sync = async (maxSec = 10) => {
+  const blob = await (await fetch($('out').src)).blob();
+  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const sink = new VideoSampleSink(await input.getPrimaryVideoTrack());
+  const canvas = new OffscreenCanvas(8, 8);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const flips = [];
+  let prev = null;
+  for await (const s of sink.samples(0, maxSec)) {
+    s.draw(ctx, 0, 0, 8, 8);
+    const [r, , b] = ctx.getImageData(0, 0, 1, 1).data; // 왼쪽 위는 배경 (#321 빨강 / #123 파랑)
+    const red = r > b;
+    if (prev !== null && red !== prev) flips.push(+s.timestamp.toFixed(3));
+    prev = red;
+    s.close();
+  }
+  const { on } = await beepStarts();
+  const offsets = flips.map((f) => {
+    const near = on.reduce((a, t) => (Math.abs(t - f) < Math.abs(a - f) ? t : a), Infinity);
+    return Math.round((near - f) * 1000);
+  });
+  return { flips, offsetsMs: offsets, offsetMs: offsets.length ? Math.round(offsets.reduce((a, b) => a + b, 0) / offsets.length) : null };
 };
 
 /** 화면에 시간 표시 + 1초마다 0.1초 삐 소리(초마다 음 높이 다름)가 들어간 MP4 */
@@ -95,7 +134,22 @@ $('start').onclick = async () => {
       ? await makeClip(Number(params.get('switchRate') ?? 44100), Number(params.get('switchCh') ?? 2))
       : null;
     const video = $('src');
-    video.src = URL.createObjectURL(new Blob([clip], { type: 'video/mp4' }));
+    // ?drm=1 : Clear Key MediaKeys를 붙여 DRM 영상처럼 만든다 (녹화 불가 표시 확인)
+    if (params.has('drm')) {
+      const access = await navigator.requestMediaKeySystemAccess('org.w3.clearkey', [{
+        initDataTypes: ['cenc'],
+        videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }],
+      }]);
+      await video.setMediaKeys(await access.createMediaKeys());
+    }
+    if (params.has('cross')) {
+      // ?cross=1 : 개발 서버(/__clip)에 올린 뒤 다른 출처(localhost ↔ 127.0.0.1)에서 불러온다 → 교차 출처 영상
+      await fetch('/__clip', { method: 'PUT', body: clip });
+      const other = location.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+      video.src = `${location.protocol}//${other}:${location.port}/__clip?${Date.now()}`;
+    } else {
+      video.src = URL.createObjectURL(new Blob([clip], { type: 'video/mp4' }));
+    }
     video.volume = 0.2;
     await video.play();
 
@@ -105,6 +159,10 @@ $('start').onclick = async () => {
     };
     // ?fps0=60 : 시작 fps를 재지 않고 이 값으로 시작 (틀린 framerate를 녹화 중 고치는지 확인)
     if (params.has('fps0')) cfg.initialFps = Number(params.get('fps0'));
+    // ?audio=element : Firefox용 소리 경로(createMediaElementSource + ScriptProcessor)를 강제
+    if (params.has('audio')) cfg.audioPath = params.get('audio');
+    // ?child=1 : iframe 안에서 돌고, 최상위(test/frame.html)의 명령을 받는다 (ui=1 포함)
+    if (params.has('child')) params.set('ui', '1');
     // ?ui=1 : 사용자 기능(영상 위 버튼, 단축키, 설정 창)까지 붙인다. 설정은 메모리에만 둔다.
     //   녹화가 끝나도 자동 저장하지 않으므로 버튼이나 단축키로 저장한다 (window.__app.save()도 됨)
     const UI = params.has('ui');
@@ -131,6 +189,12 @@ $('start').onclick = async () => {
             log(window.__result);
           },
         });
+        if (params.has('child')) {
+          // 실제 스크립트는 GM 저장소를 쓰지만, 시험 페이지에서는 같은 출처 BroadcastChannel로 흉내 낸다
+          const bc = new BroadcastChannel('replay-recorder-bus');
+          const bus = { send: (m) => bc.postMessage(m), listen: (fn) => bc.addEventListener('message', (e) => fn(e.data)) };
+          createFrameBridge({ bus, manager, app: window.__app });
+        }
       }
     } else {
       direct = new ReplaySession(video, cfg, { onFatal: (e) => log(`치명적 오류: ${e}`) });

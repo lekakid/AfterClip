@@ -18,7 +18,8 @@
 ## 구조
 ```
 src/
-  main.js            진입점. 최상위 프레임에서만 동작. Tampermonkey 메뉴(저장, 설정, 상태 보기, 환경 점검), 다른 탭 설정 변경 반영
+  main.js            진입점. 모든 프레임에서 동작. 메뉴(저장, 설정, 상태 보기, 환경 점검)는 최상위만, 설정 변경 반영, 프레임 사이 명령 통로(GM 저장소)
+  frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소)
   app.js             사용자 기능 연결: 저장, 단축키, 영상 위 버튼, 설정 창 (GM API는 넘겨받음 → 시험 페이지에서도 사용)
   defaults.js        설정 기본값, 해상도 선택지, 자동 비트레이트 계산 (GM API 없음)
   config.js          GM_getValue/GM_setValue로 설정 읽기·저장 (main.js 말고 '$' 모듈을 쓰는 유일한 곳)
@@ -29,6 +30,7 @@ src/
     clock.js         영상·소리 공통 재생 시계 (재생 중일 때만 흐름, 멈춤 구간 잘라냄)
     video-source.js  requestVideoFrameCallback → VideoFrame, 출력 크기로 확대·축소
     audio-source.js  captureStream + MediaStreamTrackProcessor → AudioData, 트랙 전환·형식 변환·공백 채우기
+    element-audio-source.js  Firefox용: createMediaElementSource + ScriptProcessor (위 클래스를 상속해 공백 채우기 등 공유)
   encode/
     video-encoder.js H.264 설정 선택, 키프레임 강제, 대기열 밀림 시 프레임 버림
     audio-encoder.js AAC(안 되면 Opus), restart(), 오류 시 자동 재시작
@@ -42,6 +44,7 @@ src/
   ui/settings.js     설정 창
   ui/hotkey.js       단축키 문자열('Alt+KeyS', e.code 기준)과 전역 단축키
 test/replay.html     개발 서버용 재현 시험 페이지
+test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 replay.html을 iframe으로 띄움 (파라미터는 그대로 넘김)
 ```
 
 ## 재현 시험 페이지
@@ -56,8 +59,13 @@ test/replay.html     개발 서버용 재현 시험 페이지
 | `switchAt=20&switchRate=44100&switchCh=2` | 20초 시점에 소리 형식이 다른 영상으로 소스 교체 |
 | `gapAt=20&gapSec=5` | 20초 시점에 소리만 5초 끊김 |
 | `ui=1` | 영상 위 버튼·단축키·설정 창까지 붙임 (`manager=1` 포함). 자동 저장하지 않으므로 버튼·단축키·`window.__app.save()`로 저장 |
+| `audio=element` | Firefox용 소리 경로(Web Audio)를 Chromium에서 강제 |
+| `drm=1` | Clear Key MediaKeys를 붙여 DRM 영상 흉내 (녹화 불가 표시 확인, `ui=1`과 함께) |
+| `cross=1` | 개발 서버 `/__clip`에 올려 다른 출처(localhost ↔ 127.0.0.1)에서 재생 → 교차 출처 영상 |
+| `child=1` | iframe 안에서 최상위의 명령을 받음 (`test/frame.html`이 붙여 줌, `ui=1` 포함) |
 
-결과는 `window.__result`(저장 정보, 패킷 분석, MP4 재분석)와 `await window.__beeps()`(디코딩한 소리의 삐 소리 개수와 간격. `oddIntervals`가 비어 있으면 정상)로 확인한다.
+결과는 `window.__result`(저장 정보, 패킷 분석, MP4 재분석)와 `await window.__beeps()`(디코딩한 소리의 삐 소리 개수와 간격. `oddIntervals`가 비어 있으면 정상), `await window.__sync()`(배경색이 바뀌는 시각과 삐 소리 시작의 차이, +면 소리가 늦음)로 확인한다.
+iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누르고, 최상위에 초점을 둔 채 Alt+S → iframe의 `__result` 확인.
 테스트 페이지에서는 GM API가 없으므로 `ReplayManager`에 `getConfig`를 넣어 준다.
 
 ## 꼭 알아야 할 브라우저 동작 (실험으로 확인함)
@@ -71,6 +79,10 @@ test/replay.html     개발 서버용 재현 시험 페이지
 - **Claude 앱 브라우저 창이 숨겨져 있으면** 프레임 콜백이 드물게 와서(30초에 100여 장) 화면 갱신·CSS 전환도 멈춘다. 프레임 수·fps 관련 수치는 창이 보일 때 잰다.
 - **YouTube는 Trusted Types를 써서 `innerHTML` 대입이 막힌다.** DOM은 `createElement`로 만든다.
 - **YouTube는 페이지 CSP 때문에 blob URL로 AudioWorklet 모듈을 불러올 수 없다.**
+- **`captureStream` 소리는 요소의 볼륨·음소거가 적용되기 전 소리다.** 음소거나 볼륨 0.2에서도 원래 크기로 녹화된다 (시험 페이지에서 확인). Web Audio 경로(`createMediaElementSource`)는 적용된 뒤 소리라 음소거하면 무음.
+- **ScriptProcessor(Web Audio 경로)는 메인 스레드에서 두 버퍼를 번갈아 쓴다.** 조각이 짧으면(2048) 250ms짜리 긴 작업마다 소리가 덮어써져 사라진다 → 최대 16384.
+- **Chromium의 ScriptProcessor는 받은 샘플이 `playbackTime`보다 초당 약 5ms 모자란다.** 빈 구간 판정을 60ms로 두면 싱크가 톱니처럼 어긋나므로 이 경로는 5ms.
+- **`createMediaElementSource`는 요소마다 한 번만 되고, 연결한 뒤에는 그 요소 소리가 항상 그 그래프를 거친다.** AudioContext가 멈춘 상태에서 연결하면 원래 소리가 끊긴다.
 - 1080p 하드웨어 H.264(`avc1.640033`)는 설정 비트레이트를 거의 그대로 따른다 (8Mbps 설정 → 실측 7.83Mbps).
 
 ## 설계 요점

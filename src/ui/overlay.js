@@ -20,6 +20,8 @@ const CSS = `
   .dot { width: 8px; height: 8px; border-radius: 50%; background: #888; flex: none; }
   .recording .dot { background: #f33; animation: blink 1.6s infinite; }
   .saving .dot { background: #fc3; }
+  .unavailable .dot { background: transparent; border: 2px solid #f66; width: 6px; height: 6px; }
+  .unavailable .label { color: #f99; }
   @keyframes blink { 50% { opacity: .35; } }
   .label { white-space: nowrap; font-variant-numeric: tabular-nums; }
   .warn { color: #fc6; }
@@ -143,6 +145,8 @@ export class Overlay {
       tip = `녹화 중: 최근 ${Math.floor(sec)}초 저장 가능 (최대 ${b.targetSec}초)`;
     } else if (b.state === 'starting') {
       [text, tip] = ['준비 중', '녹화를 준비하는 중'];
+    } else if (b.state === 'unavailable') {
+      [text, mode, tip] = ['녹화 불가', 'unavailable', `이 영상은 녹화할 수 없음\n${b.reason}`];
     } else if (b.state === 'waiting') {
       [text, tip] = ['새 영상 대기', '영상 소스가 바뀌어 새 영상이 재생되면 다시 녹화'];
     } else {

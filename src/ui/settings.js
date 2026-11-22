@@ -1,4 +1,4 @@
-import { DEFAULTS, SHORT_SIDES, autoBitrate } from '../defaults.js';
+import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, autoBitrate } from '../defaults.js';
 import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 
@@ -30,7 +30,7 @@ const CSS = `
   button.secondary { background: rgba(255,255,255,.14); }
 `;
 
-const sideLabel = (s) => (s ? `${s}p` : '원본 크기');
+const sideLabel = (s) => `${s}p`;
 const mbps = (bps) => `${+(bps / 1e6).toFixed(1)}Mbps`;
 
 let open = null; // 이미 열린 창이 있으면 다시 열지 않는다
@@ -44,13 +44,9 @@ export function openSettings({ config, onSave }) {
   let hotkey = config.hotkey;
   let listening = false;
 
-  const seconds = el('input', { type: 'number', min: 5, max: 600, step: 5, value: config.bufferSeconds });
+  const seconds = el('input', { type: 'number', min: MIN_BUFFER_SECONDS, max: MAX_BUFFER_SECONDS, step: 5, value: config.bufferSeconds });
   const side = el('select', {}, ...SHORT_SIDES.map((s) => el('option', { value: s, textContent: sideLabel(s) })));
-  side.value = String(config.outputShortSide);
-  if (side.value !== String(config.outputShortSide)) {
-    side.append(el('option', { value: config.outputShortSide, textContent: sideLabel(config.outputShortSide) }));
-    side.value = String(config.outputShortSide);
-  }
+  side.value = String(config.outputShortSide); // loadConfig가 지원하는 값으로 맞춰 둔다
   const bitrate = el('input', { type: 'number', min: 0, max: 100, step: 0.5, value: config.videoBitrate ? config.videoBitrate / 1e6 : 0 });
   const bitrateHint = el('div', { className: 'hint' });
   const sizeHint = el('div', { className: 'hint' });
@@ -95,16 +91,10 @@ export function openSettings({ config, onSave }) {
   // 비트레이트 자동값과 예상 버퍼 크기 안내 (가로 16:9 영상 기준)
   const refreshHints = () => {
     const s = Number(side.value);
-    const auto = s ? autoBitrate(Math.round((s * 16) / 9 / 2) * 2, s) : 0;
-    bitrateHint.textContent = s
-      ? `0이면 자동: ${sideLabel(s)} 16:9 영상에서 ${mbps(auto)}`
-      : '0이면 자동: 원본 해상도에 비례 (720p 6Mbps 기준)';
+    const auto = autoBitrate(Math.round((s * 16) / 9 / 2) * 2, s);
+    bitrateHint.textContent = `0이면 자동: ${sideLabel(s)} 16:9 영상에서 ${mbps(auto)}`;
     const bps = (Number(bitrate.value) * 1e6 || auto) + config.audioBitrate;
     const sec = Number(seconds.value) || 0;
-    if (!bps || !s) {
-      sizeHint.textContent = '';
-      return;
-    }
     const mb = Math.round((bps * sec) / 8 / 1048576);
     const over = mb > config.maxBufferMB;
     sizeHint.className = over ? 'hint warn' : 'hint';
@@ -126,7 +116,7 @@ export function openSettings({ config, onSave }) {
     const clamp = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
     const next = {
       ...config,
-      bufferSeconds: Math.round(clamp(Number(seconds.value), 5, 600, config.bufferSeconds)),
+      bufferSeconds: Math.round(clamp(Number(seconds.value), MIN_BUFFER_SECONDS, MAX_BUFFER_SECONDS, config.bufferSeconds)),
       outputShortSide: Number(side.value),
       videoBitrate: Math.round(clamp(Number(bitrate.value), 0, 100, 0) * 10) / 10 * 1e6,
       hotkey,
@@ -149,7 +139,7 @@ export function openSettings({ config, onSave }) {
 
   const box = el('div', { className: 'box', role: 'dialog', ariaLabel: 'ReplayRecorder 설정' },
     el('h2', { textContent: 'ReplayRecorder 설정' }),
-    row('저장 길이 (초)', seconds),
+    row('저장 길이 (초)', seconds, el('div', { className: 'hint', textContent: `${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)` })),
     row('출력 해상도', side, el('div', { className: 'hint', textContent: '짧은 변 기준. 원본이 작으면 확대, 크면 축소' })),
     row('영상 비트레이트 (Mbps)', bitrate, bitrateHint, sizeHint),
     row('저장 단축키', el('div', { className: 'hk' }, hkInput, hkClear)),

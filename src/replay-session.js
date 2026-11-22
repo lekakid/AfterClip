@@ -1,6 +1,7 @@
 import { PlaybackClock } from './capture/clock.js';
 import { VideoFrameSource } from './capture/video-source.js';
 import { AudioTrackSource } from './capture/audio-source.js';
+import { ElementAudioSource } from './capture/element-audio-source.js';
 import { AvcEncoder, pickAvcConfig } from './encode/video-encoder.js';
 import { AudioEncoderWrapper } from './encode/audio-encoder.js';
 import { ReplayBuffer } from './ring-buffer.js';
@@ -12,6 +13,35 @@ const TAG = '[ReplayRecorder]';
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 // 소리가 영상보다 이만큼(초) 넘게 늦게 시작하면 영상을 잘라 맞추지 않는다 (소리가 원래 늦게 붙는 영상)
 const MAX_ALIGN_SEC = 2;
+
+/** 녹화할 수 없는 영상임을 알리는 오류 (reason은 사용자에게 보여 줄 이유) */
+export class UnrecordableError extends Error {
+  constructor(reason) {
+    super(reason);
+    this.name = 'UnrecordableError';
+  }
+}
+
+/** 녹화를 시작하기 전에 알 수 있는 녹화 불가 이유 (없으면 null) */
+export function precheck(video) {
+  if (typeof video.requestVideoFrameCallback !== 'function' || typeof VideoEncoder === 'undefined') {
+    return '이 브라우저는 영상 프레임 캡처(WebCodecs)를 지원하지 않음';
+  }
+  // EME로 재생 중인 영상은 프레임을 가져오면 검은 화면이거나 오류가 난다
+  if (video.mediaKeys) return 'DRM(저작권 보호) 영상';
+  return null;
+}
+
+/**
+ * 소리 캡처 경로 고르기. Chrome은 captureStream + MediaStreamTrackProcessor,
+ * 그게 없는 Firefox는 createMediaElementSource + ScriptProcessor.
+ * path: 'auto' | 'track' | 'element' (시험용으로 경로를 강제할 때)
+ */
+function pickAudioSource(video, path = 'auto') {
+  if (path !== 'element' && AudioTrackSource.isSupported(video)) return AudioTrackSource;
+  if (path !== 'track' && ElementAudioSource.isSupported()) return ElementAudioSource;
+  return null;
+}
 
 /** 원본 비율을 유지하며 짧은 변을 shortSide에 맞춘 출력 크기 (짝수) */
 export function outputSize(srcW, srcH, shortSide = 720) {
@@ -41,6 +71,11 @@ export class ReplaySession {
     if (this.state !== 'idle') return;
     this.state = 'starting';
     const { video, cfg } = this;
+    const blocked = precheck(video);
+    if (blocked) return this.#fatal(new UnrecordableError(blocked));
+    // 녹화 중에 암호화된 스트림이 시작되면(광고 → DRM 본편 등) 멈춘다
+    this.onEncrypted = () => this.#fatal(new UnrecordableError('DRM(저작권 보호) 영상'));
+    video.addEventListener('encrypted', this.onEncrypted);
 
     // 출력 크기: 원본 비율을 유지하며 짧은 변을 outputShortSide에 맞춘다 (작으면 확대, 크면 축소).
     // 녹화 중에 원본 화질이 바뀌어도 출력 크기는 그대로이고, 프레임만 이 크기로 맞춰 그린다.
@@ -91,8 +126,9 @@ export class ReplaySession {
       },
       onError: (e) => this.#fatal(e),
     });
-    if (AudioTrackSource.isSupported(video)) {
-      this.audioSource = new AudioTrackSource(video, this.clock, {
+    const AudioSource = pickAudioSource(video, cfg.audioPath);
+    if (AudioSource) {
+      this.audioSource = new AudioSource(video, this.clock, {
         offsetUs: cfg.audioOffsetMs * 1000,
         onData: (d) => this.audioEncoder.encode(d),
         onDiscontinuity: () => this.audioEncoder.restart(),
@@ -100,7 +136,7 @@ export class ReplaySession {
       });
       this.audioSource.start();
     } else {
-      this.#audioFail(new Error('이 브라우저에서는 소리 캡처 경로(MediaStreamTrackProcessor)가 없음'));
+      this.#audioFail(new Error('이 브라우저에는 소리 캡처 경로(MediaStreamTrackProcessor, Web Audio)가 없음'));
     }
     this.videoSource.start();
     this.state = 'recording';
@@ -127,6 +163,7 @@ export class ReplaySession {
   stop() {
     if (this.state === 'stopped') return;
     this.state = 'stopped';
+    if (this.onEncrypted) this.video.removeEventListener('encrypted', this.onEncrypted);
     this.videoSource?.stop();
     this.audioSource?.stop();
     this.clock?.dispose();
@@ -224,6 +261,7 @@ export class ReplaySession {
     if (this.audioError) return `소리 녹화 실패: ${this.audioError.message}`;
     if (!this.audioSource) return '이 브라우저에서는 소리를 녹화할 수 없음';
     const d = this.audioSource.diag();
+    if (d.waitingGesture) return '소리 녹화는 페이지를 한 번 클릭하거나 키를 누른 뒤에 시작됨 (브라우저 자동 재생 정책)';
     if (!audioConfig) return d.attached ? '소리 데이터가 아직 들어오지 않음' : '영상에 소리 트랙이 없음';
     if (!snap.audio.length) return '저장 구간에 소리가 없음';
     const covered = snap.audio.at(-1).timestamp + snap.audio.at(-1).duration - snap.audio[0].timestamp;

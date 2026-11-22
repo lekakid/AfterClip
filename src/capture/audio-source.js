@@ -49,6 +49,7 @@ export class AudioTrackSource {
     this.onError = onError;
     this.onDiscontinuity = onDiscontinuity;
     this.offsetUs = offsetUs;
+    this.gapTolUs = GAP_TOL_US; // 이보다 크게 벌어지면 빠진 구간으로 보고 무음을 채운다 (경로마다 다름)
 
     this.running = false;
     this.stream = null;
@@ -164,7 +165,7 @@ export class AudioTrackSource {
           value.close();
           break;
         }
-        this.#handle(value);
+        this._handle(value);
       }
     } catch (e) {
       if (this.running && this.current === me) this.onError?.(e);
@@ -172,7 +173,13 @@ export class AudioTrackSource {
     if (this.current === me) this.current = null; // 트랙이 끝남 → 다음 addtrack이나 감시 타이머에서 다시 붙는다
   }
 
-  #handle(data) {
+  /** 조각 시작의 녹화 시각(µs) 추정. 여기서는 도착 시각 - 조각 길이 (ElementAudioSource는 더 정확히 계산) */
+  _startOf(_data, durUs) {
+    return this.clock.at() - durUs;
+  }
+
+  /** 소리 조각 하나를 녹화 시각에 맞춰 인코더로 보낸다 (data는 여기서 닫는다). ElementAudioSource도 이걸 쓴다 */
+  _handle(data) {
     try {
       const frames = data.numberOfFrames;
       const rate = data.sampleRate;
@@ -204,7 +211,7 @@ export class AudioTrackSource {
       }
 
       // 도착 시각 ≈ 이 조각의 시작 (흔들리므로 기준을 잡을 때와 큰 어긋남을 볼 때만 쓴다)
-      const arrival = this.clock.at() - durUs + this.offsetUs;
+      const arrival = this._startOf(data, durUs) + this.offsetUs;
       if (!this.seg) {
         this.#anchor(arrival);
         this.seg = { srcBase: src, sampleUs: 0 };
@@ -214,7 +221,7 @@ export class AudioTrackSource {
           // 타임스탬프 기준이 바뀌었거나 아주 길게 빠짐 → 기준을 다시 잡는다
           this.#anchor(arrival);
           this.seg = { srcBase: src, sampleUs: 0 };
-        } else if (dev > GAP_TOL_US) {
+        } else if (dev > this.gapTolUs) {
           // 브라우저가 조각을 버림 → 그 길이만큼 무음 (멈춤으로 버릴 몫이 있으면 거기서 먼저 뺀다)
           this.stats.srcGaps++;
           this.stats.srcGapMs += Math.round(dev / 1000);

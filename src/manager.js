@@ -10,6 +10,14 @@ const RESTART_KEYS = ['outputShortSide', 'videoBitrate', 'audioBitrate', 'audioO
 
 const area = (v) => v.clientWidth * v.clientHeight;
 
+/** 녹화 실패 오류 → 사용자에게 보여 줄 이유 */
+export function failureReason(e) {
+  if (e?.name === 'UnrecordableError') return e.message;
+  // 교차 출처 영상(CORS 없이 다른 사이트에서 불러온 영상)은 프레임을 읽을 수 없다
+  if (e?.name === 'SecurityError') return '다른 사이트에서 불러온 영상(교차 출처)이라 화면을 읽을 수 없음';
+  return `녹화 오류: ${e?.message ?? e}`;
+}
+
 /**
  * 어떤 video를 녹화할지 정하고 세션을 관리한다. 한 번에 세션 하나만 돌린다.
  *
@@ -24,11 +32,16 @@ const area = (v) => v.clientWidth * v.clientHeight;
  * (숨겨진 탭에서는 프레임이 드물게 오고, 한동안 입력이 없는 코덱을 브라우저가 회수한다)
  */
 export class ReplayManager {
-  constructor({ getConfig = loadConfig } = {}) {
+  /**
+   * @param {{ getConfig?: () => object, onUnavailable?: (video: HTMLVideoElement, reason: string) => void }} [opts]
+   *   onUnavailable: 대상 영상을 녹화할 수 없다고 판단했을 때 (같은 소스에 한 번)
+   */
+  constructor({ getConfig = loadConfig, onUnavailable } = {}) {
     this.getConfig = getConfig;
+    this.onUnavailable = onUnavailable;
     this.target = null; // 녹화 대상 video (소스 교체 중에는 세션 없이 대상만 유지)
     this.session = null;
-    this.failed = new WeakSet(); // 지금 소스로는 녹화가 불가능한 video (교차 출처 등)
+    this.failed = new WeakMap(); // 지금 소스로는 녹화가 불가능한 video → 이유 (교차 출처, DRM 등)
     this.stats = { sourceChanges: 0, hiddenStops: 0 };
   }
 
@@ -85,9 +98,11 @@ export class ReplayManager {
     this.target = video;
     const session = new ReplaySession(video, this.getConfig(), {
       onFatal: (e) => {
-        this.failed.add(video);
+        const reason = failureReason(e);
+        this.failed.set(video, reason);
         if (this.session === session) this.session = null;
-        console.warn(TAG, '이 영상은 녹화할 수 없음', e.message);
+        console.warn(TAG, '이 영상은 녹화할 수 없음:', reason, e);
+        if (this.target === video) this.onUnavailable?.(video, reason);
       },
     });
     this.session = session;
@@ -124,11 +139,23 @@ export class ReplayManager {
   /** 영상 위 표시용 간단한 상태 */
   brief() {
     if (this.session) return this.session.brief();
+    const reason = this.unavailableReason;
+    if (reason) return { state: 'unavailable', reason };
     return { state: this.target ? 'waiting' : 'none' };
+  }
+
+  /** 대상 영상을 녹화할 수 없으면 그 이유 */
+  get unavailableReason() {
+    return (!this.session && this.target && this.failed.get(this.target)) || null;
+  }
+
+  get recording() {
+    return this.session?.state === 'recording';
   }
 
   async exportMp4(seconds) {
     if (!this.session || this.session.state !== 'recording') {
+      if (this.unavailableReason) throw new Error(`이 영상은 녹화할 수 없음 - ${this.unavailableReason}`);
       if (this.target && !this.session && document.hidden) throw new Error('탭이 숨겨져 녹화를 멈춤');
       throw new Error(this.target && !this.session ? '새 영상의 녹화를 준비 중' : '녹화 중인 영상이 없음');
     }
@@ -137,6 +164,8 @@ export class ReplayManager {
 
   status() {
     const base = { sourceChanges: this.stats.sourceChanges, hiddenStops: this.stats.hiddenStops };
-    return this.session ? { ...base, ...this.session.status() } : { ...base, state: this.target ? '새 영상 대기 중' : '녹화 대상 없음' };
+    if (this.session) return { ...base, ...this.session.status() };
+    const reason = this.unavailableReason;
+    return { ...base, state: reason ? `녹화 불가 - ${reason}` : this.target ? '새 영상 대기 중' : '녹화 대상 없음' };
   }
 }

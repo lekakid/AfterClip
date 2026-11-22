@@ -31,12 +31,15 @@ function sameBytes(a, b) {
 export async function pickAvcConfig({ width, height, bitrate = 6e6, framerate = 30 }) {
   for (const codec of AVC_CANDIDATES) {
     for (const hardwareAcceleration of ['prefer-hardware', 'no-preference']) {
-      const config = {
-        codec, width, height, bitrate, framerate, hardwareAcceleration,
-        latencyMode: 'realtime',
-        avc: { format: 'avc' }, // MP4용 avcC (Annex-B 아님)
-      };
-      if (await isConfigSupported(VideoEncoder, config)) return config;
+      // latencyMode를 모르는 환경(일부 Firefox 인코더)도 있으므로 빼고 한 번 더 본다
+      for (const latencyMode of ['realtime', undefined]) {
+        const config = {
+          codec, width, height, bitrate, framerate, hardwareAcceleration,
+          ...(latencyMode && { latencyMode }),
+          avc: { format: 'avc' }, // MP4용 avcC (Annex-B 아님)
+        };
+        if (await isConfigSupported(VideoEncoder, config)) return config;
+      }
     }
   }
   return null;

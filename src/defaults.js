@@ -1,8 +1,8 @@
 // 설정 기본값과 계산 (GM API를 쓰지 않으므로 시험 페이지에서도 불러올 수 있다)
 export const DEFAULTS = {
-  bufferSeconds: 30, // 저장할 길이(초)
+  bufferSeconds: 30, // 저장할 길이(초), 최대 MAX_BUFFER_SECONDS
   maxBufferMB: 500, // 버퍼 메모리 상한(MB). 넘으면 오래된 부분부터 버림
-  outputShortSide: 720, // 출력 해상도: 짧은 변 기준 (가로 1280x720, 세로 720x1280). 원본이 작으면 확대, 크면 축소. 0이면 원본 크기
+  outputShortSide: 720, // 출력 해상도: 짧은 변 기준 (가로 1280x720, 세로 720x1280). 원본이 작으면 확대, 크면 축소. SHORT_SIDES 중 하나
   videoBitrate: 0, // 목표 영상 비트레이트(bps). 0이면 출력 해상도에 맞춰 자동 (autoBitrate)
   keyFrameInterval: 1, // 키프레임 강제 간격(초) = 잘라내기 오차 상한
   maxEncodeQueue: 5, // 인코더 대기열이 이보다 길면 프레임을 버림
@@ -12,8 +12,34 @@ export const DEFAULTS = {
   showOverlay: true, // 영상 위에 녹화 상태와 저장 버튼 표시
 };
 
-/** 설정 메뉴의 출력 해상도 선택지 (짧은 변) */
-export const SHORT_SIDES = [480, 720, 1080, 1440, 0];
+/**
+ * 출력 해상도 선택지 (짧은 변). 1440p·원본 크기는 지원하지 않는다 (사용자 결정):
+ * 자동 비트레이트로 버퍼가 커서(1440p 24Mbps, 4K 54Mbps) 메모리 상한에 걸려 저장 길이가 크게 줄기 때문이다.
+ */
+export const SHORT_SIDES = [480, 720, 1080];
+
+/** 저장 길이 상한(초). 1080p 자동 13.5Mbps로 5분이면 약 490MB로 메모리 상한(500MB) 안에 든다 */
+export const MAX_BUFFER_SECONDS = 300;
+export const MIN_BUFFER_SECONDS = 5;
+
+/**
+ * 저장된 설정을 지금 지원하는 범위로 맞춘다 (예전 버전에서 고른 1440p·원본 크기, 5분 넘는 저장 길이 등).
+ * 해상도는 지원하는 값 중 가장 가까운 것 (원본 크기(0)는 가장 큰 1080p).
+ */
+export function normalizeConfig(cfg) {
+  const out = { ...cfg };
+  if (!SHORT_SIDES.includes(out.outputShortSide)) {
+    const want = Number(out.outputShortSide);
+    out.outputShortSide = want > 0
+      ? SHORT_SIDES.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a))
+      : SHORT_SIDES.at(-1);
+  }
+  const sec = Number(out.bufferSeconds);
+  out.bufferSeconds = Number.isFinite(sec)
+    ? Math.min(MAX_BUFFER_SECONDS, Math.max(MIN_BUFFER_SECONDS, Math.round(sec)))
+    : DEFAULTS.bufferSeconds;
+  return out;
+}
 
 // 자동 비트레이트 기준: 720p(1280x720)에서 6Mbps. 30/60fps 모두 무난한 값 (30초 ≈ 23MB)
 const BASE_BITRATE = 6_000_000;

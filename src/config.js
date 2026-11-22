@@ -1,11 +1,12 @@
 import { GM_getValue, GM_setValue } from '$';
 
-import { DEFAULTS } from './defaults.js';
+import { DEFAULTS, normalizeConfig } from './defaults.js';
 
-export { DEFAULTS, SHORT_SIDES, autoBitrate } from './defaults.js';
+export { DEFAULTS, SHORT_SIDES, autoBitrate, normalizeConfig } from './defaults.js';
 
 export function loadConfig() {
-  return { ...DEFAULTS, ...GM_getValue('config', {}) };
+  // 예전 버전에서 저장한 값(1440p, 10분 등)은 지원 범위로 맞춘다. 저장소는 다음에 설정을 저장할 때 고쳐진다
+  return normalizeConfig({ ...DEFAULTS, ...GM_getValue('config', {}) });
 }
 
 /**
@@ -14,7 +15,8 @@ export function loadConfig() {
  */
 export function saveConfig(next) {
   const diff = {};
-  for (const [k, v] of Object.entries(next)) if (k in DEFAULTS && v !== DEFAULTS[k]) diff[k] = v;
+  const cfg = normalizeConfig({ ...DEFAULTS, ...next });
+  for (const [k, v] of Object.entries(cfg)) if (k in DEFAULTS && v !== DEFAULTS[k]) diff[k] = v;
   GM_setValue('config', diff);
   return { ...DEFAULTS, ...diff };
 }

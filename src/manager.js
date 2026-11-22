@@ -19,6 +19,9 @@ const area = (v) => v.clientWidth * v.clientHeight;
  * 소스 교체: 대상 video에 새 소스가 들어오면(loadstart: 광고 → 본편, 다음 영상 등) 버퍼를 비우고
  * 새 영상이 재생될 때 그 해상도로 새로 녹화한다. 저장 파일에는 현재 영상만 담긴다.
  * 화질 변경은 소스가 그대로라(MSE) 해당하지 않으며, 같은 버퍼에 이어서 녹화된다.
+ *
+ * 탭 숨김: 탭이 백그라운드로 가면 녹화를 끊고 버퍼를 비운다. 다시 보이면 대상 영상이 재생 중일 때 새로 녹화한다.
+ * (숨겨진 탭에서는 프레임이 드물게 오고, 한동안 입력이 없는 코덱을 브라우저가 회수한다)
  */
 export class ReplayManager {
   constructor({ getConfig = loadConfig } = {}) {
@@ -26,7 +29,7 @@ export class ReplayManager {
     this.target = null; // 녹화 대상 video (소스 교체 중에는 세션 없이 대상만 유지)
     this.session = null;
     this.failed = new WeakSet(); // 지금 소스로는 녹화가 불가능한 video (교차 출처 등)
-    this.stats = { sourceChanges: 0 };
+    this.stats = { sourceChanges: 0, hiddenStops: 0 };
   }
 
   init() {
@@ -37,11 +40,13 @@ export class ReplayManager {
     document.addEventListener('loadstart', (e) => {
       if (e.target instanceof HTMLVideoElement) this.#onSourceChange(e.target);
     }, true);
+    document.addEventListener('visibilitychange', () => this.#onVisibility());
     const initial = findTargetVideo();
     if (initial && !initial.paused) this.consider(initial);
   }
 
   consider(video) {
+    if (document.hidden) return; // 다시 보일 때 #onVisibility()가 시작한다
     if (this.failed.has(video)) return;
     if (video.videoWidth < MIN_SIZE || video.videoHeight < MIN_SIZE / 2) return;
     if (this.session?.video === video) return;
@@ -57,6 +62,22 @@ export class ReplayManager {
     console.log(TAG, '영상 소스가 바뀜 → 버퍼를 비우고 새 영상이 재생되면 다시 녹화');
     this.session.stop();
     this.session = null; // 대상(target)은 유지 → 다른 작은 영상이 끼어들지 못함
+  }
+
+  #onVisibility() {
+    if (document.hidden) {
+      if (!this.session) return;
+      this.stats.hiddenStops++;
+      console.log(TAG, '탭이 숨겨짐 → 녹화를 끊고 버퍼를 비움');
+      this.session.stop();
+      this.session = null; // 대상(target)은 유지
+      return;
+    }
+    const video = this.target;
+    if (video && !this.session && video.isConnected && !video.paused && !video.ended && video.videoWidth) {
+      console.log(TAG, '탭이 다시 보임 → 새로 녹화');
+      this.#startFor(video);
+    }
   }
 
   #startFor(video) {
@@ -82,7 +103,7 @@ export class ReplayManager {
     if (!video) return;
     this.session?.stop();
     this.session = null;
-    if (video.videoWidth) this.#startFor(video);
+    if (video.videoWidth && !document.hidden) this.#startFor(video);
   }
 
   /**
@@ -108,13 +129,14 @@ export class ReplayManager {
 
   async exportMp4(seconds) {
     if (!this.session || this.session.state !== 'recording') {
+      if (this.target && !this.session && document.hidden) throw new Error('탭이 숨겨져 녹화를 멈춤');
       throw new Error(this.target && !this.session ? '새 영상의 녹화를 준비 중' : '녹화 중인 영상이 없음');
     }
     return this.session.exportMp4(seconds);
   }
 
   status() {
-    const base = { sourceChanges: this.stats.sourceChanges };
+    const base = { sourceChanges: this.stats.sourceChanges, hiddenStops: this.stats.hiddenStops };
     return this.session ? { ...base, ...this.session.status() } : { ...base, state: this.target ? '새 영상 대기 중' : '녹화 대상 없음' };
   }
 }

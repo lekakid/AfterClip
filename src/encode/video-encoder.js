@@ -11,6 +11,14 @@ export async function isConfigSupported(Encoder, config) {
   }
 }
 
+/**
+ * Chrome은 한동안 입력이 없는 코덱을 회수한다 (탭이 백그라운드일 때, 하드웨어 코덱은 자원이 부족할 때도).
+ * 이때 error 콜백으로 QuotaExceededError("Codec reclaimed due to inactivity")가 오고 코덱은 닫힌다.
+ * 녹화 시계는 일시정지·탭 숨김 중에 멈추므로 오래 멈춰 두면 생긴다. 고장이 아니므로 다음 입력 때 새로 만든다.
+ * 회수와 다음 입력 사이에 시간 차가 커서, 새로 만들 때 onRevive로 알려 이전 녹화를 버리게 한다.
+ */
+export const isReclaimError = (e) => e?.name === 'QuotaExceededError' || /reclaimed/i.test(e?.message ?? '');
+
 const bytesOf = (d) => (d ? new Uint8Array(d.buffer ?? d, d.byteOffset ?? 0, d.byteLength) : new Uint8Array(0));
 
 function sameBytes(a, b) {
@@ -41,17 +49,19 @@ export async function pickAvcConfig({ width, height, bitrate = 6e6, framerate = 
  * - 출력은 Mediabunny EncodedPacket(데이터 복사본)으로 넘긴다.
  */
 export class AvcEncoder {
-  constructor({ config, keyFrameInterval = 1, maxQueue = 5, onPacket, onConfigChange, onError }) {
+  constructor({ config, keyFrameInterval = 1, maxQueue = 5, onPacket, onConfigChange, onRevive, onError }) {
     this.config = config;
     this.keyIntervalUs = keyFrameInterval * 1e6;
     this.maxQueue = maxQueue;
     this.lastKeyUs = -Infinity;
     this.forceKeyFromUs = null;
     this.decoderConfig = null;
-    this.stats = { encoded: 0, dropped: 0, bytes: 0 };
+    this.stats = { encoded: 0, dropped: 0, bytes: 0, reclaims: 0 };
+    this.reclaimed = false; // 회수되어 다음 encode() 때 새로 만들어야 함
 
     this.onPacket = onPacket;
     this.onConfigChange = onConfigChange;
+    this.onRevive = onRevive;
     this.onError = onError;
     this.encoder = this.#create(config);
   }
@@ -70,7 +80,15 @@ export class AvcEncoder {
         this.onPacket(EncodedPacket.fromEncodedChunk(chunk));
       },
       error: (e) => {
-        if (encoder === this.encoder) this.onError?.(e);
+        if (encoder !== this.encoder) return;
+        if (isReclaimError(e)) {
+          // 다음 프레임 때 같은 설정으로 새로 만든다
+          this.reclaimed = true;
+          this.stats.reclaims++;
+          console.log('[ReplayRecorder] 영상 인코더가 회수됨, 다음 프레임 때 새로 만듦');
+          return;
+        }
+        this.onError?.(e);
       },
     });
     encoder.configure(config);
@@ -79,6 +97,7 @@ export class AvcEncoder {
 
   /** frame은 호출한 쪽에서 close() 한다 */
   encode(frame) {
+    if (this.reclaimed) this.#revive();
     if (this.encoder.state !== 'configured') return;
     if (this.encoder.encodeQueueSize > this.maxQueue) {
       this.stats.dropped++;
@@ -101,12 +120,25 @@ export class AvcEncoder {
    * 이전 인코더에 남아 있던 프레임 몇 장(최대 maxQueue)은 버려진다.
    */
   reconfigure(config) {
+    if (this.reclaimed) {
+      this.config = config; // 다음 프레임 때 새 설정으로 만든다
+      return;
+    }
     if (this.encoder.state !== 'configured') return;
     this.config = config;
     const old = this.encoder;
     this.stats.dropped += old.encodeQueueSize;
     this.encoder = this.#create(config);
     old.close();
+    this.forceKeyFromUs = -Infinity;
+  }
+
+  /** 회수된 인코더를 같은 설정으로 새로 만든다. 첫 프레임은 키프레임이고, 이전 녹화는 onRevive에서 버린다 */
+  #revive() {
+    this.reclaimed = false;
+    this.onRevive?.();
+    if (this.encoder.state !== 'closed') this.encoder.close();
+    this.encoder = this.#create(this.config);
     this.forceKeyFromUs = -Infinity;
   }
 
@@ -120,6 +152,7 @@ export class AvcEncoder {
   }
 
   close() {
+    this.reclaimed = false;
     if (this.encoder.state !== 'closed') this.encoder.close();
   }
 }

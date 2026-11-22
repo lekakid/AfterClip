@@ -70,6 +70,7 @@ export class ReplaySession {
         console.log(TAG, '인코더 설정이 바뀌어 이전 영상을 버림');
         this.buffer.dropVideo();
       },
+      onRevive: () => this.#discardAfterReclaim('영상'),
       onError: (e) => this.#fatal(e),
     });
     this.audioEncoder = new AudioEncoderWrapper({
@@ -79,6 +80,7 @@ export class ReplaySession {
         this.#alignStart();
         this.buffer.pushAudio(p);
       },
+      onRevive: () => this.#discardAfterReclaim('소리'),
       onError: (e) => this.#audioFail(e),
     });
 
@@ -188,6 +190,7 @@ export class ReplaySession {
       // 실제 평균 비트레이트 (버퍼 기준)
       actualMbps: dur > 0 ? +((this.buffer.videoBytes * 8) / dur / 1e6).toFixed(2) : 0,
       dropped: v?.dropped ?? 0,
+      videoReclaims: v?.reclaims ?? 0, // 오래 입력이 없어 브라우저가 영상 인코더를 회수한 횟수 (다음 프레임 때 새로 만듦)
       audio: this.audioError ? `실패: ${this.audioError.message}` : this.audioEncoder?.codec ?? '대기 중',
       audioStats: this.audioSource ? { ...this.audioSource.stats } : null,
       audioSource: this.audioSource?.diag() ?? null,
@@ -270,6 +273,18 @@ export class ReplaySession {
     this.buffer.alignTo(audioStart);
     this.videoEncoder.forceKeyFrom(audioStart * 1e6);
     this.alignedSec = +lead.toFixed(3);
+  }
+
+  /**
+   * 회수된 인코더를 새로 만들 때 이전 녹화를 모두 버리고 새로 담는다.
+   * 회수와 다음 입력 사이 시간 차가 커서, 이어 붙이면 그 사이가 어색하게 이어진다 (사용자 확인).
+   */
+  #discardAfterReclaim(kind) {
+    console.log(TAG, `${kind} 인코더가 회수된 뒤 새로 만들어 이전 녹화를 버림`);
+    this.buffer.clear();
+    this.aligned = false;
+    this.firstAudioTs = undefined;
+    this.videoEncoder.forceKeyFrom(0); // 다음 프레임부터 새 GOP
   }
 
   #fatal(e) {

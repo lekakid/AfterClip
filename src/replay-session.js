@@ -2,6 +2,7 @@ import { PlaybackClock } from './capture/clock.js';
 import { VideoFrameSource } from './capture/video-source.js';
 import { AudioTrackSource } from './capture/audio-source.js';
 import { ElementAudioSource } from './capture/element-audio-source.js';
+import { RecorderAudioSource } from './capture/recorder-audio-source.js';
 import { AvcEncoder, pickAvcConfig } from './encode/video-encoder.js';
 import { AudioEncoderWrapper } from './encode/audio-encoder.js';
 import { ReplayBuffer } from './ring-buffer.js';
@@ -33,13 +34,19 @@ export function precheck(video) {
 }
 
 /**
- * 소리 캡처 경로 고르기. Chrome은 captureStream + MediaStreamTrackProcessor,
- * 그게 없는 Firefox는 createMediaElementSource + ScriptProcessor.
- * path: 'auto' | 'track' | 'element' (시험용으로 경로를 강제할 때)
+ * 소리 캡처 경로 고르기.
+ * - Chrome: captureStream + MediaStreamTrackProcessor (AudioTrackSource)
+ * - 그게 없는 Firefox: 캡처 스트림 소리 트랙 → MediaRecorder (RecorderAudioSource, Opus를 바로 받음)
+ * - MediaRecorder도 없으면: Web Audio 그래프 → ScriptProcessor (ElementAudioSource)
+ * path: 'auto' | 'track' | 'recorder' | 'element' (시험용으로 경로를 강제할 때)
  */
 function pickAudioSource(video, path = 'auto') {
-  if (path !== 'element' && AudioTrackSource.isSupported(video)) return AudioTrackSource;
-  if (path !== 'track' && ElementAudioSource.isSupported()) return ElementAudioSource;
+  if (path === 'auto' || path === 'track') {
+    if (AudioTrackSource.isSupported(video)) return AudioTrackSource;
+    if (path === 'track') return null;
+  }
+  if ((path === 'auto' || path === 'recorder') && RecorderAudioSource.isSupported()) return RecorderAudioSource;
+  if ((path === 'auto' || path === 'element') && ElementAudioSource.isSupported()) return ElementAudioSource;
   return null;
 }
 
@@ -108,16 +115,6 @@ export class ReplaySession {
       onRevive: () => this.#discardAfterReclaim('영상'),
       onError: (e) => this.#fatal(e),
     });
-    this.audioEncoder = new AudioEncoderWrapper({
-      bitrate: cfg.audioBitrate,
-      onPacket: (p) => {
-        this.firstAudioTs ??= p.timestamp;
-        this.#alignStart();
-        this.buffer.pushAudio(p);
-      },
-      onRevive: () => this.#discardAfterReclaim('소리'),
-      onError: (e) => this.#audioFail(e),
-    });
 
     this.videoSource = new VideoFrameSource(video, this.clock, { width: this.width, height: this.height }, {
       onFrame: (f) => {
@@ -126,8 +123,28 @@ export class ReplaySession {
       },
       onError: (e) => this.#fatal(e),
     });
+    const onAudioPacket = (p) => {
+      this.firstAudioTs ??= p.timestamp;
+      this.#alignStart();
+      this.buffer.pushAudio(p);
+    };
     const AudioSource = pickAudioSource(video, cfg.audioPath);
-    if (AudioSource) {
+    if (AudioSource === RecorderAudioSource) {
+      // 인코딩된 Opus 패킷을 바로 받으므로 소리 인코더를 따로 두지 않는다
+      this.audioSource = new RecorderAudioSource(video, this.clock, {
+        offsetUs: cfg.audioOffsetMs * 1000,
+        onPacket: onAudioPacket,
+        onError: (e) => this.#audioFail(e),
+      });
+      this.audioEncoder = this.audioSource.encoderView();
+      this.audioSource.start();
+    } else if (AudioSource) {
+      this.audioEncoder = new AudioEncoderWrapper({
+        bitrate: cfg.audioBitrate,
+        onPacket: onAudioPacket,
+        onRevive: () => this.#discardAfterReclaim('소리'),
+        onError: (e) => this.#audioFail(e),
+      });
       this.audioSource = new AudioSource(video, this.clock, {
         offsetUs: cfg.audioOffsetMs * 1000,
         onData: (d) => this.audioEncoder.encode(d),
@@ -182,8 +199,8 @@ export class ReplaySession {
     const snap = this.buffer.snapshot(seconds, until);
     if (!snap || !snap.video.length) throw new Error('아직 녹화된 영상이 없음');
 
-    const audioConfig = this.audioEncoder.decoderConfig;
-    const buffer = await muxMp4({
+    const audioConfig = this.audioEncoder?.decoderConfig ?? null;
+    const { buffer, gopFix } = await muxMp4({
       video: { packets: snap.video, decoderConfig: this.videoEncoder.decoderConfig },
       audio: audioConfig && snap.audio.length
         ? { packets: snap.audio, decoderConfig: audioConfig, codec: this.audioEncoder.codec }
@@ -199,6 +216,7 @@ export class ReplaySession {
       info: {
         requestedSec: seconds,
         audioWaitMs: waitedMs, // 저장 시 소리가 따라오길 기다린 시간
+        gopFix, // GOP 경계에서 순서가 어긋난 프레임을 옮긴 통계 (Firefox B-프레임)
         durationSec: +snap.duration.toFixed(2),
         hasAudio: !!audioConfig && snap.audio.length > 0,
         audioNote: this.#audioNote(snap, audioConfig),
@@ -250,6 +268,7 @@ export class ReplaySession {
     const t0 = performance.now();
     // 소리를 녹화하지 않거나 아직 한 번도 안 들어왔으면 기다리지 않는다
     if (this.audioError || !this.audioSource || this.buffer.audioEnd === null) return 0;
+    this.audioSource.flush?.(); // MediaRecorder 경로: 쌓인 소리를 바로 내보내게 한다
     while (performance.now() - t0 < timeoutMs && this.buffer.audioEnd < until - 0.025) {
       await new Promise((r) => setTimeout(r, 50));
     }

@@ -29,8 +29,11 @@ src/
   capture/
     clock.js         영상·소리 공통 재생 시계 (재생 중일 때만 흐름, 멈춤 구간 잘라냄)
     video-source.js  requestVideoFrameCallback → VideoFrame, 출력 크기로 확대·축소
-    audio-source.js  captureStream + MediaStreamTrackProcessor → AudioData, 트랙 전환·형식 변환·공백 채우기
-    element-audio-source.js  Firefox용: createMediaElementSource + ScriptProcessor (위 클래스를 상속해 공백 채우기 등 공유)
+    audio-source.js  captureStream + MediaStreamTrackProcessor → AudioData, 트랙 전환·형식 변환·공백 채우기 (Chrome)
+    recorder-audio-source.js  Firefox 기본: 캡처 스트림 소리 트랙 → MediaRecorder(Opus), Web Audio를 거치지 않음 (못 쓰면 Web Audio 그래프). 인코딩된 패킷을 바로 내놓아 세션의 소리 인코더 자리도 맡음
+    webm-opus.js     MediaRecorder WebM 조각에서 Opus 패킷·OpusHead를 꺼내는 스트리밍 파서
+    element-graph.js 요소당 한 번만 만드는 Web Audio 그래프(createMediaElementSource), 자동 재생 대기
+    element-audio-source.js  예비 경로: Web Audio + ScriptProcessor (MediaRecorder가 없을 때, audio-source.js를 상속)
   encode/
     video-encoder.js H.264 설정 선택, 키프레임 강제, 대기열 밀림 시 프레임 버림
     audio-encoder.js AAC(안 되면 Opus), restart(), 오류 시 자동 재시작
@@ -59,7 +62,9 @@ test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 
 | `switchAt=20&switchRate=44100&switchCh=2` | 20초 시점에 소리 형식이 다른 영상으로 소스 교체 |
 | `gapAt=20&gapSec=5` | 20초 시점에 소리만 5초 끊김 |
 | `ui=1` | 영상 위 버튼·단축키·설정 창까지 붙임 (`manager=1` 포함). 자동 저장하지 않으므로 버튼·단축키·`window.__app.save()`로 저장 |
-| `audio=element` | Firefox용 소리 경로(Web Audio)를 Chromium에서 강제 |
+| `audio=recorder` | Firefox 기본 소리 경로(Web Audio → MediaRecorder)를 Chromium에서 강제. Chromium에서는 싱크가 +76ms로 Firefox와 다름 (실제로는 쓰지 않는 조합) |
+| `muted=1` | 요소를 음소거한 채 녹화 (음소거해도 원래 소리가 녹음되는지) |
+| `audio=element` | 예비 소리 경로(Web Audio → ScriptProcessor)를 강제. 녹화 초반 몇 초는 싱크가 흔들리므로 `record=40` 이상으로 잰다 |
 | `drm=1` | Clear Key MediaKeys를 붙여 DRM 영상 흉내 (녹화 불가 표시 확인, `ui=1`과 함께) |
 | `cross=1` | 개발 서버 `/__clip`에 올려 다른 출처(localhost ↔ 127.0.0.1)에서 재생 → 교차 출처 영상 |
 | `child=1` | iframe 안에서 최상위의 명령을 받음 (`test/frame.html`이 붙여 줌, `ui=1` 포함) |
@@ -67,6 +72,13 @@ test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 
 결과는 `window.__result`(저장 정보, 패킷 분석, MP4 재분석)와 `await window.__beeps()`(디코딩한 소리의 삐 소리 개수와 간격. `oddIntervals`가 비어 있으면 정상), `await window.__sync()`(배경색이 바뀌는 시각과 삐 소리 시작의 차이, +면 소리가 늦음)로 확인한다.
 iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누르고, 최상위에 초점을 둔 채 Alt+S → iframe의 `__result` 확인.
 테스트 페이지에서는 GM API가 없으므로 `ReplayManager`에 `getConfig`를 넣어 준다.
+시험 영상의 소리는 AAC로 만들고, 인코딩할 수 없으면(Firefox) Opus로 만든다.
+MP4 묶기의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 따로 시험한다 (Firefox B-프레임 흉내).
+
+### Firefox 시험
+Firefox는 `puppeteer-core`로 설치된 Firefox를 띄워 시험 페이지를 돌린다 (WebDriver BiDi, 새 프로필, 창이 화면에 뜸).
+프로젝트 의존성에는 넣지 않고 임시 폴더에 설치해 쓴다. 실행 전 개발 서버(3100)가 켜져 있어야 하고, 시험 중에는 그 Firefox 창이 가려지지 않아야 한다.
+자동 재생은 프로필 설정 `media.autoplay.default: 0`으로 허용한다.
 
 ## 꼭 알아야 할 브라우저 동작 (실험으로 확인함)
 - **Chrome AAC 인코더는 입력 타임스탬프를 무시하고 샘플 수로만 시간을 매긴다.** 소리가 빠지면 뒤 소리가 앞당겨진다. 그래서 인코더 입력은 항상 빈틈없이 이어야 하고, 공백은 무음 샘플로 채운다.
@@ -84,10 +96,18 @@ iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누
 - **Chromium의 ScriptProcessor는 받은 샘플이 `playbackTime`보다 초당 약 5ms 모자란다.** 빈 구간 판정을 60ms로 두면 싱크가 톱니처럼 어긋나므로 이 경로는 5ms.
 - **`createMediaElementSource`는 요소마다 한 번만 되고, 연결한 뒤에는 그 요소 소리가 항상 그 그래프를 거친다.** AudioContext가 멈춘 상태에서 연결하면 원래 소리가 끊긴다.
 - 1080p 하드웨어 H.264(`avc1.640033`)는 설정 비트레이트를 거의 그대로 따른다 (8Mbps 설정 → 실측 7.83Mbps).
+- **Firefox(160)는 WebCodecs AAC 인코딩을 지원하지 않는다.** 소리는 Opus.
+- **Firefox의 ScriptProcessor `playbackTime`은 입력 소리가 빠진 것을 알려 주지 않는다.** 페이지가 바쁘면 소리가 빠지는데 `playbackTime`은 그대로이고, 반대로 빠진 게 없는데 건너뛰기도 한다 → 싱크가 수백 ms씩 어긋났다. 그래서 Firefox는 MediaRecorder 경로를 쓴다.
+- **MediaRecorder(Web Audio → MediaStreamDestination)는 오디오 스레드에서 인코딩해 메인 스레드가 바빠도 소리가 빠지지 않는다** (Firefox, 250ms 긴 작업이 400ms마다 있어도 삐 소리 간격 1.000초). 녹음 시각은 조각 도착 시각의 최솟값으로 벽시계에 잇고, `outputLatency`(약 40ms)만큼 뒤로 민다.
+- **Firefox `createMediaElementSource` 그래프의 소리는 요소 볼륨·음소거가 적용된 뒤의 소리**다 (음소거하면 무음). `captureStream`/`mozCaptureStream` 소리는 볼륨·음소거 적용 전이고 (볼륨 0.3, 음소거에서도 크기 그대로), 캡처해도 원래 소리 출력은 그대로다 (Windows 세션 출력 측정). 반면 그래프를 붙이면 요소 볼륨이 곡선 대신 선형으로 적용돼 페이지 소리가 커진다 (볼륨 0.5에서 출력 0.173 → 0.244). 그래서 MediaRecorder에 캡처 트랙을 바로 넣는다. AudioContext가 필요 없어 자동 재생 정책으로 사용자 동작을 기다리지 않는다 (그래프 경로는 동작 전까지 소리가 비었다). 캡처 스트림을 못 쓰면 그래프 소리를 GainNode로 1/볼륨만큼 되돌린다.
+- **Firefox `requestVideoFrameCallback`은 부하가 없어도 표시된 프레임의 약 23%에서 불리지 않는다** → 30fps 원본이 24fps로 담긴다. 페이지가 바쁘면 11fps까지 떨어진다.
+- **Firefox `new VideoFrame(video).timestamp`는 재생 위치와 무관한 값이다** (수 초씩 차이). 쓰지 않는다.
+- **Firefox H.264 인코더는 B-프레임을 쓰고**, GOP 경계에서 시각이 어긋난다: 앞 GOP의 마지막 프레임이 다음 키프레임보다 늦거나(최대 49ms), 새 GOP의 프레임이 앞 GOP 끝보다 이르다(약 7ms). Mediabunny는 키 패킷이 지금까지의 최대 시각보다, 일반 패킷이 자기 GOP 이전의 최대 시각보다 작으면 저장을 거부한다 → `mux/mp4.js`의 `alignGops`가 해당 프레임만 1µs 간격으로 옮긴다 (뒤 영상 전체를 밀면 보정이 쌓인다).
 
 ## 설계 요점
 - 영상과 소리는 같은 `PlaybackClock`을 쓴다. 이 시계는 일시정지·버퍼링·탐색·탭 숨김 중에는 멈춘다. 100ms마다 스스로 확인해서, 300ms 넘게 확인하지 못했으면 그 구간을 잘라낸다. 소리는 잘라낸 길이만큼 뒤이어 들어오는 소리를 버린다.
 - 링 버퍼는 키프레임 단위(GOP)로 버리므로 꺼낸 데이터는 항상 키프레임으로 시작한다. 키프레임은 1초마다 강제한다.
 - 출력 해상도는 세션 시작 때 정한다 (짧은 변 `outputShortSide`). MP4 영상 트랙 하나에서 해상도를 바꾸기 어려우므로, 원본 화질이 바뀌어도 프레임을 그 크기로 맞춰 그린다.
 - 소리 형식(샘플레이트·채널)은 세션의 첫 소리로 고정하고, 다른 형식은 `FormatConverter`로 변환한다.
+- 재생 시계는 흐른 구간을 기록해 두어, 늦게 도착한 소리(MediaRecorder)의 벽시계 시각도 녹화 시간으로 바꾼다 (`clock.mapWall`). 시계가 멈춰 있던 때의 소리는 버린다.
 - 영상 실패는 세션 전체를 멈추고, 소리 실패는 영상만 계속 녹화한다. 저장 결과의 `info.audioNote`에 소리가 없거나 부족한 이유가 담긴다.

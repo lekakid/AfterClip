@@ -49,7 +49,7 @@ ReplayRecorder: 페이지의 `<video>`를 항상 녹화해 두고, 요청하면 
 
 ### 6단계: 예외 처리와 다른 환경
 - [x] 녹화 불가 표시: DRM(`mediaKeys`, 녹화 중 `encrypted`), 교차 출처(프레임 캡처 시 `SecurityError`), 프레임 캡처 미지원 브라우저를 구분해 영상 위 버튼에 "녹화 불가"(마우스를 올리면 이유), 토스트 한 번, 저장 시 이유가 담긴 오류. 시험 페이지 `drm=1`, `cross=1`에서 확인
-- [x] iframe 속 영상: 모든 프레임에서 돌며 각 프레임이 자기 영상을 녹화(버튼·설정 창·그 프레임에 초점이 있을 때의 단축키 포함). 메뉴는 최상위만 등록하고, 최상위에 녹화 중인 영상이 없으면 녹화 중인 iframe 중 가장 크게 보이는 쪽에 저장·상태 보기를 넘김 (`src/frames.js`). 명령은 GM 저장소로 보내 페이지가 흉내 낼 수 없고, 녹화 데이터는 프레임 밖으로 보내지 않고 iframe이 `GM_download`로 저장. `test/frame.html`에서 최상위 Alt+S → iframe 저장 24.14초, 30fps, 삐 소리 24개 정상, 최상위 다운로드 0회
+- [x] iframe 속 영상: 모든 프레임에서 돌며 각 프레임이 자기 영상을 녹화(버튼·설정 창·그 프레임에 초점이 있을 때의 단축키 포함). 메뉴는 최상위만 등록하고, 최상위에 녹화 중인 영상이 없으면 녹화 중인 iframe 중 가장 크게 보이는 쪽에 저장·상태 보기를 넘김 (`src/frames.js`). 명령은 GM 저장소로 보내 페이지가 흉내 낼 수 없다. iframe 안의 `<a download>`는 막힐 수 있어 녹화본을 최상위에 MessagePort로 넘기고 최상위가 `<a download>`로 저장 (`GM_download` 안 씀). 포트는 GM 저장소로도 보낸 열쇠가 맞아야 쓰고, 파일은 GM 저장소로 보낸 번호·이름이 맞아야 저장한다. `test/frame.html`에서 최상위 Alt+S → iframe 녹화 30.16초·삐 소리 30개 정상, 최상위가 같은 크기(7,028,381바이트) 파일 저장, 최상위 페이지가 준 가짜 포트로 샌 파일 0개
 - [x] Firefox 소리 경로: `createMediaElementSource` + ScriptProcessor (`src/capture/element-audio-source.js`). Chromium에서 `audio=element`로 강제해 확인: 싱크 -27~-35ms로 일정(기존 경로는 -81ms), 부하(250ms/400ms)에서도 삐 소리 31개 정상
 - [x] 녹화 중 원본 비율이 바뀌는 경우는 다루지 않기로 함 (사용자 결정, 바뀌면 레터박스로 담김)
 - [x] 출력 해상도는 480/720/1080p만, 저장 길이는 최대 5분 (사용자 결정). 1440p·원본 크기는 자동 비트레이트로 버퍼가 커서 메모리 상한에 크게 걸리기 때문. 1080p 자동(13.5Mbps)으로 5분이면 약 487MB로 상한(500MB) 안에 든다. 예전 버전에서 저장한 값은 불러올 때 맞춤 (1440p·원본 → 1080p, 5분 넘으면 5분) (`normalizeConfig`)
@@ -57,13 +57,23 @@ ReplayRecorder: 페이지의 `<video>`를 항상 녹화해 두고, 요청하면 
 - [x] 메모리 상한(`maxBufferMB`)에 걸려 저장 길이가 짧아질 때 알림: 해상도·시간·비트레이트 범위를 줄여 가장 큰 조합(1080p 5분)도 약 487MB로 상한 안에 들어 필요 없어짐 (상한을 넘는 조합이 생기면 설정 창에 경고가 뜨는 것은 남겨 둠)
 
 #### 실제 환경에서 확인할 것
-- [ ] Tampermonkey `GM_download`가 iframe에서 blob URL로 저장되는지 (실패하면 `<a download>`로 다시 시도하게 해 둠). `.mp4`가 다운로드 허용 확장자에 들어 있는지
-- [ ] 같은 탭의 다른 프레임에서 `GM_addValueChangeListener`가 불리는지 (명령 통로와 설정 반영이 여기에 기댐)
-- [ ] 실제 퍼가기 플레이어(YouTube embed 등)에서 iframe 녹화·저장
-- [ ] Firefox(Tampermonkey/Violentmonkey 샌드박스)에서 WebCodecs H.264·Opus 인코딩, `requestVideoFrameCallback`(Firefox 132+), Web Audio 경로가 동작하는지, 싱크
+- [x] 실제 Tampermonkey에서 교차 출처 iframe 영상 저장: `GM_download` 권한 없이 저장됨. 영상 위 저장 버튼(iframe 안)과 최상위에서 Alt+S 둘 다 확인
+- [x] 같은 탭의 다른 프레임에서 `GM_addValueChangeListener`가 불리는지: 같은 탭 프레임끼리 설정이 동기화되고, 최상위 Alt+S 명령도 iframe에 닿음
+- [x] 실제 퍼가기 플레이어(YouTube embed)에서 iframe 녹화·저장
+- [x] Firefox에서 저장 (사용자 확인, 5분 저장 포함). 싱크가 맞지 않던 문제는 소리 경로를 MediaRecorder로 바꿔 해결 (아래 "시험 중 알게 된 것")
+- [x] Firefox 실제 Tampermonkey에서 MediaRecorder 소리 경로 싱크 (사용자 확인, 5분 저장 포함)
+- [ ] Firefox 음소거 상태 녹음: 캡처 트랙 경로로 바꾼 뒤 실제 사이트에서 녹화 시작부터 소리가 있는지, 페이지 소리 크기가 그대로인지
+- [ ] Violentmonkey 샌드박스에서 WebCodecs·MediaRecorder가 막히지 않는지
 - [ ] Firefox에서 AudioContext가 자동 재생 정책으로 멈춰 있으면 페이지를 누를 때까지 소리 녹화를 미루는지 (원래 소리가 끊기지 않아야 함)
 
 #### 시험 중 알게 된 것
+- Firefox 저장 실패 두 번째 형태: 새 GOP의 프레임이 앞 GOP 끝보다 이른 경우(254.958초 < 254.965초, 약 7ms). Mediabunny는 일반 패킷도 자기 GOP 이전의 최대 시각보다 작으면 거부한다. `alignGops`가 앞 GOP의 늦은 프레임은 당기고, 새 GOP의 이른 프레임은 앞 GOP 최대 시각 뒤로 민다. `test/mux-gop.js`의 `run(0, 7)`이 수정 전 같은 오류를 재현하고 수정 후 정상(MP4 끝 10초 그대로). Firefox 90초 녹화: GOP 1곳 6.94ms 보정, 싱크 -50ms 일정
+- Firefox 소리 경로를 ScriptProcessor에서 MediaRecorder(Web Audio → MediaStreamDestination → Opus)로 바꿈. ScriptProcessor는 페이지가 바쁘면 소리가 빠지는데 `playbackTime`이 이를 알려 주지 않아 무거운 페이지 흉내에서 싱크 +94ms, 흔들림 -72~+199ms, 삐 소리 간격이 늘었다 튀었다. MediaRecorder는 Opus 패킷을 그대로 MP4에 넣고, 도착 시각 + `outputLatency`로 녹화 시계 구간 기록(`clock.mapWall`)에 놓는다. Firefox 시험 페이지(40초 녹화, 최근 30초): 가벼움 -34ms 일정 / 부하 평균 약 -100ms(영상 11fps로 측정이 거칢), 소리 늘어남 없음 / 3초 멈춤 -52ms, 멈춘 동안 소리 2.92초를 영상과 함께 잘라냄. 세 경우 모두 무음 채움·버린 소리 0. 볼륨 0.2에서 5배로 되돌려 원래 크기로 녹음됨
+- Firefox에서 음소거하면 소리가 녹음되지 않던 문제: `createMediaElementSource` 그래프 소리는 음소거가 적용된 뒤라 GainNode로 되돌릴 수 없었다. MediaRecorder 입력을 캡처 스트림(`captureStream`) 소리 트랙으로 바꿈 (볼륨·음소거 적용 전). 이어서 Web Audio도 빼고 캡처 트랙을 MediaRecorder에 바로 넣음: 그래프는 AudioContext가 사용자 동작 전에는 돌지 않아 소리가 녹화 6초 뒤부터만 담겼고(사용자 로그), 페이지 소리 크기도 바꿨다 (Firefox 기본 출력은 볼륨 곡선, 그래프는 선형 → 볼륨 0.5에서 1.4배). 캡처해도 원래 소리 출력은 그대로임을 Windows 세션 출력 측정으로 확인. 출력 지연은 잠깐 연 AudioContext의 `outputLatency`(안 되면 40ms). Firefox 시험 페이지(40초 녹화, 최근 30초): 음소거 -33ms(소리 자동 재생 차단 설정 포함) / 가벼움 -36ms / 부하 -103ms / 소스 교체 -43ms, 삐 소리 정상 (부하에서 메인 스레드가 300ms 넘게 멈춘 구간은 영상과 함께 잘림)
+- Firefox `requestVideoFrameCallback`은 부하가 없어도 표시된 프레임의 약 23%를 건너뜀 → 24fps로 담김 (브라우저 동작)
+- Chromium 회귀: 기본 경로 20초 녹화 싱크 -21ms·삐 소리 20개 정상, `audio=element` 40초 -30ms 일정
+- Firefox H.264 인코더는 B-프레임을 쓰고 시각을 반올림해, 앞 GOP의 마지막 프레임이 다음 키프레임보다 늦은 시각을 갖는 일이 있다 → Mediabunny가 "Timestamps cannot be smaller than the largest timestamp of the previous GOP"로 저장 실패. 묶을 때 그 앞 GOP 프레임만 키프레임 바로 앞(1µs 간격)으로 당긴다 (`alignGops`, 통계는 저장 정보 `gopFix`). 처음에는 키프레임과 뒤 영상을 밀었는데, 5분 저장에서 보정이 쌓여 영상 끝이 0.3초 늦어져(묶기 전 300.324초 → MP4 300.629초) 바꿈. 저장 끝부분은 디코딩 순서로 잘라 B-프레임이 참조하는 프레임이 빠지지 않게 함. `test/mux-gop.js`: 10초·GOP 9개에 0.02ms·30ms 역전을 넣어도 MP4 끝 시각 10초 그대로
+- 재생 시계가 재생 중에 붙을 때 데이터가 모자라면(readyState < HAVE_FUTURE_DATA) 'playing'이 다시 오지 않아 수 초 동안 녹화가 시작되지 않았다 (시험에서 소리 조각 220~861개 건너뜀). 시계가 꺼져 있으면 100ms 확인 때도 시작 조건을 본다. 고친 뒤 15초 녹화 14.83초, 건너뜀 0, 멈춤 3초 시험도 2910ms 잘라내고 삐 소리 정상
 - 기존 소리 경로(captureStream)는 시험 페이지에서 소리가 영상보다 81ms 빠르게 담긴다 (`window.__sync()`로 처음 잼, 30초 내내 일정). 실제 환경에서 체감되는지, 기본 싱크 보정값을 둘지 정해야 함
 
 ### 7단계: 정리와 배포
@@ -72,7 +82,7 @@ ReplayRecorder: 페이지의 `<video>`를 항상 녹화해 두고, 요청하면 
 - [ ] `@updateURL` / `@downloadURL`, README
 
 ## 알려진 한계
-- Firefox(Web Audio 경로)에서는 플레이어 볼륨·음소거가 적용된 소리가 녹화된다 (음소거하면 무음).
+- Firefox 예비 경로(캡처 스트림을 못 쓸 때)에서는 플레이어 음소거가 적용된 소리가 녹화된다 (음소거하면 무음).
 - 영상 요소를 페이지에서 지워도 세션은 끝나지 않아, 마지막 버퍼를 그대로 저장할 수 있다.
 - 페이지의 긴 작업(수백 ms) 동안에는 프레임을 가져올 수 없어 그 사이 화면이 잠깐 정지한 것처럼 담긴다. 소리는 끊기지 않는다.
 - 300ms 넘게 메인 스레드가 멈추면 그 구간은 영상·소리 모두에서 잘려 나간다.

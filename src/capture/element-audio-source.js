@@ -1,20 +1,14 @@
 import { AudioTrackSource } from './audio-source.js';
+import { existingGraph, openGraph, waitGesture } from './element-graph.js';
 
 // ScriptProcessor 조각 크기 (최대값, 48kHz에서 약 341ms). ScriptProcessor는 메인 스레드에서 두 버퍼를 번갈아 쓰므로
 // 메인 스레드가 조각 길이보다 오래 멈추면 소리가 덮어써져 사라진다. 2048(43ms)이면 250ms짜리 긴 작업마다
 // 소리가 빠져 삐 소리의 절반이 사라졌다. 늦게 들어오는 만큼은 위치를 playbackTime으로 정하므로 싱크와는 상관없다
 const BLOCK = 16384;
-const RESUME_WAIT_MS = 500;
 
 /**
- * video마다 한 번만 만드는 Web Audio 연결 { ctx, src }.
- * createMediaElementSource는 요소마다 한 번만 부를 수 있고, 한 번 연결하면 그 요소의 소리는
- * 영원히 이 그래프를 거쳐서 나온다. 그래서 세션이 끝나도 src → destination 연결은 남겨 둔다.
- */
-const graphs = new WeakMap();
-
-/**
- * video의 소리를 AudioData로 가져온다 (Firefox 경로: MediaStreamTrackProcessor가 없는 브라우저).
+ * video의 소리를 AudioData로 가져온다 (예전 Firefox 경로. 지금 Firefox 기본은 RecorderAudioSource).
+ * Firefox에서는 playbackTime이 입력 소리 손실을 알려 주지 않아, 페이지가 바쁘면 싱크가 수백 ms씩 어긋난다.
  *
  * createMediaElementSource → ScriptProcessor로 소리를 받는다. 원래 소리는 src → destination으로 그대로 내보낸다.
  * - AudioWorklet은 쓰지 않는다 (YouTube 등은 CSP 때문에 blob URL 모듈을 불러올 수 없다).
@@ -64,11 +58,11 @@ export class ElementAudioSource extends AudioTrackSource {
   }
 
   diag() {
-    const g = graphs.get(this.video);
+    const g = existingGraph(this.video);
     return {
       path: 'element',
       attached: !!this.node,
-      waitingGesture: !!this.waitHandler,
+      waitingGesture: !!this.cancelWait,
       contextState: g?.ctx.state ?? null,
       contextRate: g?.ctx.sampleRate ?? null,
       lastDataAgoMs: this.lastDataAt ? Math.round(performance.now() - this.lastDataAt) : null,
@@ -80,30 +74,13 @@ export class ElementAudioSource extends AudioTrackSource {
   }
 
   async #connect() {
-    let graph = graphs.get(this.video);
-    if (!graph) {
-      const ctx = new AudioContext();
-      if (ctx.state !== 'running') {
-        await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, RESUME_WAIT_MS))]);
-      }
-      if (ctx.state !== 'running') {
-        // 아직 연결하지 않았으므로 원래 소리는 그대로 나온다. 사용자가 페이지를 누르면 다시 시도한다
-        ctx.close().catch(() => {});
-        if (this.running) this.#waitGesture();
-        return;
-      }
-      if (!this.running) {
-        ctx.close().catch(() => {});
-        return;
-      }
-      const src = ctx.createMediaElementSource(this.video); // 페이지가 이미 연결한 요소면 InvalidStateError
-      src.connect(ctx.destination); // 원래 소리는 그대로 들리게
-      graph = { ctx, src };
-      graphs.set(this.video, graph);
-    }
+    const graph = await openGraph(this.video, () => this.running);
     if (!this.running) return;
-    if (graph.ctx.state !== 'running') graph.ctx.resume().catch(() => {});
-
+    if (!graph) {
+      // 아직 연결하지 않았으므로 원래 소리는 그대로 나온다. 사용자가 페이지를 누르면 다시 시도한다
+      this.#waitGesture();
+      return;
+    }
     const proc = graph.ctx.createScriptProcessor(BLOCK, 2, 2);
     graph.src.connect(proc);
     // ScriptProcessor는 출력에 연결되어 있어야 돈다. 출력 버퍼는 건드리지 않으므로 무음이 더해질 뿐이다
@@ -154,17 +131,15 @@ export class ElementAudioSource extends AudioTrackSource {
   }
 
   #waitGesture() {
-    if (this.waitHandler) return;
-    this.waitHandler = () => {
-      this.#stopWaiting();
+    if (this.cancelWait) return;
+    this.cancelWait = waitGesture(() => {
+      this.cancelWait = null;
       if (this.running) this.#connect().catch((e) => this.running && this.onError?.(e));
-    };
-    for (const t of ['pointerdown', 'keydown']) window.addEventListener(t, this.waitHandler, true);
+    });
   }
 
   #stopWaiting() {
-    if (!this.waitHandler) return;
-    for (const t of ['pointerdown', 'keydown']) window.removeEventListener(t, this.waitHandler, true);
-    this.waitHandler = null;
+    this.cancelWait?.();
+    this.cancelWait = null;
   }
 }

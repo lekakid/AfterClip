@@ -1,4 +1,4 @@
-import { GM_addValueChangeListener, GM_download, GM_registerMenuCommand, GM_setClipboard, GM_setValue, GM_unregisterMenuCommand } from '$';
+import { GM_addValueChangeListener, GM_registerMenuCommand, GM_setClipboard, GM_setValue, GM_unregisterMenuCommand } from '$';
 import { DEFAULTS, loadConfig, normalizeConfig, saveConfig } from './config.js';
 import { createApp } from './app.js';
 import { downloadBuffer } from './exporter.js';
@@ -18,32 +18,14 @@ const bus = {
   listen: (fn) => GM_addValueChangeListener('frameCommand', (_name, _old, value) => fn(value)),
 };
 
-/**
- * iframe에서는 GM_download로 저장한다. 교차 출처 iframe의 <a download>는 브라우저가 막거나
- * (사용자 동작 없이 시작된 다운로드, sandbox iframe) 파일 이름을 무시할 수 있다. 실패하면 <a download>로 다시 시도한다.
- */
-function frameDownload(buffer, name) {
-  if (typeof GM_download !== 'function') return downloadBuffer(buffer, name);
-  const url = URL.createObjectURL(new Blob([buffer], { type: 'video/mp4' }));
-  const revoke = () => setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  GM_download({
-    url,
-    name,
-    saveAs: false,
-    onload: revoke,
-    onerror: (e) => {
-      console.warn(TAG, 'GM_download 실패, <a download>로 다시 시도', e);
-      revoke();
-      downloadBuffer(buffer, name);
-    },
-  });
-}
-
 console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`);
 const manager = new ReplayManager();
 manager.init();
 
-const topBridge = IS_TOP ? createTopBridge({ bus }) : null;
+const topBridge = IS_TOP ? createTopBridge({ bus, download: downloadBuffer }) : null;
+// iframe은 최상위에 저장을 맡긴다 (frames.js 참고). 최상위와 연결되지 않았으면 직접 저장한다
+let frameBridge = null;
+const frameDownload = (buffer, name) => frameBridge?.sendFile(buffer, name) || downloadBuffer(buffer, name);
 const app = createApp({
   manager,
   version: VERSION,
@@ -54,7 +36,7 @@ const app = createApp({
   delegate: topBridge?.delegate,
   onConfigApplied: () => IS_TOP && registerMenus(),
 });
-if (!IS_TOP) createFrameBridge({ bus, manager, app });
+if (!IS_TOP) frameBridge = createFrameBridge({ bus, manager, app });
 
 // 메뉴는 최상위 프레임만 등록한다 (iframe마다 등록하면 메뉴가 겹친다).
 // 메뉴 이름에 저장 길이와 단축키가 들어가므로 설정이 바뀌면 지우고 다시 등록한다 (순서 유지)

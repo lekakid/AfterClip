@@ -75,8 +75,12 @@ export class ReplayBuffer {
     while (i > 0 && this.gops[i].start > cutoff) i--;
     const gops = this.gops.slice(i, last + 1);
     const start = gops[0].start;
+    // 디코딩 순서로 until 이후 패킷이 처음 나오는 곳에서 자른다. 타임스탬프로 하나씩 거르면
+    // B-프레임(Firefox)이 참조하는 뒤쪽 P-프레임만 빠져 끝부분이 깨질 수 있다.
+    const all = gops.flatMap((g) => g.packets);
+    const stop = all.findIndex((p) => p.timestamp >= until);
     return {
-      video: gops.flatMap((g) => g.packets).filter((p) => p.timestamp < until),
+      video: stop < 0 ? all : all.slice(0, stop),
       audio: this.audio.filter((p) => p.timestamp >= start && p.timestamp < end),
       duration: end - start,
     };

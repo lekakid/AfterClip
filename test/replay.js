@@ -1,5 +1,5 @@
 // 개발 서버에서만 쓰는 재현 시험 페이지. Tampermonkey 없이 녹화 모듈을 직접 불러온다.
-import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, Input, BlobSource, ALL_FORMATS, VideoSampleSink } from 'mediabunny';
+import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, Input, BlobSource, ALL_FORMATS, VideoSampleSink, canEncodeAudio } from 'mediabunny';
 import { ReplaySession } from '../src/replay-session.js';
 import { ReplayManager } from '../src/manager.js';
 import { inspectMp4 } from '../src/diagnose.js';
@@ -82,7 +82,9 @@ async function makeClip(rate = 48000, channels = 2) {
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
   const vs = new CanvasSource(canvas, { codec: 'avc', bitrate: 2e6 });
-  const as = new AudioBufferSource({ codec: 'aac', bitrate: 128e3 });
+  // Firefox는 AAC 인코딩을 지원하지 않으므로 그때는 Opus로 만든다
+  const audioCodec = (await canEncodeAudio('aac', { numberOfChannels: channels, sampleRate: rate, bitrate: 128e3 })) ? 'aac' : 'opus';
+  const as = new AudioBufferSource({ codec: audioCodec, bitrate: 128e3 });
   output.addVideoTrack(vs, { frameRate: FPS });
   output.addAudioTrack(as);
   await output.start();
@@ -151,6 +153,8 @@ $('start').onclick = async () => {
       video.src = URL.createObjectURL(new Blob([clip], { type: 'video/mp4' }));
     }
     video.volume = 0.2;
+    // ?muted=1 : 요소를 음소거한 채 녹화 (페이지가 음소거해도 원래 소리가 녹음되는지)
+    if (params.has('muted')) video.muted = true;
     await video.play();
 
     let cfg = {
@@ -159,7 +163,7 @@ $('start').onclick = async () => {
     };
     // ?fps0=60 : 시작 fps를 재지 않고 이 값으로 시작 (틀린 framerate를 녹화 중 고치는지 확인)
     if (params.has('fps0')) cfg.initialFps = Number(params.get('fps0'));
-    // ?audio=element : Firefox용 소리 경로(createMediaElementSource + ScriptProcessor)를 강제
+    // ?audio=recorder|element : Firefox용 소리 경로를 강제 (recorder: Web Audio → MediaRecorder, element: Web Audio → ScriptProcessor)
     if (params.has('audio')) cfg.audioPath = params.get('audio');
     // ?child=1 : iframe 안에서 돌고, 최상위(test/frame.html)의 명령을 받는다 (ui=1 포함)
     if (params.has('child')) params.set('ui', '1');
@@ -173,6 +177,7 @@ $('start').onclick = async () => {
     // ?manager=1 : 실제 스크립트처럼 ReplayManager가 대상 선택·소스 교체를 처리
     const manager = params.has('manager') ? new ReplayManager({ getConfig: () => cfg }) : null;
     let direct = null;
+    let frameBridge = null;
     if (manager) {
       manager.init();
       if (UI) {
@@ -182,7 +187,11 @@ $('start').onclick = async () => {
           loadConfig: () => ({ ...cfg }),
           saveConfig: (next) => ({ ...Object.assign(cfg, next) }),
           copyText: (t) => navigator.clipboard.writeText(t).catch(() => {}),
-          download: (buffer) => ($('out').src = URL.createObjectURL(new Blob([buffer], { type: 'video/mp4' }))),
+          download: (buffer, name) => {
+            $('out').src = URL.createObjectURL(new Blob([buffer], { type: 'video/mp4' }));
+            // iframe 시험: 실제 스크립트처럼 최상위에 저장을 맡긴다 (최상위의 window.__topDownloads에 남음)
+            window.__sentToTop = frameBridge?.sendFile(buffer, name) ?? null;
+          },
           onSaved: ({ info, snapshot, mp4 }) => {
             window.__result = { info, snapshot, mp4, sourceTime: video.currentTime };
             $('log').textContent = '';
@@ -193,7 +202,7 @@ $('start').onclick = async () => {
           // 실제 스크립트는 GM 저장소를 쓰지만, 시험 페이지에서는 같은 출처 BroadcastChannel로 흉내 낸다
           const bc = new BroadcastChannel('replay-recorder-bus');
           const bus = { send: (m) => bc.postMessage(m), listen: (fn) => bc.addEventListener('message', (e) => fn(e.data)) };
-          createFrameBridge({ bus, manager, app: window.__app });
+          frameBridge = createFrameBridge({ bus, manager, app: window.__app });
         }
       }
     } else {

@@ -16,16 +16,21 @@ const bus = { send: (m) => bc.postMessage(m), listen: (fn) => bc.addEventListene
 const cfg = { ...DEFAULTS };
 const manager = new ReplayManager({ getConfig: () => cfg });
 manager.init();
-const bridge = createTopBridge({ bus });
+// iframe이 보낸 파일을 최상위가 저장한 기록 (실제로 내려받지는 않는다)
+window.__topDownloads = [];
+const bridge = createTopBridge({
+  bus,
+  download: (buffer, name) => window.__topDownloads.push({ name, bytes: buffer.byteLength }),
+});
 window.__bridge = bridge;
-window.__topDownloads = 0;
+window.__topSelfSaves = 0;
 window.__top = createApp({
   manager,
   version: 'test-top',
   loadConfig: () => ({ ...cfg }),
   saveConfig: (next) => ({ ...Object.assign(cfg, next) }),
   copyText: () => {},
-  download: () => window.__topDownloads++, // 최상위에는 영상이 없으므로 불리면 안 된다
+  download: () => window.__topSelfSaves++, // 최상위에는 영상이 없으므로 불리면 안 된다
   delegate: bridge.delegate,
 });
 setInterval(() => {

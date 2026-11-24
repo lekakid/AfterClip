@@ -62,6 +62,8 @@ export default defineConfig({
     clipStore(),
     monkey({
       entry: 'src/main.js',
+      // 개발 서버가 뜨면 설치 주소를 기본 브라우저로 연다. Claude 미리보기(launch.json)는 --no-open을 넘겨 끈다.
+      server: { open: !process.argv.includes('--no-open') },
       userscript: {
         name: 'ReplayRecorder',
         namespace: 'replayrecorder',

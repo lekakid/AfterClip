@@ -118,7 +118,9 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
    * 클립보드 쓰기는 사용자 동작 직후여야 하므로 클릭 처리 안에서 기다림 없이 부른다.
    * 클립보드에 넣지 못하면(권한, 초점 없음 등) 파일로 저장한다.
    * @param {HTMLVideoElement} [video] 기본은 녹화 중인 영상
+   * 성공하면 알림 없이 끝난다 (영상 위 버튼 모양이 바뀌어 알린다). 실패·대체 저장은 이유를 알림으로 띄운다.
    * @param {{ invert?: boolean, title?: string }} [opts] invert: 설정과 반대로 (버튼 Ctrl+클릭)
+   * @returns {Promise<boolean>} 이미지를 클립보드나 파일로 내보냈으면 true
    */
   async function screenshot(video = manager.target, { invert = false, title } = {}) {
     try {
@@ -131,20 +133,22 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
         try {
           if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('이 브라우저는 이미지 복사를 지원하지 않음');
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          toast(`스크린샷을 클립보드에 복사함: ${width}x${height}`);
-          return;
+          console.log(TAG, `스크린샷을 클립보드에 복사함: ${width}x${height}`);
+          return true;
         } catch (e) {
           console.warn(TAG, '클립보드 복사 실패 → 파일로 저장', e);
           download(await (await blob).arrayBuffer(), makeFileName('png', title));
           toast(`클립보드에 넣지 못해 파일로 저장함: ${width}x${height}\n${e.message}`, { error: true });
-          return;
+          return true;
         }
       }
       download(await (await blob).arrayBuffer(), makeFileName('png', title));
-      toast(`스크린샷 저장: ${width}x${height}`);
+      console.log(TAG, `스크린샷 저장: ${width}x${height}`);
+      return true;
     } catch (e) {
       console.error(TAG, '스크린샷 실패', e);
       toast(`스크린샷 실패: ${e.name === 'SecurityError' ? failureReason(e) : e.message}`, { error: true });
+      return false;
     }
   }
 

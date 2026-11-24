@@ -16,6 +16,7 @@ const UPDATE_MS = 250;
 const MOVE_CHECK_MS = 50; // pointermove마다 영상 위치를 재지 않도록. 마지막 움직임은 이 간격 뒤 한 번 더 확인한다
 const MIN_VIDEO_W = 240; // 이보다 작게 보이는 영상 위에는 띄우지 않는다
 const MARGIN = 10; // 영상 가장자리와의 여백
+const FLASH_MS = 1200; // 스크린샷 결과(체크·X)를 버튼에 보여 주는 시간
 export const DEFAULT_POS = { x: 1, y: 0 }; // 오른쪽 위
 
 const CSS = `
@@ -33,6 +34,8 @@ const CSS = `
   button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
            color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 4px; cursor: pointer; }
   button.primary { background: #3a6ff7; }
+  button.done { background: #2a9d4b; }
+  button.fail { background: #c63a3a; }
   button:disabled { opacity: .4; cursor: default; }
   button:hover:not(:disabled) { filter: brightness(1.2); }
   svg { width: 16px; height: 16px; display: block; }
@@ -54,6 +57,10 @@ const ICONS = {
     ['path', { d: 'M4 8h3l1.6-2.4h6.8L17 8h3v11H4z', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linejoin': 'round' }],
     ['circle', { cx: 12, cy: 13.2, r: 3.4, fill: 'none', stroke: 'currentColor', 'stroke-width': 2 }],
   ],
+  // 스크린샷 완료: 체크 표시
+  check: [['path', { d: 'M5 12.5l4.5 4.5L19 7.5', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]],
+  // 스크린샷 실패: X 표시
+  cross: [['path', { d: 'M6.5 6.5l11 11M17.5 6.5l-11 11', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.6, 'stroke-linecap': 'round' }]],
   // 설정: 톱니바퀴
   gear: [
     ['path', { d: 'M12 2.8l1.6 2.5 2.9-.7.7 2.9 2.5 1.6-1.5 2.9 1.5 2.9-2.5 1.6-.7 2.9-2.9-.7L12 21.2l-1.6-2.5-2.9.7-.7-2.9-2.5-1.6 1.5-2.9-1.5-2.9 2.5-1.6.7-2.9 2.9.7z', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linejoin': 'round' }],
@@ -108,7 +115,15 @@ export class Overlay {
     this.grip = el('span', { className: 'grip', title: '끌어서 위치 옮기기 (이 사이트에 저장)\n두 번 누르면 기본 위치', ariaLabel: '위치 옮기기' }, icon('grip'));
     this.saveBtn = el('button', { className: 'primary', onclick: () => onSave() }, icon('record'));
     // Ctrl+클릭(맥은 Cmd+클릭)이면 설정과 반대 동작 (클립보드 ↔ 파일)
-    this.shotBtn = el('button', { onclick: (e) => this.video && onScreenshot(this.video, { invert: e.ctrlKey || e.metaKey }) }, icon('camera'));
+    // 클립보드 쓰기는 사용자 동작 직후여야 하므로 onScreenshot은 기다림 없이 바로 부른다. 결과는 버튼 모양으로 알린다
+    this.shotBtn = el('button', {
+      onclick: async (e) => {
+        if (!this.video) return;
+        const ok = await onScreenshot(this.video, { invert: e.ctrlKey || e.metaKey });
+        this.#flashShot(ok !== false);
+      },
+    }, icon('camera'));
+    this.shotFlash = null; // 버튼 모양을 되돌릴 타이머
     this.setBtn = el('button', { title: '설정', ariaLabel: '설정', onclick: () => onSettings() }, icon('gear'));
     this.bar = el('div', { className: 'bar' }, this.grip, this.dot, this.label, this.saveBtn, this.shotBtn, this.setBtn);
     this.layer.root.append(this.bar);
@@ -173,6 +188,20 @@ export class Overlay {
     } else {
       this.#update();
     }
+  }
+
+  /** 스크린샷 결과를 버튼 모양으로 잠깐 보여 준다: 성공은 초록 체크, 실패는 빨간 X (실패 이유는 알림으로) */
+  #flashShot(ok) {
+    clearTimeout(this.shotFlash);
+    this.shotBtn.classList.remove('done', 'fail');
+    this.shotBtn.classList.add(ok ? 'done' : 'fail');
+    this.shotBtn.replaceChildren(icon(ok ? 'check' : 'cross'));
+    this.lastMove = performance.now(); // 결과를 보기 전에 버튼 줄이 사라지지 않게
+    this.shotFlash = setTimeout(() => {
+      this.shotFlash = null;
+      this.shotBtn.classList.remove('done', 'fail');
+      this.shotBtn.replaceChildren(icon('camera'));
+    }, FLASH_MS);
   }
 
   /** 손잡이 끌기. 포인터를 붙잡아(setPointerCapture) 영상 밖이나 iframe 밖으로 나가도 놓을 때까지 따라온다 */
@@ -306,8 +335,6 @@ export class Overlay {
     const away = !keep && (!this.pointer || !rect || !inside(rect, this.pointer.x, this.pointer.y));
     if (!rect || idle || away || !this.enabled) return this.#hide();
 
-    this.#place(rect, this.#pos());
-
     const isTarget = video === this.getTarget();
     const b = isTarget ? this.getBrief() : { state: 'none' };
     const cfg = this.getConfig();
@@ -349,5 +376,8 @@ export class Overlay {
       ? `스크린샷: ${clip ? '클립보드에 복사' : 'PNG 파일로 저장'} (원본 해상도)\nCtrl+클릭: ${clip ? 'PNG 파일로 저장' : '클립보드에 복사'}`
       : '스크린샷을 찍을 수 없음';
     this.shotBtn.ariaLabel = this.shotBtn.title;
+
+    // 문구를 바꾼 뒤 너비를 재서 놓는다 (먼저 놓으면 문구가 길어질 때 다음 갱신까지 오른쪽으로 삐져나온다)
+    this.#place(rect, this.#pos());
   }
 }

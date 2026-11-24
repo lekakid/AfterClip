@@ -18,7 +18,7 @@
 ## 구조
 ```
 src/
-  main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 메뉴 등록·설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. 메뉴(저장, 설정, 상태 보기, 환경 점검)는 최상위만, 설정 변경 반영, 프레임 사이 명령 통로(GM 저장소)
+  main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. Tampermonkey 메뉴는 등록하지 않음. 설정 변경 반영, 프레임 사이 명령 통로(GM 저장소)
   sites.js           기능을 켤 사이트 목록(SITES)과 호스트 판정 isSupportedHost
   frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. iframe은 시작하자마자 최상위와 연결(열쇠 확인)한다
   app.js             사용자 기능 연결: 저장, 스크린샷, 단축키, 영상 위 버튼, 설정 창 (GM API는 넘겨받음 → 시험 페이지에서도 사용)
@@ -41,7 +41,6 @@ src/
   mux/mp4.js         Mediabunny로 MP4 묶기 (첫 영상 키프레임을 0초로)
   exporter.js        파일 이름, 다운로드, 스크린샷(현재 프레임 → PNG)
   diagnose.js        패킷 분석, MP4 다시 읽어 검증 (진단용)
-  probe.js           환경 점검 메뉴 (진단용)
   ui/layer.js        Shadow DOM + popover 최상위 층 (전체 화면 대응, 입력이 페이지로 새지 않게)
   ui/toast.js        페이지를 멈추지 않는 알림
   ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치

@@ -52,6 +52,7 @@ export function openSettings({ config, onSave }) {
   const hkClear = el('button', { className: 'secondary', textContent: '끄기', type: 'button' });
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
   const overlay = el('input', { type: 'checkbox', checked: config.showOverlay });
+  const debug = el('input', { type: 'checkbox', checked: config.debug });
   const shotTarget = el('select', {},
     el('option', { value: 'file', textContent: 'PNG 파일로 저장' }),
     el('option', { value: 'clipboard', textContent: '클립보드에 복사' }));
@@ -100,8 +101,8 @@ export function openSettings({ config, onSave }) {
     const over = mb > config.maxBufferMB;
     sizeHint.className = over ? 'hint warn' : 'hint';
     sizeHint.textContent = over
-      ? `${mbps(video)}, 예상 버퍼 약 ${mb}MB: 메모리 상한(${config.maxBufferMB}MB)에 걸려 약 ${Math.floor((sec * config.maxBufferMB) / mb)}초만 담김`
-      : `${mbps(video)}, 예상 버퍼 약 ${mb}MB (파일 크기와 비슷함)`;
+      ? `${mbps(video)} · 약 ${mb}MB → 상한 ${config.maxBufferMB}MB라 약 ${Math.floor((sec * config.maxBufferMB) / mb)}초만 담김`
+      : `${mbps(video)} · 약 ${mb}MB`;
   };
   for (const i of [seconds, side]) i.addEventListener('input', refreshHints);
 
@@ -123,6 +124,7 @@ export function openSettings({ config, onSave }) {
       audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
       showOverlay: overlay.checked,
       screenshotTarget: shotTarget.value,
+      debug: debug.checked,
     };
     close();
     onSave(next);
@@ -134,6 +136,7 @@ export function openSettings({ config, onSave }) {
     offset.value = DEFAULTS.audioOffsetMs;
     overlay.checked = DEFAULTS.showOverlay;
     shotTarget.value = DEFAULTS.screenshotTarget;
+    debug.checked = DEFAULTS.debug;
     showHotkey();
     refreshHints();
   };
@@ -141,12 +144,13 @@ export function openSettings({ config, onSave }) {
   const box = el('div', { className: 'box', role: 'dialog', ariaLabel: 'ReplayRecorder 설정' },
     el('h2', { textContent: 'ReplayRecorder 설정' }),
     row('저장 길이 (초)', seconds, el('div', { className: 'hint', textContent: `${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)` })),
-    row('출력 해상도', side, el('div', { className: 'hint', textContent: '짧은 변 기준. 원본이 작으면 확대, 크면 축소' }), sizeHint),
+    row('출력 해상도', side, sizeHint),
     row('녹화 저장 단축키', el('div', { className: 'hk' }, hkInput, hkClear)),
     row('소리 싱크 보정 (ms)', offset, el('div', { className: 'hint', textContent: '+면 소리를 늦게, -면 빠르게' })),
     row('스크린샷', shotTarget, el('div', { className: 'hint', textContent: '버튼을 Ctrl+클릭하면 반대로 동작' })),
-    row('영상 위 버튼', el('label', {}, overlay, ' 마우스를 올린 영상 위에 녹화 저장·스크린샷 버튼 표시')),
-    el('p', { className: 'note', textContent: '해상도·싱크 보정을 바꾸면 녹화를 다시 시작해 지금까지 담긴 영상은 비워집니다.' }),
+    row('영상 위 버튼', el('label', {}, overlay, ' 표시')),
+    row('디버그 모드', el('label', {}, debug, ' 켜기'), el('div', { className: 'hint', textContent: '저장 뒤 진단 로그 복사' })),
+    el('p', { className: 'note', textContent: '해상도나 싱크 보정을 바꾸면 녹화를 처음부터 다시 시작합니다.' }),
     el('div', { className: 'buttons' },
       el('button', { className: 'secondary', textContent: '기본값', type: 'button', onclick: reset }),
       el('span', { className: 'space' }),

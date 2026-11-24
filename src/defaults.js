@@ -10,6 +10,7 @@ export const DEFAULTS = {
   hotkey: 'Ctrl+KeyS', // 녹화 저장 단축키 (브라우저의 '페이지 저장'을 가로챔) (ui/hotkey.js 형식). 빈 문자열이면 끔
   screenshotTarget: 'file', // 스크린샷: 'file'(PNG 파일 저장) 또는 'clipboard'(클립보드에 복사). 버튼 Ctrl+클릭은 반대
   showOverlay: true, // 영상 위에 녹화 상태와 저장 버튼 표시
+  debug: false, // 디버그 모드: 저장 뒤 MP4를 다시 읽어 분석하고, 진단 로그 복사 알림을 띄운다
 };
 
 /**

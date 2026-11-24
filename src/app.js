@@ -17,7 +17,7 @@ const TAG = '[ReplayRecorder]';
  *           loadConfig: () => object, saveConfig: (next: object) => object,
  *           copyText: (text: string) => void, download?: (buffer: ArrayBuffer, name: string) => void,
  *           onConfigApplied?: (cfg: object) => void, onSaved?: (result: object) => void,
- *           delegate?: (kind: 'save' | 'status') => boolean, remoteSettings?: () => Promise<boolean>,
+ *           delegate?: (kind: 'save') => boolean, remoteSettings?: () => Promise<boolean>,
  *           settingsInFrame?: (iframe: HTMLIFrameElement) => boolean, passive?: boolean, hasRecordingFrame?: () => boolean,
  *           loadPositions?: () => object, savePositions?: (map: object) => void }} deps
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
@@ -65,6 +65,13 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
       const result = await manager.exportMp4();
       const { buffer, info, snapshot } = result;
       download(buffer, makeFileName('mp4', title));
+      const summary = `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioNote ? `\n⚠ ${info.audioNote}` : ''}`;
+      // 디버그 모드가 아니면 MP4를 다시 읽지 않고 짧게 알린다 (onSaved가 있는 시험 페이지는 분석 결과가 필요하다)
+      if (!config.debug && !onSaved) {
+        console.log(TAG, '저장', { version, ...info });
+        toast(summary, { error: !!info.audioNote, duration: info.audioNote ? 8000 : undefined });
+        return;
+      }
       // 진단 로그는 MP4를 다시 읽어 분석한 뒤 완성된다. 복사 버튼은 그때까지 기다렸다가 복사한다.
       const logReady = inspectMp4(buffer)
         .catch((e) => ({ error: `${e.name}: ${e.message}` }))
@@ -74,8 +81,13 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
           onSaved?.({ ...result, mp4 });
           return log;
         });
+      if (!config.debug) {
+        toast(summary, { error: !!info.audioNote, duration: info.audioNote ? 8000 : undefined });
+        await logReady;
+        return;
+      }
       toast(
-        `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioNote ? `\n⚠ ${info.audioNote}` : ''}\n진단 로그를 클립보드에 복사할까요?`,
+        `${summary}\n진단 로그를 클립보드에 복사할까요?`,
         {
           error: !!info.audioNote,
           duration: 20000,
@@ -172,24 +184,10 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     });
   }
 
-  /** 녹화 상태를 알림으로 보여 준다 (진단용) */
-  function showStatus() {
-    if (!manager.recording && delegate?.('status')) return;
-    const s = { version, frame: window.top === window.self ? 'top' : location.host, ...manager.status() };
-    console.log(TAG, '상태', s);
-    toast(
-      Object.entries(s)
-        .map(([k, v]) => `${k}: ${typeof v === 'object' && v ? JSON.stringify(v) : v}`)
-        .join('\n'),
-      { duration: 8000 },
-    );
-  }
-
   return {
     save,
     screenshot,
     showSettings,
-    showStatus,
     applyConfig,
     /** 다른 탭에서 바꾼 버튼 위치를 받는다 */
     setPositions(map) {

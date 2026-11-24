@@ -4,8 +4,8 @@
  * - 녹화, 영상 위 버튼, 설정 창, 그 프레임에 초점이 있을 때의 단축키는 각 프레임이 스스로 처리한다.
  * - 설정 창은 iframe에서 열어도 최상위에 띄운다. 단 그 iframe(이나 그 안)이 전체 화면이면 최상위 창은 보이지 않거나
  *   눌리지 않으므로 그 iframe에 띄운다 (최상위가 전체 화면인 iframe을 찾아 settingsLocal 명령을 보냄).
- * - Tampermonkey 메뉴는 최상위 프레임만 등록한다. 최상위에 녹화 중인 영상이 없으면
- *   녹화 중인 iframe 중 가장 크게 보이는 것에 저장·상태 보기를 넘긴다 (최상위에 초점이 있을 때의 단축키도).
+ * - 최상위에 초점이 있을 때의 저장 단축키는, 최상위에 녹화 중인 영상이 없으면
+ *   녹화 중인 iframe 중 가장 크게 보이는 것에 넘긴다.
  *
  * 통신
  * - 상태 보고(iframe → 최상위)와 탭 id 알림(최상위 → iframe)은 postMessage. 페이지가 흉내 내도
@@ -57,7 +57,7 @@ function visibleArea(video) {
  * 최상위 프레임 쪽. iframe의 상태를 모으고, 명령을 넘길 대상을 고르고, iframe이 보낸 파일을 저장한다.
  * @param {{ bus: Bus, download: (buffer: ArrayBuffer, name: string) => void, onSettings?: () => void, onConnect?: () => void }} deps
  *   onSettings: iframe이 설정 창을 띄워 달라고 할 때
- *   onConnect: 처음으로 iframe이 연결을 청할 때 (지원 사이트가 아닌 최상위는 이때 메뉴를 등록한다)
+ *   onConnect: 처음으로 iframe이 연결을 청할 때 (지원 사이트가 아닌 최상위는 이때 버전을 로그에 남긴다)
  * @returns {{ delegate: (kind: string) => boolean, frames: () => object[], settingsIn: (iframe: HTMLIFrameElement) => boolean,
  *             hasRecording: () => boolean }}
  *   settingsIn: 그 iframe의 스크립트에 설정 창을 띄우라고 한다. 연결된 적 없는 iframe이면 false
@@ -150,7 +150,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
 /**
  * iframe 쪽. 녹화 대상이 생기면 최상위에 상태를 보고하고, 자기에게 온 명령을 처리한다.
  * @param {{ bus: Bus, manager: import('./manager.js').ReplayManager,
- *           app: { save: (opts?: object) => Promise<void>, showStatus: () => void, showSettings: (opts?: object) => void } }} deps
+ *           app: { save: (opts?: object) => Promise<void>, showSettings: (opts?: object) => void } }} deps
  * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean, requestSettings: () => Promise<boolean> }}
  *   sendFile: 최상위에 저장을 맡긴다. 최상위와 아직 연결되지 않았으면 false (직접 저장해야 함)
  *   requestSettings: 최상위에 설정 창을 띄워 달라고 한다. 연결 중이면 잠깐 기다린다. 연결되지 않으면 false (직접 띄워야 함)
@@ -205,7 +205,6 @@ export function createFrameBridge({ bus, manager, app }) {
     }
     if (!tabId || m?.tabId !== tabId || m.frameId !== frameId) return;
     if (m.kind === 'save') app.save({ title: typeof m.title === 'string' ? m.title : undefined });
-    else if (m.kind === 'status') app.showStatus();
     else if (m.kind === 'settingsLocal') app.showSettings({ local: true });
   });
 

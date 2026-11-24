@@ -99,7 +99,7 @@ export default defineConfig(({ command, mode }) => {
         userscript: {
           // 이름·namespace는 두 빌드가 같다: 설치하면 서로 덮어써 함께 돌지 않는다
           name: 'ReplayRecorder',
-          namespace: 'replayrecorder',
+          namespace: 'LeKAKiD',
           version: BUILD_VERSION,
           description: `페이지의 video를 항상 버퍼에 녹화해 두고 요청 시 MP4로 저장${debug ? ' (디버그 빌드)' : ''}`,
           // 모든 페이지에서 돈다. 기능을 켤 사이트는 src/sites.js에서 고른다 (그 밖의 최상위는 iframe 연결만)

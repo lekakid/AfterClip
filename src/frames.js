@@ -242,8 +242,10 @@ export function createFrameBridge({ bus, manager, app }) {
     sendFile(buffer, name) {
       if (!tabId || !port) return false;
       const n = randomId();
-      // 버퍼는 넘겨주지(transfer) 않고 복사한다. 저장 뒤에 이 프레임에서 MP4를 다시 읽어 분석한다
-      port.postMessage({ type: 'file', n, buffer });
+      // 배포 빌드는 버퍼를 넘겨준다(transfer): 복사하지 않아 5분 녹화본(최대 약 500MB)도 메모리를 두 배로 쓰지 않는다.
+      // 넘기면 이 프레임의 buffer는 비워지므로(byteLength 0), 저장 뒤 이 프레임에서 MP4를 다시 읽어 분석하는
+      // 디버그 빌드는 복사한다.
+      port.postMessage({ type: 'file', n, buffer }, __DEBUG_BUILD__ ? [] : [buffer]);
       bus.send({ tabId, kind: 'file', n, name });
       return true;
     },

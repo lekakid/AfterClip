@@ -96,6 +96,6 @@ export function el(tag, props = {}, ...children) {
     else if (k in e) e[k] = v;
     else e.setAttribute(k, v);
   }
-  e.append(...children);
+  e.append(...children.filter((c) => c != null)); // null·undefined는 건너뛴다 (조건부 요소)
   return e;
 }

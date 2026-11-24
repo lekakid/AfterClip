@@ -63,47 +63,16 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     overlay.setSaving(true);
     try {
       const result = await manager.exportMp4();
-      const { buffer, info, snapshot } = result;
+      const { buffer, info } = result;
       download(buffer, makeFileName('mp4', title));
       const summary = `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioNote ? `\n⚠ ${info.audioNote}` : ''}`;
-      // 디버그 모드가 아니면 MP4를 다시 읽지 않고 짧게 알린다 (onSaved가 있는 시험 페이지는 분석 결과가 필요하다)
-      if (!config.debug && !onSaved) {
+      // 디버그 모드(디버그 빌드에만 있음)가 아니면 MP4를 다시 읽지 않고 짧게 알린다.
+      // onSaved가 있는 시험 페이지(개발 서버 = 디버그 빌드)는 분석 결과가 필요하다
+      if (__DEBUG_BUILD__ && (config.debug || onSaved)) await debugReport(result, summary);
+      else {
         console.log(TAG, '저장', { version, ...info });
         toast(summary, { error: !!info.audioNote, duration: info.audioNote ? 8000 : undefined });
-        return;
       }
-      // 진단 로그는 MP4를 다시 읽어 분석한 뒤 완성된다. 복사 버튼은 그때까지 기다렸다가 복사한다.
-      const logReady = inspectMp4(buffer)
-        .catch((e) => ({ error: `${e.name}: ${e.message}` }))
-        .then((mp4) => {
-          const log = JSON.stringify({ version, info, snapshot, mp4 }, null, 2);
-          console.log(TAG, '저장 (진단용 전체 결과)', log);
-          onSaved?.({ ...result, mp4 });
-          return log;
-        });
-      if (!config.debug) {
-        toast(summary, { error: !!info.audioNote, duration: info.audioNote ? 8000 : undefined });
-        await logReady;
-        return;
-      }
-      toast(
-        `${summary}\n진단 로그를 클립보드에 복사할까요?`,
-        {
-          error: !!info.audioNote,
-          duration: 20000,
-          actions: [
-            {
-              label: '로그 복사',
-              onClick: async () => {
-                copyText(await logReady);
-                toast('진단 로그를 클립보드에 복사함');
-              },
-            },
-            { label: '닫기', secondary: true, onClick: () => {} },
-          ],
-        },
-      );
-      await logReady;
     } catch (e) {
       console.error(TAG, '저장 실패', e);
       toast(`저장 실패: ${e.message}`, { error: true });
@@ -111,6 +80,46 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
       saving = false;
       overlay.setSaving(false);
     }
+  }
+
+  /**
+   * (디버그 빌드) 저장한 MP4를 다시 읽어 분석하고 진단 로그를 남긴다. 디버그 모드면 로그 복사 알림을 띄운다.
+   * 배포 빌드에서는 부르는 곳이 빠지므로 diagnose.js(Mediabunny 읽기 기능)도 함께 빠진다.
+   */
+  async function debugReport(result, summary) {
+    const { buffer, info, snapshot } = result;
+    // 진단 로그는 MP4를 다시 읽어 분석한 뒤 완성된다. 복사 버튼은 그때까지 기다렸다가 복사한다.
+    const logReady = inspectMp4(buffer)
+      .catch((e) => ({ error: `${e.name}: ${e.message}` }))
+      .then((mp4) => {
+        const log = JSON.stringify({ version, info, snapshot, mp4 }, null, 2);
+        console.log(TAG, '저장 (진단용 전체 결과)', log);
+        onSaved?.({ ...result, mp4 });
+        return log;
+      });
+    if (!config.debug) {
+      toast(summary, { error: !!info.audioNote, duration: info.audioNote ? 8000 : undefined });
+      await logReady;
+      return;
+    }
+    toast(
+      `${summary}\n진단 로그를 클립보드에 복사할까요?`,
+      {
+        error: !!info.audioNote,
+        duration: 20000,
+        actions: [
+          {
+            label: '로그 복사',
+            onClick: async () => {
+              copyText(await logReady);
+              toast('진단 로그를 클립보드에 복사함');
+            },
+          },
+          { label: '닫기', secondary: true, onClick: () => {} },
+        ],
+      },
+    );
+    await logReady;
   }
 
   /**

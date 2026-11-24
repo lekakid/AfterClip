@@ -209,10 +209,10 @@ export class ReplaySession {
     const base = snap.video[0].timestamp;
     return {
       buffer,
-      snapshot: {
-        video: analyzePackets(snap.video, base),
-        audio: analyzePackets(snap.audio, base),
-      },
+      // 패킷 분석은 진단 로그용이라 디버그 빌드에만 있다 (배포 빌드는 null)
+      snapshot: __DEBUG_BUILD__
+        ? { video: analyzePackets(snap.video, base), audio: analyzePackets(snap.audio, base) }
+        : null,
       info: {
         requestedSec: seconds,
         audioWaitMs: waitedMs, // 저장 시 소리가 따라오길 기다린 시간

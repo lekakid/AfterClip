@@ -124,7 +124,8 @@ export function openSettings({ config, onSave }) {
       audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
       showOverlay: overlay.checked,
       screenshotTarget: shotTarget.value,
-      debug: debug.checked,
+      // 배포 빌드에는 칸이 없으므로 저장된 값을 그대로 둔다
+      debug: __DEBUG_BUILD__ ? debug.checked : config.debug,
     };
     close();
     onSave(next);
@@ -149,7 +150,8 @@ export function openSettings({ config, onSave }) {
     row('소리 싱크 보정 (ms)', offset, el('div', { className: 'hint', textContent: '+면 소리를 늦게, -면 빠르게' })),
     row('스크린샷', shotTarget, el('div', { className: 'hint', textContent: '버튼을 Ctrl+클릭하면 반대로 동작' })),
     row('영상 위 버튼', el('label', {}, overlay, ' 표시')),
-    row('디버그 모드', el('label', {}, debug, ' 켜기'), el('div', { className: 'hint', textContent: '저장 뒤 진단 로그 복사' })),
+    // 디버그 모드는 디버그 빌드에만 있다 (배포 빌드에는 MP4 재분석 기능이 없음)
+    __DEBUG_BUILD__ ? row('디버그 모드', el('label', {}, debug, ' 켜기'), el('div', { className: 'hint', textContent: '저장 뒤 진단 로그 복사' })) : null,
     el('p', { className: 'note', textContent: '해상도나 싱크 보정을 바꾸면 녹화를 처음부터 다시 시작합니다.' }),
     el('div', { className: 'buttons' },
       el('button', { className: 'secondary', textContent: '기본값', type: 'button', onclick: reset }),

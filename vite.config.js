@@ -48,35 +48,43 @@ function clipStore() {
   };
 }
 
-export default defineConfig({
-  server: {
-    port: 3100,
-  },
-  build: {
-    target: ['chrome117', 'firefox130'],
-  },
-  define: {
-    __BUILD_VERSION__: JSON.stringify(BUILD_VERSION),
-  },
-  plugins: [
-    clipStore(),
-    monkey({
-      entry: 'src/main.js',
-      // 개발 서버가 뜨면 설치 주소를 기본 브라우저로 연다. Claude 미리보기(launch.json)는 --no-open을 넘겨 끈다.
-      server: { open: !process.argv.includes('--no-open') },
-      userscript: {
-        name: 'ReplayRecorder',
-        namespace: 'replayrecorder',
-        version: BUILD_VERSION,
-        description: '페이지의 video를 항상 버퍼에 녹화해 두고 요청 시 MP4로 저장',
-        // 모든 페이지에서 돈다. 기능을 켤 사이트는 src/sites.js에서 고른다 (그 밖의 최상위는 iframe 연결만)
-        match: ['*://*/*'],
-        'run-at': 'document-idle',
-        grant: ['GM_getValue', 'GM_setValue', 'GM_addValueChangeListener', 'GM_setClipboard'],
-      },
-      build: {
-        fileName: 'ReplayRecorder.user.js',
-      },
-    }),
-  ],
+export default defineConfig(({ command, mode }) => {
+  // 디버그 빌드: 개발 서버(시험 페이지)와 `vite build --mode debug`. 배포 빌드에서는 __DEBUG_BUILD__ 분기 코드가 빠진다
+  const debug = command === 'serve' || mode === 'debug';
+  return {
+    server: {
+      port: 3100,
+    },
+    build: {
+      target: ['chrome117', 'firefox130'],
+      // 배포·디버그 빌드 파일이 서로 지우지 않게 한다
+      emptyOutDir: false,
+    },
+    define: {
+      __BUILD_VERSION__: JSON.stringify(BUILD_VERSION),
+      __DEBUG_BUILD__: JSON.stringify(debug),
+    },
+    plugins: [
+      clipStore(),
+      monkey({
+        entry: 'src/main.js',
+        // 개발 서버가 뜨면 설치 주소를 기본 브라우저로 연다. Claude 미리보기(launch.json)는 --no-open을 넘겨 끈다.
+        server: { open: !process.argv.includes('--no-open') },
+        userscript: {
+          // 이름·namespace는 두 빌드가 같다: 설치하면 서로 덮어써 함께 돌지 않는다
+          name: 'ReplayRecorder',
+          namespace: 'replayrecorder',
+          version: BUILD_VERSION,
+          description: `페이지의 video를 항상 버퍼에 녹화해 두고 요청 시 MP4로 저장${debug ? ' (디버그 빌드)' : ''}`,
+          // 모든 페이지에서 돈다. 기능을 켤 사이트는 src/sites.js에서 고른다 (그 밖의 최상위는 iframe 연결만)
+          match: ['*://*/*'],
+          'run-at': 'document-idle',
+          grant: ['GM_getValue', 'GM_setValue', 'GM_addValueChangeListener', 'GM_setClipboard'],
+        },
+        build: {
+          fileName: debug ? 'ReplayRecorder.debug.user.js' : 'ReplayRecorder.user.js',
+        },
+      }),
+    ],
+  };
 });

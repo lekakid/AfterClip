@@ -74,6 +74,8 @@ test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 
 | `passive=1` | (`test/frame.html`) 최상위를 지원 사이트가 아닌 페이지처럼: 녹화·버튼 없이 iframe만 돕는다 (`window.__topConnects`) |
 | `child=1` | iframe 안에서 최상위의 명령을 받음 (`test/frame.html`이 붙여 줌, `ui=1` 포함) |
 
+`test/embed.html`은 위 시험 페이지와 달리 스크립트를 붙이지 않는다. Tampermonkey에 설치한 빌드가 실제로 돌 때 쓴다 (localhost 최상위 + YouTube iframe, `?v=영상ID`). 아래 "Tampermonkey 실제 환경 시험"의 `check-embed.mjs` 참고.
+
 결과는 `window.__result`(저장 정보, 패킷 분석, MP4 재분석)와 `await window.__beeps()`(디코딩한 소리의 삐 소리 개수와 간격. `oddIntervals`가 비어 있으면 정상), `await window.__sync()`(배경색이 바뀌는 시각과 삐 소리 시작의 차이, +면 소리가 늦음)로 확인한다.
 iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누르고, 최상위에 초점을 둔 채 Ctrl+S → iframe의 `__result` 확인. iframe 영상 위 설정 버튼은 최상위에 창을 띄운다 (`window.__topSettingsOpened`), iframe이 보낸 파일은 최상위 `window.__topDownloads`.
 테스트 페이지에서는 GM API가 없으므로 `ReplayManager`에 `getConfig`를 넣어 준다.
@@ -97,7 +99,8 @@ puppeteer로 띄우는 창(Firefox·Chrome)은 **오른쪽 모니터(DISPLAY1, x
   - `node firefox.mjs start [url...]` / `status` / `stop` / `restart`: firefox.exe(`-no-remote -profile`)를 직접 띄우고 WebDriver BiDi 포트 9334로 붙는다. 사용자의 Firefox(`-P develop`)와 함께 떠 있어도 된다. `stop`은 명령줄에 이 프로필 경로가 있는 프로세스만 끝낸다
   - `node install-script.mjs [--firefox] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼을 대신 누름). 기본은 디버그 빌드. 빌드한 뒤 다시 실행한다. 배포 빌드는 `http://localhost:3100/dist/ReplayRecorder.user.js` (이름이 같아 서로 덮어씀)
   - `node check-site.mjs [--firefox] [--keep] [url] [초]`: 지원 사이트를 열어 `[ReplayRecorder]` 콘솔 로그와 video 상태를 출력한다. 끝나면 탭을 닫는다 (`--keep`이면 남김)
-- 시험 스크립트는 `connect()`로 붙고, **오류가 나도 `browser.disconnect()`를 부르도록 try/finally**로 감싼다 (`firefox.mjs`에는 `withBrowser(fn)`). Firefox BiDi는 세션을 하나만 열고, 끊지 않고 죽은 스크립트의 세션은 Firefox를 다시 띄울 때까지 남아 다음 연결이 "Maximum number of active sessions"로 막힌다 → `node firefox.mjs restart`
+  - `node check-embed.mjs [--firefox] [녹화초]`: `test/embed.html`(지원 사이트가 아닌 최상위 localhost + YouTube iframe)을 열고, 최상위에 초점을 둔 채 Ctrl+S → iframe 녹화본이 최상위로 넘어와 내려받아지는지 본다. 파일은 `downloads\chrome\`·`downloads\firefox\`에 생긴다 (Chrome은 CDP로, Firefox는 프로필 설정으로 폴더를 정함). 배포 빌드의 transfer 경로를 보려면 먼저 배포 빌드를 설치한다
+- 시험 스크립트는 `connect()`로 붙고, **오류가 나도 `browser.disconnect()`를 부르도록 try/finally**로 감싼다 (`firefox.mjs`에는 `withBrowser(fn)`). 출력을 `| head`로 자르면 쓰기 오류로 죽어 끊지 못하므로 `process.stdout.on('error', () => {})`를 둔다. Firefox BiDi는 세션을 하나만 열고, 끊지 않고 죽은 스크립트의 세션은 Firefox를 다시 띄울 때까지 남아 다음 연결이 "Maximum number of active sessions"로 막힌다 → `node firefox.mjs restart`
 - Firefox BiDi로 확장 페이지(`moz-extension://…`, Tampermonkey 설치 창)에서 스크립트를 실행하려면 환경 변수 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`로 띄워야 한다 (Firefox 160. 없으면 "System access is required"). `firefox.mjs`가 넣어 띄운다. 확장 페이지 주소는 `about:blank`로 알려질 때가 있어 탭 안의 `location.href`로 찾는다
 - Chrome Tampermonkey(MV3)는 서비스 워커가 잠들어 있으면 첫 탐색을 가로채지 못해 스크립트 글자가 그대로 뜰 때가 있다 → `install-script.mjs`가 다시 연다
 - 개발 서버가 `dist/*.user.js`를 손대지 않고 내준다 (`vite.config.js`의 `distUserScripts`). Vite 기본 처리로는 코드에서 받을 때 소스맵이 덧붙는다

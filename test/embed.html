@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <title>ReplayRecorder 임베드 시험</title>
+  <style>
+    body { font: 14px system-ui, sans-serif; margin: 16px; }
+    iframe { width: 960px; height: 540px; border: 0; display: block; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <!--
+    실제 환경(Tampermonkey) 시험: 지원 사이트가 아닌 최상위(localhost) + 지원 사이트(YouTube) iframe.
+    최상위는 passive(녹화하지 않고 iframe을 도움), iframe이 녹화한다. 최상위에 초점을 둔 채 Ctrl+S →
+    iframe이 저장하고 녹화본을 최상위에 넘겨(배포 빌드는 transfer) 최상위가 내려받는다.
+    ?v=영상ID 로 다른 영상
+  -->
+  <p id="top">최상위 (지원 사이트 아님). 여기를 누르고 Ctrl+S</p>
+  <iframe id="yt" allow="autoplay; encrypted-media; fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  <script>
+    const id = new URLSearchParams(location.search).get('v') || 'jNQXAC9IVRw';
+    document.getElementById('yt').src = `https://www.youtube.com/embed/${encodeURIComponent(id)}?autoplay=1&mute=1&loop=1&playlist=${encodeURIComponent(id)}`;
+  </script>
+</body>
+</html>

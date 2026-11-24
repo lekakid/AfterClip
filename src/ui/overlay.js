@@ -2,74 +2,145 @@ import { createLayer, el } from './layer.js';
 import { hotkeyLabel } from './hotkey.js';
 
 /**
- * 녹화 중인 영상의 오른쪽 위에 녹화 상태와 저장·설정 버튼을 띄운다.
- * 영상 위에서 마우스를 움직일 때만 보이고, 움직임이 멈추면 HIDE_MS 뒤 사라진다 (저장 중에는 계속 보임).
+ * 마우스가 올라가 있는 영상의 오른쪽 위에 녹화 상태와 버튼(녹화 저장, 스크린샷, 설정)을 띄운다.
+ * - 마우스가 영상 밖으로 나가면 바로 사라진다. 영상 위에서 움직임이 멈춰도 HIDE_MS 뒤 사라진다 (저장 중에는 계속 보임).
+ * - 영상이 여럿이면 마우스 아래의 영상에만 뜬다. 녹화 대상이 아닌 영상에서는 스크린샷만 된다.
+ * - 왼쪽 끝의 손잡이를 끌어 영상 안에서 위치를 옮길 수 있다 (사이트별로 저장, 손잡이를 두 번 누르면 기본 위치).
+ *   위치는 영상 안 여백을 뺀 남는 공간에서의 비율 { x, y } (0~1)로 다뤄 영상 크기가 바뀌어도 같은 자리에 온다.
  *
  * 영상 위의 플레이어 컨트롤 등이 포인터 이벤트를 먼저 받으므로, 대상 요소 대신 좌표로 영상 위인지 판단한다.
- * 보이는 동안에만 UPDATE_MS마다 위치와 상태를 고친다 (안 보일 때는 아무 일도 하지 않음).
+ * 보이는 동안에만 UPDATE_MS마다 위치와 상태를 고친다 (안 보일 때는 pointermove 말고는 아무 일도 하지 않음).
  */
 const HIDE_MS = 2500;
 const UPDATE_MS = 250;
-const MOVE_CHECK_MS = 100; // pointermove마다 영상 위치를 재지 않도록
+const MOVE_CHECK_MS = 50; // pointermove마다 영상 위치를 재지 않도록. 마지막 움직임은 이 간격 뒤 한 번 더 확인한다
 const MIN_VIDEO_W = 240; // 이보다 작게 보이는 영상 위에는 띄우지 않는다
+const MARGIN = 10; // 영상 가장자리와의 여백
+export const DEFAULT_POS = { x: 1, y: 0 }; // 오른쪽 위
 
 const CSS = `
-  .bar { display: flex; align-items: center; gap: 6px; font: 12px/1 system-ui, sans-serif; color: #fff;
-         background: rgba(20,20,20,.78); padding: 4px 4px 4px 9px; border-radius: 6px;
+  .bar { display: flex; align-items: center; gap: 4px; font: 12px/1 system-ui, sans-serif; color: #fff;
+         background: rgba(20,20,20,.78); padding: 3px; border-radius: 6px;
          box-shadow: 0 1px 6px rgba(0,0,0,.35); user-select: none; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: #888; flex: none; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #888; flex: none; margin-right: 2px; }
   .recording .dot { background: #f33; animation: blink 1.6s infinite; }
   .saving .dot { background: #fc3; }
   .unavailable .dot { background: transparent; border: 2px solid #f66; width: 6px; height: 6px; }
   .unavailable .label { color: #f99; }
   @keyframes blink { 50% { opacity: .35; } }
-  .label { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .label { white-space: nowrap; font-variant-numeric: tabular-nums; margin-right: 2px; }
   .warn { color: #fc6; }
-  button { font: inherit; color: #fff; background: #3a6ff7; border: 0; border-radius: 4px; padding: 5px 9px;
-           cursor: pointer; white-space: nowrap; }
-  button:disabled { opacity: .5; cursor: default; }
-  button.icon { background: rgba(255,255,255,.16); padding: 5px 7px; }
-  button:hover:not(:disabled) { filter: brightness(1.15); }
+  button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+           color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 4px; cursor: pointer; }
+  button.primary { background: #3a6ff7; }
+  button:disabled { opacity: .4; cursor: default; }
+  button:hover:not(:disabled) { filter: brightness(1.2); }
+  svg { width: 16px; height: 16px; display: block; }
+  .grip { display: flex; align-items: center; justify-content: center; width: 14px; height: 26px; color: #999;
+          cursor: grab; touch-action: none; border-radius: 4px; }
+  .grip:hover { color: #fff; background: rgba(255,255,255,.1); }
+  .grip svg { width: 10px; height: 18px; }
+  .dragging .grip { cursor: grabbing; color: #fff; }
 `;
+
+// 아이콘 (24x24 기준 SVG path). Trusted Types 때문에 innerHTML 없이 만든다
+const ICONS = {
+  // 끌기 손잡이: 점 여섯 개
+  grip: [[2, 3], [8, 3], [2, 9], [8, 9], [2, 15], [8, 15]].map(([cx, cy]) => ['circle', { cx, cy, r: 1.6, fill: 'currentColor' }]),
+  // 녹화 저장: 원 안의 점 (녹화 버튼 모양)
+  record: [['circle', { cx: 12, cy: 12, r: 8.5, fill: 'none', stroke: 'currentColor', 'stroke-width': 2 }], ['circle', { cx: 12, cy: 12, r: 4.5, fill: 'currentColor' }]],
+  // 스크린샷: 카메라
+  camera: [
+    ['path', { d: 'M4 8h3l1.6-2.4h6.8L17 8h3v11H4z', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linejoin': 'round' }],
+    ['circle', { cx: 12, cy: 13.2, r: 3.4, fill: 'none', stroke: 'currentColor', 'stroke-width': 2 }],
+  ],
+  // 설정: 톱니바퀴
+  gear: [
+    ['path', { d: 'M12 2.8l1.6 2.5 2.9-.7.7 2.9 2.5 1.6-1.5 2.9 1.5 2.9-2.5 1.6-.7 2.9-2.9-.7L12 21.2l-1.6-2.5-2.9.7-.7-2.9-2.5-1.6 1.5-2.9-1.5-2.9 2.5-1.6.7-2.9 2.9.7z', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linejoin': 'round' }],
+    ['circle', { cx: 12, cy: 12, r: 3, fill: 'none', stroke: 'currentColor', 'stroke-width': 1.8 }],
+  ],
+};
+
+function icon(name) {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', name === 'grip' ? '0 0 10 18' : '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [tag, attrs] of ICONS[name]) {
+    const node = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    svg.append(node);
+  }
+  return svg;
+}
+
+const inside = (r, x, y) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
 export class Overlay {
   /**
-   * @param {{ getVideo: () => HTMLVideoElement | null, getBrief: () => object, getConfig: () => object,
-   *           onSave: () => void, onSettings: () => void }} deps
+   * @param {{ getTarget: () => HTMLVideoElement | null, getBrief: () => object, getConfig: () => object,
+   *           onSave: () => void, onScreenshot: (video: HTMLVideoElement, opts: { invert: boolean }) => void, onSettings: () => void,
+   *           getPosition?: () => ({ x: number, y: number } | null), setPosition?: (pos: { x: number, y: number } | null) => void }} deps
+   *   getTarget: 녹화 중인 영상. 이 영상 위에서만 녹화 상태와 저장 버튼이 쓰인다
+   *   getPosition/setPosition: 이 사이트에 저장된 버튼 줄 위치 (null이면 기본 위치)
    */
-  constructor({ getVideo, getBrief, getConfig, onSave, onSettings }) {
-    this.getVideo = getVideo;
+  constructor({ getTarget, getBrief, getConfig, onSave, onScreenshot, onSettings, getPosition = () => null, setPosition = () => {} }) {
+    this.getTarget = getTarget;
+    this.getPosition = getPosition;
+    this.setPosition = setPosition;
+    this.drag = null; // 끄는 중: { pos, startX, startY, startLeft, startTop }
     this.getBrief = getBrief;
     this.getConfig = getConfig;
     this.enabled = false;
     this.saving = false;
+    this.video = null; // 지금 버튼을 띄운 영상
+    this.hovered = false; // 버튼 줄 위에 마우스가 있음
+    this.pointer = null; // 마지막 마우스 위치 { x, y }
     this.lastMove = 0;
     this.lastCheck = 0;
+    this.checkTimer = null;
     this.timer = null;
 
     this.layer = createLayer('replay-recorder-overlay', { hostCss: 'inset:auto;', css: CSS, isolate: true });
     this.dot = el('span', { className: 'dot' });
     this.label = el('span', { className: 'label' });
-    this.saveBtn = el('button', { textContent: '저장', onclick: () => onSave() });
-    this.setBtn = el('button', { className: 'icon', textContent: '⚙', title: '설정', onclick: () => onSettings() });
-    this.bar = el('div', { className: 'bar' }, this.dot, this.label, this.saveBtn, this.setBtn);
+    this.grip = el('span', { className: 'grip', title: '끌어서 위치 옮기기 (이 사이트에 저장)\n두 번 누르면 기본 위치', ariaLabel: '위치 옮기기' }, icon('grip'));
+    this.saveBtn = el('button', { className: 'primary', onclick: () => onSave() }, icon('record'));
+    // Ctrl+클릭(맥은 Cmd+클릭)이면 설정과 반대 동작 (클립보드 ↔ 파일)
+    this.shotBtn = el('button', { onclick: (e) => this.video && onScreenshot(this.video, { invert: e.ctrlKey || e.metaKey }) }, icon('camera'));
+    this.setBtn = el('button', { title: '설정', ariaLabel: '설정', onclick: () => onSettings() }, icon('gear'));
+    this.bar = el('div', { className: 'bar' }, this.grip, this.dot, this.label, this.saveBtn, this.shotBtn, this.setBtn);
     this.layer.root.append(this.bar);
-    // 버튼 위에 마우스가 있는 동안은 사라지지 않게
+    // 버튼 줄 위에 마우스가 있는 동안은 사라지지 않게. 벗어나면 그 자리가 영상 위인지 다시 본다
     this.bar.addEventListener('pointerenter', () => (this.hovered = true));
-    this.bar.addEventListener('pointerleave', () => {
+    this.bar.addEventListener('pointerleave', (e) => {
       this.hovered = false;
-      this.lastMove = performance.now();
+      this.#check(e.clientX, e.clientY);
     });
 
+    this.#bindDrag();
+
     this.onMove = (e) => {
+      this.pointer = { x: e.clientX, y: e.clientY };
       const now = performance.now();
-      if (now - this.lastCheck < MOVE_CHECK_MS) return;
-      this.lastCheck = now;
-      const rect = this.#videoRect();
-      if (rect && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
-        this.lastMove = now;
-        this.#ensureShown();
+      if (now - this.lastCheck >= MOVE_CHECK_MS) {
+        this.#check(e.clientX, e.clientY);
+        return;
       }
+      // 간격 안의 움직임은 건너뛰되, 마지막 위치는 꼭 확인한다 (영상 밖으로 빠르게 나간 경우)
+      if (!this.checkTimer) {
+        this.checkTimer = setTimeout(() => {
+          this.checkTimer = null;
+          if (this.pointer) this.#check(this.pointer.x, this.pointer.y);
+        }, MOVE_CHECK_MS);
+      }
+    };
+    // 마우스가 창(또는 iframe) 밖으로 나가면 pointermove가 더 오지 않으므로 바로 숨긴다
+    this.onOut = (e) => {
+      if (e.relatedTarget || this.drag) return;
+      this.pointer = null;
+      if (!this.saving) this.#hide();
     };
     this.onFullscreen = () => {
       // 전체 화면 요소 안팎으로 옮겨 붙여야 보인다
@@ -83,9 +154,11 @@ export class Overlay {
     this.enabled = on;
     if (on) {
       document.addEventListener('pointermove', this.onMove, { capture: true, passive: true });
+      document.addEventListener('mouseout', this.onOut, { capture: true, passive: true });
       document.addEventListener('fullscreenchange', this.onFullscreen);
     } else {
       document.removeEventListener('pointermove', this.onMove, { capture: true });
+      document.removeEventListener('mouseout', this.onOut, { capture: true });
       document.removeEventListener('fullscreenchange', this.onFullscreen);
       this.#hide();
     }
@@ -93,15 +166,118 @@ export class Overlay {
 
   setSaving(saving) {
     this.saving = saving;
-    if (saving && this.enabled) this.#ensureShown();
-    else this.#update();
+    if (saving && this.enabled) {
+      // 단축키·메뉴로 저장하면 마우스가 영상 위에 없을 수 있다 → 녹화 중인 영상에 띄운다
+      if (!this.video) this.video = this.getTarget();
+      if (this.#rectOf(this.video)) this.#ensureShown();
+    } else {
+      this.#update();
+    }
   }
 
-  #videoRect() {
-    const v = this.getVideo();
+  /** 손잡이 끌기. 포인터를 붙잡아(setPointerCapture) 영상 밖이나 iframe 밖으로 나가도 놓을 때까지 따라온다 */
+  #bindDrag() {
+    const g = this.grip;
+    g.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !this.video) return;
+      e.preventDefault();
+      g.setPointerCapture(e.pointerId);
+      const { host } = this.layer;
+      this.drag = { pos: this.#pos(), startX: e.clientX, startY: e.clientY, startLeft: parseFloat(host.style.left) || 0, startTop: parseFloat(host.style.top) || 0 };
+      this.bar.classList.add('dragging');
+    });
+    g.addEventListener('pointermove', (e) => {
+      const d = this.drag;
+      const rect = this.#rectOf(this.video);
+      if (!d || !rect) return;
+      // 손잡이를 잡은 자리를 유지하며 옮긴 위치 → 영상 안 비율
+      const { availW, availH } = this.#avail(rect);
+      const left = d.startLeft + e.clientX - d.startX;
+      const top = d.startTop + e.clientY - d.startY;
+      d.pos = {
+        x: availW > 0 ? clamp01((left - rect.left - MARGIN) / availW) : 1,
+        y: availH > 0 ? clamp01((top - rect.top - MARGIN) / availH) : 0,
+      };
+      this.lastMove = performance.now();
+      this.#place(rect, d.pos);
+    });
+    const end = (e) => {
+      const d = this.drag;
+      if (!d) return;
+      this.drag = null;
+      this.bar.classList.remove('dragging');
+      if (g.hasPointerCapture(e.pointerId)) g.releasePointerCapture(e.pointerId);
+      // 조금도 움직이지 않았으면(그냥 누름) 저장하지 않는다
+      if (e.type === 'pointerup' && (e.clientX !== d.startX || e.clientY !== d.startY)) this.setPosition({ x: +d.pos.x.toFixed(4), y: +d.pos.y.toFixed(4) });
+      this.lastMove = performance.now();
+      // 놓은 자리가 영상 밖이면 숨긴다
+      this.#check(e.clientX, e.clientY);
+    };
+    g.addEventListener('pointerup', end);
+    g.addEventListener('pointercancel', end);
+    g.addEventListener('dblclick', () => {
+      this.setPosition(null);
+      this.#update();
+    });
+  }
+
+  /** 지금 쓸 위치 (끄는 중이면 끄는 위치) */
+  #pos() {
+    if (this.drag) return this.drag.pos;
+    const p = this.getPosition();
+    return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: clamp01(p.x), y: clamp01(p.y) } : DEFAULT_POS;
+  }
+
+  /** 영상 안에서 버튼 줄이 움직일 수 있는 폭과 높이 */
+  #avail(rect) {
+    return {
+      availW: rect.width - this.bar.offsetWidth - MARGIN * 2,
+      availH: rect.height - this.bar.offsetHeight - MARGIN * 2,
+    };
+  }
+
+  /** 비율 위치를 화면 좌표로 바꿔 놓는다 (화면 밖으로 나가지 않게) */
+  #place(rect, pos) {
+    const { host } = this.layer;
+    const w = this.bar.offsetWidth;
+    const h = this.bar.offsetHeight;
+    const { availW, availH } = this.#avail(rect);
+    const left = Math.max(4, Math.min(rect.left + MARGIN + Math.max(0, availW) * pos.x, innerWidth - w - 4));
+    const top = Math.max(4, Math.min(rect.top + MARGIN + Math.max(0, availH) * pos.y, innerHeight - h - 4));
+    host.style.left = `${Math.round(left)}px`;
+    host.style.top = `${Math.round(top)}px`;
+  }
+
+  #rectOf(v) {
     if (!v?.isConnected) return null;
     const r = v.getBoundingClientRect();
     return r.width >= MIN_VIDEO_W && r.height > 0 ? r : null;
+  }
+
+  /** 좌표 아래의 영상. 녹화 대상을 먼저 보고, 겹치면 작은 쪽(위에 얹힌 쪽일 가능성이 큼)을 고른다 */
+  #videoAt(x, y) {
+    const target = this.getTarget();
+    let best = null;
+    let bestArea = Infinity;
+    for (const v of new Set([target, ...document.querySelectorAll('video')])) {
+      const r = this.#rectOf(v);
+      if (!r || !inside(r, x, y)) continue;
+      const area = r.width * r.height;
+      if (area < bestArea) [best, bestArea] = [v, area];
+    }
+    return best;
+  }
+
+  #check(x, y) {
+    this.lastCheck = performance.now();
+    const v = this.#videoAt(x, y);
+    if (v) {
+      this.lastMove = this.lastCheck;
+      this.video = v;
+      this.#ensureShown();
+    } else if (!this.hovered && !this.saving && !this.drag) {
+      this.#hide();
+    }
   }
 
   #ensureShown() {
@@ -111,32 +287,35 @@ export class Overlay {
   }
 
   #hide() {
+    if (this.drag) return;
     clearInterval(this.timer);
+    clearTimeout(this.checkTimer);
     this.timer = null;
+    this.checkTimer = null;
+    this.video = null;
     this.layer.hide();
   }
 
   #update() {
     if (!this.layer.shown) return;
-    const rect = this.#videoRect();
-    const idle = !this.saving && !this.hovered && performance.now() - this.lastMove > HIDE_MS;
-    if (!rect || idle || !this.enabled) return this.#hide();
+    const video = this.video;
+    const rect = this.#rectOf(video);
+    const keep = this.saving || this.hovered || this.drag;
+    const idle = !keep && performance.now() - this.lastMove > HIDE_MS;
+    // 스크롤 등으로 영상이 마우스 아래에서 빠진 경우도 숨긴다
+    const away = !keep && (!this.pointer || !rect || !inside(rect, this.pointer.x, this.pointer.y));
+    if (!rect || idle || away || !this.enabled) return this.#hide();
 
-    // 영상의 오른쪽 위 (화면 밖으로 나가지 않게)
-    const { host } = this.layer;
-    const w = this.bar.offsetWidth;
-    const left = Math.max(4, Math.min(rect.right - w - 10, innerWidth - w - 4));
-    const top = Math.max(4, rect.top + 10);
-    host.style.left = `${Math.round(left)}px`;
-    host.style.top = `${Math.round(top)}px`;
+    this.#place(rect, this.#pos());
 
-    const b = this.getBrief();
+    const isTarget = video === this.getTarget();
+    const b = isTarget ? this.getBrief() : { state: 'none' };
     const cfg = this.getConfig();
     const hk = hotkeyLabel(cfg.hotkey);
     let text;
     let mode = '';
     let tip;
-    if (this.saving) {
+    if (this.saving && isTarget) {
       [text, mode, tip] = ['저장 중…', 'saving', '저장 중'];
     } else if (b.state === 'recording') {
       const sec = Math.min(b.bufferedSec, b.targetSec);
@@ -150,7 +329,7 @@ export class Overlay {
     } else if (b.state === 'waiting') {
       [text, tip] = ['새 영상 대기', '영상 소스가 바뀌어 새 영상이 재생되면 다시 녹화'];
     } else {
-      [text, tip] = ['녹화 안 함', '이 영상은 녹화하고 있지 않음'];
+      [text, tip] = ['녹화 안 함', '이 영상은 녹화하고 있지 않음 (스크린샷은 가능)'];
     }
     this.bar.className = `bar ${mode}`;
     this.label.replaceChildren(text);
@@ -158,8 +337,17 @@ export class Overlay {
       this.label.append(' · ', el('span', { className: 'warn', textContent: '소리 없음' }));
       tip += '\n소리는 녹화되지 않음';
     }
-    this.bar.title = tip;
+    this.label.title = tip;
+    this.dot.title = tip;
     this.saveBtn.disabled = this.saving || b.state !== 'recording';
-    this.saveBtn.title = `최근 ${cfg.bufferSeconds}초를 MP4로 저장${hk ? ` (${hk})` : ''}`;
+    this.saveBtn.title = `최근 ${cfg.bufferSeconds}초 녹화를 MP4로 저장${hk ? ` (${hk})` : ''}`;
+    this.saveBtn.ariaLabel = this.saveBtn.title;
+    const shotOk = video.readyState >= 2 && video.videoWidth > 0 && b.state !== 'unavailable';
+    this.shotBtn.disabled = !shotOk;
+    const clip = cfg.screenshotTarget === 'clipboard';
+    this.shotBtn.title = shotOk
+      ? `스크린샷: ${clip ? '클립보드에 복사' : 'PNG 파일로 저장'} (원본 해상도)\nCtrl+클릭: ${clip ? 'PNG 파일로 저장' : '클립보드에 복사'}`
+      : '스크린샷을 찍을 수 없음';
+    this.shotBtn.ariaLabel = this.shotBtn.title;
   }
 }

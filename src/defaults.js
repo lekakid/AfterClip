@@ -7,7 +7,8 @@ export const DEFAULTS = {
   maxEncodeQueue: 5, // 인코더 대기열이 이보다 길면 프레임을 버림
   audioBitrate: 128_000, // 소리 비트레이트(bps)
   audioOffsetMs: 0, // 소리 싱크 보정(ms). +면 소리가 늦게, -면 빠르게
-  hotkey: 'Alt+KeyS', // 저장 단축키 (ui/hotkey.js 형식). 빈 문자열이면 끔
+  hotkey: 'Ctrl+KeyS', // 녹화 저장 단축키 (브라우저의 '페이지 저장'을 가로챔) (ui/hotkey.js 형식). 빈 문자열이면 끔
+  screenshotTarget: 'file', // 스크린샷: 'file'(PNG 파일 저장) 또는 'clipboard'(클립보드에 복사). 버튼 Ctrl+클릭은 반대
   showOverlay: true, // 영상 위에 녹화 상태와 저장 버튼 표시
 };
 
@@ -34,6 +35,7 @@ export function normalizeConfig(cfg) {
       ? SHORT_SIDES.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a))
       : SHORT_SIDES.at(-1);
   }
+  if (!['file', 'clipboard'].includes(out.screenshotTarget)) out.screenshotTarget = DEFAULTS.screenshotTarget;
   const sec = Number(out.bufferSeconds);
   out.bufferSeconds = Number.isFinite(sec)
     ? Math.min(MAX_BUFFER_SECONDS, Math.max(MIN_BUFFER_SECONDS, Math.round(sec)))

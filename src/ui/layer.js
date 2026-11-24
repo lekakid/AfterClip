@@ -17,6 +17,33 @@ const BLOCKED = ['click', 'dblclick', 'mousedown', 'mouseup', 'pointerdown', 'po
   'wheel', 'contextmenu', 'keydown', 'keyup', 'keypress'];
 
 /**
+ * 층을 붙일 곳. 전체 화면이면 전체 화면 요소 안, 아니면 문서.
+ * - 전체 화면 요소가 Shadow DOM 안에 있으면 document.fullscreenElement는 바깥 호스트를 돌려준다.
+ *   호스트의 자식으로 붙이면 (슬롯이 없어) 그려지지 않으므로 열린 shadowRoot를 따라 실제 요소까지 내려간다.
+ * - 전체 화면 요소가 자식을 그리지 않는 요소면 (영상 기본 컨트롤로 <video> 자체가 전체 화면, 페이지가 iframe을
+ *   통째로 전체 화면으로 만든 경우 등) 그 안에 붙여도 보이지 않는다. 문서에 붙이고 popover로 전체 화면 위
+ *   최상위 층에 띄운다 (show()가 전체 화면보다 나중에 popover를 열어 위에 온다).
+ *   단 Firefox는 이렇게 띄운 층이 보이기만 하고 클릭은 전체 화면 요소로 간다 → 누를 것이 있는 설정 창은
+ *   app.js의 showSettings()가 전체 화면 iframe에 넘기거나 전체 화면을 빠져나온 뒤 연다.
+ */
+const NO_CHILDREN = ['VIDEO', 'AUDIO', 'IFRAME', 'CANVAS', 'IMG', 'OBJECT', 'EMBED', 'FRAME'];
+
+/** 실제 전체 화면 요소 (열린 Shadow DOM 안까지). 전체 화면이 아니면 null */
+export function fullscreenTarget() {
+  let el = document.fullscreenElement;
+  while (el?.shadowRoot?.fullscreenElement) el = el.shadowRoot.fullscreenElement;
+  return el ?? null;
+}
+
+/** 층을 그 안에 붙여 보이고 누를 수 있는 요소인지 */
+export const canHoldLayer = (el) => !NO_CHILDREN.includes(el.nodeName);
+
+export function layerParent() {
+  const el = fullscreenTarget();
+  return el && canHoldLayer(el) ? el : document.documentElement;
+}
+
+/**
  * @param {string} tag 사용자 정의 요소 이름 (페이지 요소와 겹치지 않게)
  * @param {{ hostCss: string, css: string, isolate?: boolean }} opts isolate: 입력 이벤트를 페이지로 전달하지 않음
  */
@@ -35,7 +62,7 @@ export function createLayer(tag, { hostCss, css, isolate = false }) {
     root,
     /** 붙이고 최상위로 올린다. 다른 최상위 레이어 요소(전체 화면, 페이지의 popover)보다 위에 오도록 다시 띄운다 */
     show() {
-      const parent = document.fullscreenElement ?? document.documentElement;
+      const parent = layerParent();
       if (host.parentNode !== parent) parent.append(host);
       if (!host.popover) return;
       try {

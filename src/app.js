@@ -1,39 +1,59 @@
-import { downloadBuffer, makeFileName } from './exporter.js';
+import { captureFrame, downloadBuffer, makeFileName } from './exporter.js';
+import { failureReason } from './manager.js';
 import { inspectMp4 } from './diagnose.js';
 import { Overlay } from './ui/overlay.js';
 import { bindHotkey } from './ui/hotkey.js';
 import { openSettings } from './ui/settings.js';
+import { canHoldLayer, fullscreenTarget } from './ui/layer.js';
 import { toast } from './ui/toast.js';
 
 const TAG = '[ReplayRecorder]';
 
 /**
- * 사용자 기능(저장, 단축키, 영상 위 버튼, 설정 창)을 녹화 관리자에 잇는다.
+ * 사용자 기능(저장, 스크린샷, 단축키, 영상 위 버튼, 설정 창)을 녹화 관리자에 잇는다.
  * GM API는 여기서 쓰지 않고 넘겨받는다 (시험 페이지에서도 그대로 쓰기 위해).
  *
  * @param {{ manager: import('./manager.js').ReplayManager, version: string,
  *           loadConfig: () => object, saveConfig: (next: object) => object,
  *           copyText: (text: string) => void, download?: (buffer: ArrayBuffer, name: string) => void,
  *           onConfigApplied?: (cfg: object) => void, onSaved?: (result: object) => void,
- *           delegate?: (kind: 'save' | 'status') => boolean }} deps
+ *           delegate?: (kind: 'save' | 'status') => boolean, remoteSettings?: () => Promise<boolean>,
+ *           settingsInFrame?: (iframe: HTMLIFrameElement) => boolean, passive?: boolean, hasRecordingFrame?: () => boolean,
+ *           loadPositions?: () => object, savePositions?: (map: object) => void }} deps
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
+ *   remoteSettings: (iframe) 설정 창을 최상위 프레임에 띄워 달라고 한다. 넘겼으면 true, 못 넘겼으면 이 프레임에 띄운다
+ *   settingsInFrame: (최상위) 전체 화면인 iframe에 설정 창을 띄우라고 한다. 그 iframe에 스크립트가 있어 넘겼으면 true
+ *   passive: 지원 사이트가 아닌 최상위 (녹화하지 않고 iframe만 돕는다). 영상 위 버튼을 띄우지 않고,
+ *            단축키는 녹화 중인 iframe이 있을 때만 가로챈다 (그 밖에는 브라우저의 Ctrl+S 그대로)
+ *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
  */
-export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate }) {
+export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hasRecordingFrame,
+  loadPositions = () => ({}), savePositions = () => {} }) {
   let config = loadConfig();
   let saving = false;
+  let positions = loadPositions();
 
   // 녹화할 수 없는 영상이면 한 번 알린다 (영상 위 버튼에도 "녹화 불가"로 표시됨)
   manager.onUnavailable = (_video, reason) => toast(`이 영상은 녹화할 수 없음\n${reason}`, { error: true, duration: 8000 });
 
   const overlay = new Overlay({
-    getVideo: () => manager.target,
+    getTarget: () => manager.target,
     getBrief: () => manager.brief(),
     getConfig: () => config,
     onSave: () => save(),
+    onScreenshot: (video, opts) => screenshot(video, opts),
     onSettings: () => showSettings(),
+    // 사이트별 위치. 저장할 때 새로 읽어 다른 사이트의 위치(다른 탭에서 바꾼 것)를 덮어쓰지 않는다
+    getPosition: () => positions[location.hostname] ?? null,
+    setPosition: (pos) => {
+      positions = { ...loadPositions() };
+      if (pos) positions[location.hostname] = pos;
+      else delete positions[location.hostname];
+      savePositions(positions);
+    },
   });
-  overlay.setEnabled(config.showOverlay);
-  bindHotkey(() => config.hotkey, () => save());
+  overlay.setEnabled(!passive && config.showOverlay);
+  bindHotkey(() => (passive && !hasRecordingFrame?.() ? '' : config.hotkey), () => save());
 
   /** @param {{ title?: string }} [opts] title: 파일 이름에 쓸 제목 (iframe에서는 최상위 페이지 제목을 받는다) */
   async function save({ title } = {}) {
@@ -81,17 +101,66 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     }
   }
 
+  /**
+   * 영상의 지금 화면을 원본 해상도 PNG로 클립보드에 넣거나 파일로 저장한다 (설정 screenshotTarget).
+   * 클립보드 쓰기는 사용자 동작 직후여야 하므로 클릭 처리 안에서 기다림 없이 부른다.
+   * 클립보드에 넣지 못하면(권한, 초점 없음 등) 파일로 저장한다.
+   * @param {HTMLVideoElement} [video] 기본은 녹화 중인 영상
+   * @param {{ invert?: boolean, title?: string }} [opts] invert: 설정과 반대로 (버튼 Ctrl+클릭)
+   */
+  async function screenshot(video = manager.target, { invert = false, title } = {}) {
+    try {
+      if (!video) throw new Error('영상이 없음');
+      const reason = manager.failed.get(video);
+      if (reason) throw new Error(`이 영상은 녹화할 수 없음 - ${reason}`); // DRM 영상은 검은 화면만 담긴다
+      const { blob, width, height } = captureFrame(video);
+      const toClipboard = (config.screenshotTarget === 'clipboard') !== invert;
+      if (toClipboard) {
+        try {
+          if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('이 브라우저는 이미지 복사를 지원하지 않음');
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          toast(`스크린샷을 클립보드에 복사함: ${width}x${height}`);
+          return;
+        } catch (e) {
+          console.warn(TAG, '클립보드 복사 실패 → 파일로 저장', e);
+          download(await (await blob).arrayBuffer(), makeFileName('png', title));
+          toast(`클립보드에 넣지 못해 파일로 저장함: ${width}x${height}\n${e.message}`, { error: true });
+          return;
+        }
+      }
+      download(await (await blob).arrayBuffer(), makeFileName('png', title));
+      toast(`스크린샷 저장: ${width}x${height}`);
+    } catch (e) {
+      console.error(TAG, '스크린샷 실패', e);
+      toast(`스크린샷 실패: ${e.name === 'SecurityError' ? failureReason(e) : e.message}`, { error: true });
+    }
+  }
+
   /** 새 설정을 녹화·화면에 반영한다 (다른 탭에서 바꾼 설정도 이걸로 받는다) */
   function applyConfig(next) {
     const prev = config;
     config = next;
-    overlay.setEnabled(next.showOverlay);
+    overlay.setEnabled(!passive && next.showOverlay);
     const restarted = manager.applyConfig(prev, next);
     onConfigApplied?.(next);
     return restarted;
   }
 
-  function showSettings() {
+  /**
+   * 설정 창을 연다. 창은 전체 화면 요소 안에 있어야 보이고 눌린다 (layer.js 참고).
+   * - iframe에서 부르면 작은 영역 대신 최상위에 띄우게 넘긴다. 이 iframe 안이 전체 화면이면 여기서 띄운다.
+   * - 최상위에서 iframe이 전체 화면이면 (iframe 안 영상 전체 화면, 페이지가 iframe을 통째로 전체 화면) 그 iframe에 넘긴다.
+   * - 전체 화면 요소가 <video> 자체처럼 안에 창을 넣을 수 없는 요소면 전체 화면을 빠져나온 뒤 연다.
+   * @param {{ local?: boolean }} [opts] local: 최상위가 이 프레임에 띄우라고 보낸 요청 (다시 넘기지 않는다)
+   */
+  async function showSettings({ local = false } = {}) {
+    let fs = fullscreenTarget();
+    if (fs instanceof HTMLIFrameElement && settingsInFrame?.(fs)) return;
+    if (fs && !canHoldLayer(fs)) {
+      await document.exitFullscreen().catch(() => {});
+      fs = null;
+    }
+    if (!fs && !local && (await remoteSettings?.())) return;
     openSettings({
       config,
       onSave: (next) => {
@@ -118,9 +187,14 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
 
   return {
     save,
+    screenshot,
     showSettings,
     showStatus,
     applyConfig,
+    /** 다른 탭에서 바꾼 버튼 위치를 받는다 */
+    setPositions(map) {
+      positions = map ?? {};
+    },
     get config() {
       return config;
     },

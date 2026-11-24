@@ -1,5 +1,5 @@
 /**
- * 단축키는 'Ctrl+Alt+Shift+Meta+코드' 형식의 문자열로 다룬다 (예: 'Alt+KeyS').
+ * 단축키는 'Ctrl+Alt+Shift+Meta+코드' 형식의 문자열로 다룬다 (예: 'Ctrl+KeyS').
  * 키 이름(e.key) 대신 물리 키 코드(e.code)를 써서 한글 입력 상태나 자판 배열과 상관없이 같은 키로 동작한다.
  */
 const MODS = [
@@ -16,7 +16,7 @@ export function hotkeyFromEvent(e) {
   return [...MODS.filter(([, p]) => e[p]).map(([n]) => n), e.code].join('+');
 }
 
-/** 화면에 보여 줄 이름 (예: 'Alt+S') */
+/** 화면에 보여 줄 이름 (예: 'Ctrl+S') */
 export function hotkeyLabel(hotkey) {
   if (!hotkey) return '';
   return hotkey

@@ -18,9 +18,10 @@
 ## 구조
 ```
 src/
-  main.js            진입점. 모든 프레임에서 동작. 메뉴(저장, 설정, 상태 보기, 환경 점검)는 최상위만, 설정 변경 반영, 프레임 사이 명령 통로(GM 저장소)
-  frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소)
-  app.js             사용자 기능 연결: 저장, 단축키, 영상 위 버튼, 설정 창 (GM API는 넘겨받음 → 시험 페이지에서도 사용)
+  main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 메뉴 등록·설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. 메뉴(저장, 설정, 상태 보기, 환경 점검)는 최상위만, 설정 변경 반영, 프레임 사이 명령 통로(GM 저장소)
+  sites.js           기능을 켤 사이트 목록(SITES)과 호스트 판정 isSupportedHost
+  frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. iframe은 시작하자마자 최상위와 연결(열쇠 확인)한다
+  app.js             사용자 기능 연결: 저장, 스크린샷, 단축키, 영상 위 버튼, 설정 창 (GM API는 넘겨받음 → 시험 페이지에서도 사용)
   defaults.js        설정 기본값, 해상도 선택지(480/720/1080), 저장 길이 상한(5분), 비트레이트 계산(설정 없이 해상도로 정함), 예전 설정 보정 (GM API 없음)
   config.js          GM_getValue/GM_setValue로 설정 읽기·저장 (main.js 말고 '$' 모듈을 쓰는 유일한 곳)
   manager.js         녹화 대상 video 선택, 소스 교체(loadstart) 시 버퍼 비우고 새 세션
@@ -38,14 +39,14 @@ src/
     video-encoder.js H.264 설정 선택, 키프레임 강제, 대기열 밀림 시 프레임 버림
     audio-encoder.js AAC(안 되면 Opus), restart(), 오류 시 자동 재시작
   mux/mp4.js         Mediabunny로 MP4 묶기 (첫 영상 키프레임을 0초로)
-  exporter.js        파일 이름, 다운로드
+  exporter.js        파일 이름, 다운로드, 스크린샷(현재 프레임 → PNG)
   diagnose.js        패킷 분석, MP4 다시 읽어 검증 (진단용)
   probe.js           환경 점검 메뉴 (진단용)
   ui/layer.js        Shadow DOM + popover 최상위 층 (전체 화면 대응, 입력이 페이지로 새지 않게)
   ui/toast.js        페이지를 멈추지 않는 알림
-  ui/overlay.js      영상 오른쪽 위 녹화 상태·저장·설정 버튼 (영상 위에서 마우스를 움직일 때만)
-  ui/settings.js     설정 창
-  ui/hotkey.js       단축키 문자열('Alt+KeyS', e.code 기준)과 전역 단축키
+  ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치
+  ui/settings.js     설정 창 (스크린샷: 파일 저장/클립보드, 버튼 Ctrl+클릭은 반대)
+  ui/hotkey.js       단축키 문자열('Ctrl+KeyS', e.code 기준)과 전역 단축키
 test/replay.html     개발 서버용 재현 시험 페이지
 test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 replay.html을 iframe으로 띄움 (파라미터는 그대로 넘김)
 ```
@@ -61,16 +62,17 @@ test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 
 | `load=250&every=400` | 400ms마다 250ms짜리 긴 작업 (YouTube 같은 무거운 페이지 흉내) |
 | `switchAt=20&switchRate=44100&switchCh=2` | 20초 시점에 소리 형식이 다른 영상으로 소스 교체 |
 | `gapAt=20&gapSec=5` | 20초 시점에 소리만 5초 끊김 |
-| `ui=1` | 영상 위 버튼·단축키·설정 창까지 붙임 (`manager=1` 포함). 자동 저장하지 않으므로 버튼·단축키·`window.__app.save()`로 저장 |
+| `ui=1` | 영상 위 버튼·단축키·설정 창까지 붙임 (`manager=1` 포함). 자동 저장하지 않으므로 버튼·단축키·`window.__app.save()`로 저장. 스크린샷은 내려받지 않고 `window.__shots`에 기록 |
 | `audio=recorder` | Firefox 기본 소리 경로(Web Audio → MediaRecorder)를 Chromium에서 강제. Chromium에서는 싱크가 +76ms로 Firefox와 다름 (실제로는 쓰지 않는 조합) |
 | `muted=1` | 요소를 음소거한 채 녹화 (음소거해도 원래 소리가 녹음되는지) |
 | `audio=element` | 예비 소리 경로(Web Audio → ScriptProcessor)를 강제. 녹화 초반 몇 초는 싱크가 흔들리므로 `record=40` 이상으로 잰다 |
 | `drm=1` | Clear Key MediaKeys를 붙여 DRM 영상 흉내 (녹화 불가 표시 확인, `ui=1`과 함께) |
 | `cross=1` | 개발 서버 `/__clip`에 올려 다른 출처(localhost ↔ 127.0.0.1)에서 재생 → 교차 출처 영상 |
+| `passive=1` | (`test/frame.html`) 최상위를 지원 사이트가 아닌 페이지처럼: 녹화·버튼 없이 iframe만 돕는다 (`window.__topConnects`) |
 | `child=1` | iframe 안에서 최상위의 명령을 받음 (`test/frame.html`이 붙여 줌, `ui=1` 포함) |
 
 결과는 `window.__result`(저장 정보, 패킷 분석, MP4 재분석)와 `await window.__beeps()`(디코딩한 소리의 삐 소리 개수와 간격. `oddIntervals`가 비어 있으면 정상), `await window.__sync()`(배경색이 바뀌는 시각과 삐 소리 시작의 차이, +면 소리가 늦음)로 확인한다.
-iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누르고, 최상위에 초점을 둔 채 Alt+S → iframe의 `__result` 확인.
+iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누르고, 최상위에 초점을 둔 채 Ctrl+S → iframe의 `__result` 확인. iframe 영상 위 설정 버튼은 최상위에 창을 띄운다 (`window.__topSettingsOpened`), iframe이 보낸 파일은 최상위 `window.__topDownloads`.
 테스트 페이지에서는 GM API가 없으므로 `ReplayManager`에 `getConfig`를 넣어 준다.
 시험 영상의 소리는 AAC로 만들고, 인코딩할 수 없으면(Firefox) Opus로 만든다.
 MP4 묶기의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 따로 시험한다 (Firefox B-프레임 흉내).
@@ -93,6 +95,7 @@ puppeteer로 띄우는 창(Firefox·Chrome)은 **오른쪽 모니터(DISPLAY1, x
 - **video 소스가 바뀌면 `captureStream` 스트림에 새 소리 트랙이 추가되고, 이전 트랙은 `live`인 채 데이터만 끊긴다.** 새 트랙이 생기면 갈아타야 한다. 캡처 트랙의 샘플레이트는 원본을 따른다 (44.1kHz 소스면 44.1kHz).
 - **`alert()`는 메인 스레드를 막아 녹화를 끊는다.** 알림은 `ui/toast.js`를 쓴다.
 - **Claude 앱 브라우저 창이 숨겨져 있으면** 프레임 콜백이 드물게 와서(30초에 100여 장) 화면 갱신·CSS 전환도 멈춘다. 프레임 수·fps 관련 수치는 창이 보일 때 잰다.
+- **전체 화면 중에는 층(Shadow DOM 호스트)을 전체 화면 요소 안에 붙여야 보이고 눌린다.** `<video>`·`<iframe>` 자체가 전체 화면이면 그 안의 자식은 그려지지 않고, Shadow DOM 안 요소가 전체 화면이면 `document.fullscreenElement`는 바깥 호스트라 열린 `shadowRoot.fullscreenElement`를 따라 내려가야 한다 (`ui/layer.js`). 전체 화면 요소 밖에서 popover로 띄운 층은 보이기는 해도 Firefox에서는 클릭이 전체 화면 요소로 간다 → 설정 창은 전체 화면 iframe에 넘기거나 전체 화면을 빠져나와 연다 (Firefox·Chrome 실제 전체 화면 7가지 경우 확인). Claude 앱 브라우저 창은 전체 화면 요청이 끝나지 않아 시험할 수 없다
 - **YouTube는 Trusted Types를 써서 `innerHTML` 대입이 막힌다.** DOM은 `createElement`로 만든다.
 - **YouTube는 페이지 CSP 때문에 blob URL로 AudioWorklet 모듈을 불러올 수 없다.**
 - **`captureStream` 소리는 요소의 볼륨·음소거가 적용되기 전 소리다.** 음소거나 볼륨 0.2에서도 원래 크기로 녹화된다 (시험 페이지에서 확인). Web Audio 경로(`createMediaElementSource`)는 적용된 뒤 소리라 음소거하면 무음.

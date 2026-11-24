@@ -52,6 +52,10 @@ export function openSettings({ config, onSave }) {
   const hkClear = el('button', { className: 'secondary', textContent: '끄기', type: 'button' });
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
   const overlay = el('input', { type: 'checkbox', checked: config.showOverlay });
+  const shotTarget = el('select', {},
+    el('option', { value: 'file', textContent: 'PNG 파일로 저장' }),
+    el('option', { value: 'clipboard', textContent: '클립보드에 복사' }));
+  shotTarget.value = config.screenshotTarget;
 
   const showHotkey = () => {
     hkInput.value = listening ? '키 조합을 누르세요…' : hotkey ? hotkeyLabel(hotkey) : '(끔)';
@@ -118,6 +122,7 @@ export function openSettings({ config, onSave }) {
       hotkey,
       audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
       showOverlay: overlay.checked,
+      screenshotTarget: shotTarget.value,
     };
     close();
     onSave(next);
@@ -128,6 +133,7 @@ export function openSettings({ config, onSave }) {
     hotkey = DEFAULTS.hotkey;
     offset.value = DEFAULTS.audioOffsetMs;
     overlay.checked = DEFAULTS.showOverlay;
+    shotTarget.value = DEFAULTS.screenshotTarget;
     showHotkey();
     refreshHints();
   };
@@ -136,9 +142,10 @@ export function openSettings({ config, onSave }) {
     el('h2', { textContent: 'ReplayRecorder 설정' }),
     row('저장 길이 (초)', seconds, el('div', { className: 'hint', textContent: `${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)` })),
     row('출력 해상도', side, el('div', { className: 'hint', textContent: '짧은 변 기준. 원본이 작으면 확대, 크면 축소' }), sizeHint),
-    row('저장 단축키', el('div', { className: 'hk' }, hkInput, hkClear)),
+    row('녹화 저장 단축키', el('div', { className: 'hk' }, hkInput, hkClear)),
     row('소리 싱크 보정 (ms)', offset, el('div', { className: 'hint', textContent: '+면 소리를 늦게, -면 빠르게' })),
-    row('영상 위 버튼', el('label', {}, overlay, ' 영상 위에 녹화 상태와 저장 버튼 표시')),
+    row('스크린샷', shotTarget, el('div', { className: 'hint', textContent: '버튼을 Ctrl+클릭하면 반대로 동작' })),
+    row('영상 위 버튼', el('label', {}, overlay, ' 마우스를 올린 영상 위에 녹화 저장·스크린샷 버튼 표시')),
     el('p', { className: 'note', textContent: '해상도·싱크 보정을 바꾸면 녹화를 다시 시작해 지금까지 담긴 영상은 비워집니다.' }),
     el('div', { className: 'buttons' },
       el('button', { className: 'secondary', textContent: '기본값', type: 'button', onclick: reset }),

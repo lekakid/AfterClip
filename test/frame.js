@@ -14,13 +14,21 @@ const bc = new BroadcastChannel('replay-recorder-bus');
 const bus = { send: (m) => bc.postMessage(m), listen: (fn) => bc.addEventListener('message', (e) => fn(e.data)) };
 
 const cfg = { ...DEFAULTS };
+// ?passive=1 : 지원 사이트가 아닌 최상위 흉내 (녹화하지 않고 iframe만 돕는다, main.js 참고)
+const PASSIVE = params.has('passive');
 const manager = new ReplayManager({ getConfig: () => cfg });
-manager.init();
+if (!PASSIVE) manager.init();
+window.__topConnects = 0;
 // iframe이 보낸 파일을 최상위가 저장한 기록 (실제로 내려받지는 않는다)
 window.__topDownloads = [];
 const bridge = createTopBridge({
   bus,
   download: (buffer, name) => window.__topDownloads.push({ name, bytes: buffer.byteLength }),
+  onConnect: () => window.__topConnects++,
+  onSettings: () => {
+    window.__topSettingsOpened = (window.__topSettingsOpened ?? 0) + 1;
+    window.__top.showSettings();
+  },
 });
 window.__bridge = bridge;
 window.__topSelfSaves = 0;
@@ -32,6 +40,9 @@ window.__top = createApp({
   copyText: () => {},
   download: () => window.__topSelfSaves++, // 최상위에는 영상이 없으므로 불리면 안 된다
   delegate: bridge.delegate,
+  settingsInFrame: bridge.settingsIn,
+  passive: PASSIVE,
+  hasRecordingFrame: bridge.hasRecording,
 });
 setInterval(() => {
   document.getElementById('status').textContent = `iframe 보고: ${JSON.stringify(bridge.frames())}`;

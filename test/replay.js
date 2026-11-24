@@ -188,10 +188,19 @@ $('start').onclick = async () => {
           saveConfig: (next) => ({ ...Object.assign(cfg, next) }),
           copyText: (t) => navigator.clipboard.writeText(t).catch(() => {}),
           download: (buffer, name) => {
+            if (name.endsWith('.png')) {
+              // 스크린샷: 내려받지 않고 기록만 (iframe 시험이면 최상위에 맡기고 최상위의 __topDownloads에도 남음)
+              (window.__shots ??= []).push({ name, bytes: buffer.byteLength, sentToTop: frameBridge?.sendFile(buffer, name) ?? null });
+              return;
+            }
             $('out').src = URL.createObjectURL(new Blob([buffer], { type: 'video/mp4' }));
             // iframe 시험: 실제 스크립트처럼 최상위에 저장을 맡긴다 (최상위의 window.__topDownloads에 남음)
             window.__sentToTop = frameBridge?.sendFile(buffer, name) ?? null;
           },
+          remoteSettings: async () => !!(await frameBridge?.requestSettings()),
+          // 버튼 줄 위치는 localStorage에 (실제 스크립트는 GM 저장소)
+          loadPositions: () => JSON.parse(localStorage.getItem('rr-overlayPositions') ?? '{}'),
+          savePositions: (map) => localStorage.setItem('rr-overlayPositions', JSON.stringify(map)),
           onSaved: ({ info, snapshot, mp4 }) => {
             window.__result = { info, snapshot, mp4, sourceTime: video.currentTime };
             $('log').textContent = '';

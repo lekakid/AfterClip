@@ -2,6 +2,8 @@
  * iframe 속 영상 지원: 프레임마다 스크립트가 따로 돌며 자기 영상을 녹화하고, 최상위 프레임이 이를 묶는다.
  *
  * - 녹화, 영상 위 버튼, 설정 창, 그 프레임에 초점이 있을 때의 단축키는 각 프레임이 스스로 처리한다.
+ * - 설정 창은 iframe에서 열어도 최상위에 띄운다. 단 그 iframe(이나 그 안)이 전체 화면이면 최상위 창은 보이지 않거나
+ *   눌리지 않으므로 그 iframe에 띄운다 (최상위가 전체 화면인 iframe을 찾아 settingsLocal 명령을 보냄).
  * - Tampermonkey 메뉴는 최상위 프레임만 등록한다. 최상위에 녹화 중인 영상이 없으면
  *   녹화 중인 iframe 중 가장 크게 보이는 것에 저장·상태 보기를 넘긴다 (최상위에 초점이 있을 때의 단축키도).
  *
@@ -25,13 +27,16 @@ const STALE_MS = 3500; // 이보다 오래 보고가 없는 iframe은 없는 것
 const HELLO_MS = 1500;
 const HELLO_TRIES = 20;
 const FILE_WAIT_MS = 30_000; // 포트와 bus 중 한쪽만 도착한 파일을 기다리는 시간
+const CONNECT_WAIT_MS = 1500; // 설정 창 요청 때 최상위와 연결되기를 기다리는 시간 (넘으면 이 프레임에 띄움)
 
 const randomId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
-/** 파일 이름 보정: 경로 문자를 지우고 확장자는 .mp4로 고정 */
+/** 파일 이름 보정: 경로 문자를 지우고 확장자는 .mp4(녹화)나 .png(스크린샷)만 둔다 */
 function safeFileName(name) {
-  const base = String(name ?? '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.mp4$/i, '').trim().slice(0, 120);
-  return `${base || 'replay'}.mp4`;
+  const raw = String(name ?? '');
+  const ext = /\.png$/i.test(raw) ? 'png' : 'mp4';
+  const base = raw.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.(mp4|png)$/i, '').trim().slice(0, 120);
+  return `${base || 'replay'}.${ext}`;
 }
 
 /** 지금 화면에 보이는 영상 넓이 (iframe 안 기준) */
@@ -50,12 +55,18 @@ function visibleArea(video) {
 
 /**
  * 최상위 프레임 쪽. iframe의 상태를 모으고, 명령을 넘길 대상을 고르고, iframe이 보낸 파일을 저장한다.
- * @param {{ bus: Bus, download: (buffer: ArrayBuffer, name: string) => void }} deps
- * @returns {{ delegate: (kind: string) => boolean, frames: () => object[] }}
+ * @param {{ bus: Bus, download: (buffer: ArrayBuffer, name: string) => void, onSettings?: () => void, onConnect?: () => void }} deps
+ *   onSettings: iframe이 설정 창을 띄워 달라고 할 때
+ *   onConnect: 처음으로 iframe이 연결을 청할 때 (지원 사이트가 아닌 최상위는 이때 메뉴를 등록한다)
+ * @returns {{ delegate: (kind: string) => boolean, frames: () => object[], settingsIn: (iframe: HTMLIFrameElement) => boolean,
+ *             hasRecording: () => boolean }}
+ *   settingsIn: 그 iframe의 스크립트에 설정 창을 띄우라고 한다. 연결된 적 없는 iframe이면 false
  */
-export function createTopBridge({ bus, download }) {
+export function createTopBridge({ bus, download, onSettings, onConnect }) {
+  let connected = false;
   const tabId = randomId();
   const frames = new Map(); // frameId → { brief, area, host, at }
+  const windows = new Map(); // frameId → 그 iframe의 window (전체 화면 iframe을 찾을 때)
   // 파일 번호 n → { name?(bus), buffer?(포트), timer }. 둘 다 모이면 저장한다
   const files = new Map();
 
@@ -72,13 +83,20 @@ export function createTopBridge({ bus, download }) {
   }
 
   bus.listen((m) => {
-    if (m?.tabId === tabId && m.kind === 'file') takeFile(m.n, { name: safeFileName(m.name) });
+    if (m?.tabId !== tabId) return;
+    if (m.kind === 'file') takeFile(m.n, { name: safeFileName(m.name) });
+    else if (m.kind === 'settings') onSettings?.();
   });
 
   window.addEventListener('message', (e) => {
     const m = e.data?.[KEY];
     if (!m || e.source === window) return;
+    if (typeof m.frameId === 'string' && e.source) windows.set(m.frameId, e.source);
     if (m.type === 'hello' && typeof m.frameId === 'string') {
+      if (!connected) {
+        connected = true;
+        onConnect?.();
+      }
       const { port1, port2 } = new MessageChannel();
       port1.onmessage = (pe) => {
         const fm = pe.data;
@@ -109,6 +127,7 @@ export function createTopBridge({ bus, download }) {
   }
 
   return {
+    hasRecording: () => !!pick(),
     delegate(kind) {
       const f = pick();
       if (!f) return false;
@@ -117,15 +136,24 @@ export function createTopBridge({ bus, download }) {
       return true;
     },
     frames: () => [...frames.entries()].map(([frameId, f]) => ({ frameId, ...f })),
+    settingsIn(iframe) {
+      for (const [frameId, win] of windows) {
+        if (win !== iframe.contentWindow) continue;
+        bus.send({ tabId, frameId, kind: 'settingsLocal', n: randomId() });
+        return true;
+      }
+      return false;
+    },
   };
 }
 
 /**
  * iframe 쪽. 녹화 대상이 생기면 최상위에 상태를 보고하고, 자기에게 온 명령을 처리한다.
  * @param {{ bus: Bus, manager: import('./manager.js').ReplayManager,
- *           app: { save: (opts?: object) => Promise<void>, showStatus: () => void } }} deps
- * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean }}
+ *           app: { save: (opts?: object) => Promise<void>, showStatus: () => void, showSettings: (opts?: object) => void } }} deps
+ * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean, requestSettings: () => Promise<boolean> }}
  *   sendFile: 최상위에 저장을 맡긴다. 최상위와 아직 연결되지 않았으면 false (직접 저장해야 함)
+ *   requestSettings: 최상위에 설정 창을 띄워 달라고 한다. 연결 중이면 잠깐 기다린다. 연결되지 않으면 false (직접 띄워야 함)
  */
 export function createFrameBridge({ bus, manager, app }) {
   const frameId = randomId();
@@ -136,6 +164,7 @@ export function createFrameBridge({ bus, manager, app }) {
   let hellos = 0;
   let helloTimer = null;
   let reported = false;
+  const waiters = new Set(); // 연결되면 부를 함수 (requestSettings가 기다림)
 
   window.addEventListener('message', (e) => {
     const m = e.data?.[KEY];
@@ -163,6 +192,8 @@ export function createFrameBridge({ bus, manager, app }) {
       port.onmessage = null;
       for (const o of candidates) if (o !== c) o.port.close();
       candidates.length = 0;
+      for (const w of waiters) w();
+      waiters.clear();
       return;
     }
   }
@@ -175,25 +206,34 @@ export function createFrameBridge({ bus, manager, app }) {
     if (!tabId || m?.tabId !== tabId || m.frameId !== frameId) return;
     if (m.kind === 'save') app.save({ title: typeof m.title === 'string' ? m.title : undefined });
     else if (m.kind === 'status') app.showStatus();
+    else if (m.kind === 'settingsLocal') app.showSettings({ local: true });
   });
 
   const post = (msg) => window.top.postMessage({ [KEY]: msg }, '*');
-  // 최상위 스크립트가 늦게 뜰 수 있으므로 열쇠가 맞는 탭 id를 받을 때까지 몇 번 묻는다
+  // 최상위 스크립트가 늦게 뜰 수 있으므로 열쇠가 맞는 탭 id를 받을 때까지 몇 번 묻는다.
+  // 녹화 대상이 없어도 바로 연결한다: 재생 전 영상이나 녹화하지 않는 영상 위의 설정 버튼도 최상위에 창을 띄워야 한다
   const hello = () => {
-    if (tabId || ++hellos > HELLO_TRIES) return clearInterval(helloTimer);
+    if (tabId || ++hellos > HELLO_TRIES) {
+      clearInterval(helloTimer);
+      helloTimer = null;
+      return;
+    }
     post({ type: 'hello', frameId });
   };
+  const startHello = () => {
+    if (tabId || helloTimer) return;
+    hellos = 0;
+    hello();
+    if (!tabId) helloTimer = setInterval(hello, HELLO_MS);
+  };
+  startHello();
 
-  // 녹화 대상이 없는 iframe(광고 등)은 아무것도 보내지 않는다
+  // 녹화 대상이 없는 iframe(광고 등)은 상태를 보내지 않는다
   setInterval(() => {
     if (!manager.target) {
       if (reported) post({ type: 'status', frameId, brief: { state: 'none' } });
       reported = false;
       return;
-    }
-    if (!helloTimer) {
-      hello();
-      helloTimer = setInterval(hello, HELLO_MS);
     }
     reported = true;
     post({ type: 'status', frameId, brief: manager.brief(), area: visibleArea(manager.target), host: location.host });
@@ -206,6 +246,24 @@ export function createFrameBridge({ bus, manager, app }) {
       // 버퍼는 넘겨주지(transfer) 않고 복사한다. 저장 뒤에 이 프레임에서 MP4를 다시 읽어 분석한다
       port.postMessage({ type: 'file', n, buffer });
       bus.send({ tabId, kind: 'file', n, name });
+      return true;
+    },
+    async requestSettings() {
+      if (!tabId) {
+        startHello(); // 묻기를 그만둔 뒤라면 다시 묻는다 (최상위 스크립트가 늦게 뜬 경우)
+        await new Promise((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            waiters.delete(done);
+            resolve();
+          };
+          const timer = setTimeout(done, CONNECT_WAIT_MS);
+          waiters.add(done);
+        });
+        if (!tabId) return false; // 최상위에 스크립트가 없음 (지원 사이트가 아닌 페이지에 박힌 iframe 등)
+      }
+      // 같은 값이면 저장소 변경으로 알려지지 않으므로 매번 다른 번호를 붙인다
+      bus.send({ tabId, kind: 'settings', n: randomId() });
       return true;
     },
   };

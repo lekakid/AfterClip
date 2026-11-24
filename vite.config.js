@@ -69,6 +69,7 @@ export default defineConfig({
         namespace: 'replayrecorder',
         version: BUILD_VERSION,
         description: '페이지의 video를 항상 버퍼에 녹화해 두고 요청 시 MP4로 저장',
+        // 모든 페이지에서 돈다. 기능을 켤 사이트는 src/sites.js에서 고른다 (그 밖의 최상위는 iframe 연결만)
         match: ['*://*/*'],
         'run-at': 'document-idle',
         grant: ['GM_getValue', 'GM_setValue', 'GM_addValueChangeListener', 'GM_registerMenuCommand', 'GM_unregisterMenuCommand', 'GM_setClipboard'],

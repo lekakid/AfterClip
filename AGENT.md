@@ -47,7 +47,7 @@ src/
   diagnose.js        패킷 분석, MP4 다시 읽어 검증 (진단용)
   ui/layer.js        Shadow DOM + popover 최상위 층 (전체 화면 대응, 입력이 페이지로 새지 않게)
   ui/toast.js        페이지를 멈추지 않는 알림
-  ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치
+  ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 설정에서 숨기면 Shift를 누른 채 올릴 때만 뜸 (메뉴가 없는 AdGuard 등에서도 설정 창을 열 수 있게). 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치
   ui/settings.js     설정 창 (스크린샷: 파일 저장/클립보드, 버튼 Ctrl+클릭은 반대)
   ui/hotkey.js       단축키 문자열('Ctrl+KeyS', e.code 기준)과 전역 단축키
 test/replay.html     개발 서버용 재현 시험 페이지

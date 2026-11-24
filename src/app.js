@@ -52,7 +52,9 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
       savePositions(positions);
     },
   });
-  overlay.setEnabled(!passive && config.showOverlay);
+  // 숨김 설정이어도 Shift를 누르면 뜬다 (Tampermonkey 메뉴가 없는 환경에서도 설정 창을 열 수 있게)
+  overlay.setRevealOnly(!config.showOverlay);
+  overlay.setEnabled(!passive);
   bindHotkey(() => (passive && !hasRecordingFrame?.() ? '' : config.hotkey), () => save());
 
   /** @param {{ title?: string }} [opts] title: 파일 이름에 쓸 제목 (iframe에서는 최상위 페이지 제목을 받는다) */
@@ -165,7 +167,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   function applyConfig(next) {
     const prev = config;
     config = next;
-    overlay.setEnabled(!passive && next.showOverlay);
+    overlay.setRevealOnly(!next.showOverlay);
     const restarted = manager.applyConfig(prev, next);
     onConfigApplied?.(next);
     return restarted;

@@ -5,6 +5,9 @@ import { hotkeyLabel } from './hotkey.js';
  * 마우스가 올라가 있는 영상의 오른쪽 위에 녹화 상태와 버튼(녹화 저장, 스크린샷, 설정)을 띄운다.
  * - 마우스가 영상 밖으로 나가면 바로 사라진다. 영상 위에서 움직임이 멈춰도 HIDE_MS 뒤 사라진다 (저장 중에는 계속 보임).
  * - 영상이 여럿이면 마우스 아래의 영상에만 뜬다. 녹화 대상이 아닌 영상에서는 스크린샷만 된다.
+ * - 숨김 설정(revealOnly)이면 평소에는 뜨지 않고, REVEAL_KEY를 누른 채 영상 위에 마우스를 올리거나 영상 위에서 누르면 뜬다.
+ *   한 번 뜨면 키를 놓아도 평소처럼 마우스가 영상 위에 있는 동안 보인다 (키를 누른 채 클릭하지 않아도 되게).
+ *   Tampermonkey 메뉴가 없는 환경(AdGuard 등)에서도 설정 창을 다시 열 수 있게 숨김을 완전히 끄지 않는다.
  * - 왼쪽 끝의 손잡이를 끌어 영상 안에서 위치를 옮길 수 있다 (사이트별로 저장, 손잡이를 두 번 누르면 기본 위치).
  *   위치는 영상 안 여백을 뺀 남는 공간에서의 비율 { x, y } (0~1)로 다뤄 영상 크기가 바뀌어도 같은 자리에 온다.
  *
@@ -18,6 +21,9 @@ const MIN_VIDEO_W = 240; // 이보다 작게 보이는 영상 위에는 띄우�
 const MARGIN = 10; // 영상 가장자리와의 여백
 const FLASH_MS = 1200; // 스크린샷 결과(체크·X)를 버튼에 보여 주는 시간
 export const DEFAULT_POS = { x: 1, y: 0 }; // 오른쪽 위
+// 숨김 설정에서 버튼 줄을 불러내는 키. Alt는 놓을 때 브라우저 메뉴(Firefox 메뉴 막대, Chrome 메뉴 초점)가 잡히고,
+// Ctrl은 스크린샷 버튼의 Ctrl+클릭과 겹쳐서 Shift를 쓴다
+export const REVEAL_KEY = 'Shift';
 
 const CSS = `
   .bar { display: flex; align-items: center; gap: 4px; font: 12px/1 system-ui, sans-serif; color: #fff;
@@ -100,6 +106,7 @@ export class Overlay {
     this.getBrief = getBrief;
     this.getConfig = getConfig;
     this.enabled = false;
+    this.revealOnly = false; // 숨김 설정: REVEAL_KEY를 눌러야 뜬다
     this.saving = false;
     this.video = null; // 지금 버튼을 띄운 영상
     this.hovered = false; // 버튼 줄 위에 마우스가 있음
@@ -138,6 +145,8 @@ export class Overlay {
 
     this.onMove = (e) => {
       this.pointer = { x: e.clientX, y: e.clientY };
+      // 숨김 설정에서는 키를 누른 채 움직일 때만 새로 띄운다 (떠 있을 때는 평소처럼 위치를 확인)
+      if (this.revealOnly && !this.layer.shown && !e.getModifierState(REVEAL_KEY)) return;
       const now = performance.now();
       if (now - this.lastCheck >= MOVE_CHECK_MS) {
         this.#check(e.clientX, e.clientY);
@@ -152,6 +161,11 @@ export class Overlay {
       }
     };
     // 마우스가 창(또는 iframe) 밖으로 나가면 pointermove가 더 오지 않으므로 바로 숨긴다
+    // 마우스를 영상 위에 둔 채 키를 누른 경우 (pointermove가 오지 않음)
+    this.onKey = (e) => {
+      if (e.key !== REVEAL_KEY || e.repeat || !this.revealOnly || this.layer.shown || !this.pointer) return;
+      this.#check(this.pointer.x, this.pointer.y);
+    };
     this.onOut = (e) => {
       if (e.relatedTarget || this.drag) return;
       this.pointer = null;
@@ -170,18 +184,26 @@ export class Overlay {
     if (on) {
       document.addEventListener('pointermove', this.onMove, { capture: true, passive: true });
       document.addEventListener('mouseout', this.onOut, { capture: true, passive: true });
+      document.addEventListener('keydown', this.onKey, { capture: true, passive: true });
       document.addEventListener('fullscreenchange', this.onFullscreen);
     } else {
       document.removeEventListener('pointermove', this.onMove, { capture: true });
       document.removeEventListener('mouseout', this.onOut, { capture: true });
+      document.removeEventListener('keydown', this.onKey, { capture: true });
       document.removeEventListener('fullscreenchange', this.onFullscreen);
       this.#hide();
     }
   }
 
+  /** 숨김 설정: true면 REVEAL_KEY를 눌러야 뜬다. 떠 있던 버튼 줄은 그대로 둔다 (설정 창을 닫은 뒤 평소처럼 사라짐) */
+  setRevealOnly(on) {
+    this.revealOnly = on;
+  }
+
   setSaving(saving) {
     this.saving = saving;
-    if (saving && this.enabled) {
+    // 숨김 설정이면 단축키로 저장해도 새로 띄우지 않는다 (저장 결과는 알림으로)
+    if (saving && this.enabled && (!this.revealOnly || this.layer.shown)) {
       // 단축키·메뉴로 저장하면 마우스가 영상 위에 없을 수 있다 → 녹화 중인 영상에 띄운다
       if (!this.video) this.video = this.getTarget();
       if (this.#rectOf(this.video)) this.#ensureShown();

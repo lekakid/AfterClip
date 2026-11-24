@@ -1,4 +1,4 @@
-import { GM_addValueChangeListener, GM_getValue, GM_setClipboard, GM_setValue } from '$';
+import { GM_addValueChangeListener, GM_getValue, GM_registerMenuCommand, GM_setClipboard, GM_setValue } from '$';
 import { DEFAULTS, loadConfig, normalizeConfig, saveConfig } from './config.js';
 import { createApp } from './app.js';
 import { downloadBuffer } from './exporter.js';
@@ -21,9 +21,9 @@ const bus = {
 };
 
 /**
- * 지원 사이트: 녹화, 영상 위 버튼, 단축키, iframe이면 최상위와 연결.
+ * 지원 사이트: 녹화, 영상 위 버튼, 단축키, 설정 메뉴(최상위), iframe이면 최상위와 연결.
  * 지원 사이트가 아닌 최상위(passive): 녹화하지 않는다. 지원 사이트의 iframe이 연결해 오면
- *   설정 창을 띄우고 녹화본을 대신 저장한다. 단축키는 녹화 중인 iframe이 있을 때만 가로챈다.
+ *   설정 메뉴를 등록하고, 설정 창을 띄우고 녹화본을 대신 저장한다. 단축키는 녹화 중인 iframe이 있을 때만 가로챈다.
  * 지원 사이트가 아닌 iframe: 아무것도 하지 않는다.
  */
 function start() {
@@ -43,6 +43,7 @@ function start() {
         if (connected) return;
         connected = true;
         console.log(TAG, `버전 ${VERSION}`, '(지원 사이트의 iframe을 돕는 최상위)');
+        registerMenu();
       },
     })
     : null;
@@ -66,6 +67,13 @@ function start() {
     savePositions: (map) => GM_setValue('overlayPositions', map),
   });
   if (!IS_TOP) frameBridge = createFrameBridge({ bus, manager, app });
+
+  // Tampermonkey 메뉴에는 "설정"만 둔다. 설정에서 영상 위 버튼을 숨기면 설정 창을 열 곳이 이것뿐이다.
+  // 최상위만 등록한다 (iframe마다 등록하면 메뉴가 겹친다)
+  function registerMenu() {
+    if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('설정', () => app.showSettings());
+  }
+  if (IS_TOP && connected) registerMenu();
 
   // 다른 탭이나 같은 탭의 다른 프레임에서 설정을 바꾸면 반영한다.
   // (같은 탭의 다른 프레임에서 바꾼 경우에도 remote가 true인지 확실하지 않으므로 값을 비교한다)

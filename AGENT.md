@@ -21,7 +21,7 @@
 ## 구조
 ```
 src/
-  main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. Tampermonkey 메뉴는 등록하지 않음. 설정 변경 반영, 프레임 사이 명령 통로(GM 저장소)
+  main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. Tampermonkey 메뉴는 최상위에 "설정" 하나만 (영상 위 버튼을 숨기면 설정 창을 열 유일한 곳). 설정 변경 반영, 프레임 사이 명령 통로(GM 저장소)
   sites.js           기능을 켤 사이트 목록(SITES)과 호스트 판정 isSupportedHost
   frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. iframe은 시작하자마자 최상위와 연결(열쇠 확인)한다
   app.js             사용자 기능 연결: 저장, 스크린샷, 단축키, 영상 위 버튼, 설정 창 (GM API는 넘겨받음 → 시험 페이지에서도 사용)

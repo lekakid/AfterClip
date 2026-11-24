@@ -96,6 +96,7 @@ Firefox는 `puppeteer-core`로 설치된 Firefox를 띄워 시험 페이지를 �
 - **Chromium의 ScriptProcessor는 받은 샘플이 `playbackTime`보다 초당 약 5ms 모자란다.** 빈 구간 판정을 60ms로 두면 싱크가 톱니처럼 어긋나므로 이 경로는 5ms.
 - **`createMediaElementSource`는 요소마다 한 번만 되고, 연결한 뒤에는 그 요소 소리가 항상 그 그래프를 거친다.** AudioContext가 멈춘 상태에서 연결하면 원래 소리가 끊긴다.
 - 1080p 하드웨어 H.264(`avc1.640033`)는 설정 비트레이트를 거의 그대로 따른다 (8Mbps 설정 → 실측 7.83Mbps).
+- **실제 Chrome 하드웨어 인코더는 `framerate` 설정으로 프레임당 비트를 정하지만, Claude 앱 브라우저 창의 인코더는 framerate를 무시한다** (30 설정 6.26Mbps, 60 설정 5.98Mbps). framerate 관련 비트레이트는 실제 Chrome에서만 확인할 수 있다.
 - **Firefox(160)는 WebCodecs AAC 인코딩을 지원하지 않는다.** 소리는 Opus.
 - **Firefox의 ScriptProcessor `playbackTime`은 입력 소리가 빠진 것을 알려 주지 않는다.** 페이지가 바쁘면 소리가 빠지는데 `playbackTime`은 그대로이고, 반대로 빠진 게 없는데 건너뛰기도 한다 → 싱크가 수백 ms씩 어긋났다. 그래서 Firefox는 MediaRecorder 경로를 쓴다.
 - **MediaRecorder(Web Audio → MediaStreamDestination)는 오디오 스레드에서 인코딩해 메인 스레드가 바빠도 소리가 빠지지 않는다** (Firefox, 250ms 긴 작업이 400ms마다 있어도 삐 소리 간격 1.000초). 녹음 시각은 조각 도착 시각의 최솟값으로 벽시계에 잇고, `outputLatency`(약 40ms)만큼 뒤로 민다.

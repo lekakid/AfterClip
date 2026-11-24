@@ -4,15 +4,17 @@ import { createApp } from './app.js';
 import { downloadBuffer } from './exporter.js';
 import { createFrameBridge, createTopBridge } from './frames.js';
 import { ReplayManager } from './manager.js';
-import { isSupportedHost } from './sites.js';
+import { isSupportedHost, normalizeDisabled } from './sites.js';
 
 const TAG = '[ReplayRecorder]';
 // 빌드 시각이 붙은 버전 (vite.config.js에서 주입). 로그로 어느 빌드가 돌고 있는지 확인한다.
 // 디버그 빌드는 뒤에 '-debug'를 붙여 로그에서 구별한다 (@version에는 붙이지 않음)
 const VERSION = (typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : 'dev') + (__DEBUG_BUILD__ ? '-debug' : '');
 const IS_TOP = window.top === window.self;
-// 스크립트는 모든 페이지에서 돌고, 기능은 지원 사이트(sites.js)에서만 켠다
-const SUPPORTED = isSupportedHost(location.hostname);
+// 스크립트는 모든 페이지에서 돌고, 기능은 지원 사이트(sites.js) 중 설정에서 끄지 않은 곳에서만 켠다.
+// 끄기·켜기는 페이지를 새로 불러오면 반영된다
+const loadDisabledSites = () => normalizeDisabled(GM_getValue('disabledSites', []));
+const SUPPORTED = isSupportedHost(location.hostname, loadDisabledSites());
 
 // 프레임 사이 명령 통로 (frames.js 참고). 페이지가 읽거나 쓸 수 없는 GM 저장소를 쓴다
 const bus = {
@@ -21,9 +23,10 @@ const bus = {
 };
 
 /**
- * 지원 사이트: 녹화, 영상 위 버튼, 단축키, 설정 메뉴(최상위), iframe이면 최상위와 연결.
+ * 모든 최상위: Tampermonkey 메뉴에 "설정"을 등록한다 (끈 사이트를 다시 켤 수 있게 사이트와 관계없이).
+ * 지원 사이트: 녹화, 영상 위 버튼, 단축키, iframe이면 최상위와 연결.
  * 지원 사이트가 아닌 최상위(passive): 녹화하지 않는다. 지원 사이트의 iframe이 연결해 오면
- *   설정 메뉴를 등록하고, 설정 창을 띄우고 녹화본을 대신 저장한다. 단축키는 녹화 중인 iframe이 있을 때만 가로챈다.
+ *   설정 창을 띄우고 녹화본을 대신 저장한다. 단축키는 녹화 중인 iframe이 있을 때만 가로챈다.
  * 지원 사이트가 아닌 iframe: 아무것도 하지 않는다.
  */
 function start() {
@@ -43,7 +46,6 @@ function start() {
         if (connected) return;
         connected = true;
         console.log(TAG, `버전 ${VERSION}`, '(지원 사이트의 iframe을 돕는 최상위)');
-        registerMenu();
       },
     })
     : null;
@@ -65,15 +67,15 @@ function start() {
     // 영상 위 버튼 줄 위치: 사이트(프레임의 호스트)별
     loadPositions: () => GM_getValue('overlayPositions', {}),
     savePositions: (map) => GM_setValue('overlayPositions', map),
+    // 사이트별 켜기/끄기 (설정 창)
+    loadDisabledSites,
+    saveDisabledSites: (ids) => GM_setValue('disabledSites', normalizeDisabled(ids)),
   });
   if (!IS_TOP) frameBridge = createFrameBridge({ bus, manager, app });
 
-  // Tampermonkey 메뉴에는 "설정"만 둔다. 설정에서 영상 위 버튼을 숨기면 설정 창을 열 곳이 이것뿐이다.
-  // 최상위만 등록한다 (iframe마다 등록하면 메뉴가 겹친다)
-  function registerMenu() {
-    if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('설정', () => app.showSettings());
-  }
-  if (IS_TOP && connected) registerMenu();
+  // Tampermonkey 메뉴에는 "설정"만 둔다. 영상 위 버튼을 숨겼거나 사이트를 껐으면 설정 창을 열 곳이 이것뿐이라
+  // 지원 사이트가 아닌 페이지에서도 등록한다. 최상위만 등록한다 (iframe마다 등록하면 메뉴가 겹친다)
+  if (IS_TOP && typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('설정', () => app.showSettings());
 
   // 다른 탭이나 같은 탭의 다른 프레임에서 설정을 바꾸면 반영한다.
   // (같은 탭의 다른 프레임에서 바꾼 경우에도 remote가 true인지 확실하지 않으므로 값을 비교한다)

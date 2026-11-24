@@ -202,6 +202,9 @@ $('start').onclick = async () => {
           // 버튼 줄 위치는 localStorage에 (실제 스크립트는 GM 저장소)
           loadPositions: () => JSON.parse(localStorage.getItem('rr-overlayPositions') ?? '{}'),
           savePositions: (map) => localStorage.setItem('rr-overlayPositions', JSON.stringify(map)),
+          // 끈 사이트 목록도 localStorage에 (실제 스크립트는 GM 저장소 disabledSites. 시험 페이지는 녹화를 끄지 않음)
+          loadDisabledSites: () => JSON.parse(localStorage.getItem('rr-disabledSites') ?? '[]'),
+          saveDisabledSites: (ids) => localStorage.setItem('rr-disabledSites', JSON.stringify(ids)),
           onSaved: ({ info, snapshot, mp4 }) => {
             window.__result = { info, snapshot, mp4, sourceTime: video.currentTime };
             $('log').textContent = '';

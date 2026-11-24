@@ -19,16 +19,18 @@ const TAG = '[ReplayRecorder]';
  *           onConfigApplied?: (cfg: object) => void, onSaved?: (result: object) => void,
  *           delegate?: (kind: 'save') => boolean, remoteSettings?: () => Promise<boolean>,
  *           settingsInFrame?: (iframe: HTMLIFrameElement) => boolean, passive?: boolean, hasRecordingFrame?: () => boolean,
- *           loadPositions?: () => object, savePositions?: (map: object) => void }} deps
+ *           loadPositions?: () => object, savePositions?: (map: object) => void,
+ *           loadDisabledSites?: () => string[], saveDisabledSites?: (ids: string[]) => void }} deps
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
  *   remoteSettings: (iframe) 설정 창을 최상위 프레임에 띄워 달라고 한다. 넘겼으면 true, 못 넘겼으면 이 프레임에 띄운다
  *   settingsInFrame: (최상위) 전체 화면인 iframe에 설정 창을 띄우라고 한다. 그 iframe에 스크립트가 있어 넘겼으면 true
  *   passive: 지원 사이트가 아닌 최상위 (녹화하지 않고 iframe만 돕는다). 영상 위 버튼을 띄우지 않고,
  *            단축키는 녹화 중인 iframe이 있을 때만 가로챈다 (그 밖에는 브라우저의 Ctrl+S 그대로)
  *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
+ *   loadDisabledSites/saveDisabledSites: 설정에서 끈 사이트 id 목록 (sites.js). 바꾸면 페이지를 새로 불러올 때 반영
  */
 export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hasRecordingFrame,
-  loadPositions = () => ({}), savePositions = () => {} }) {
+  loadPositions = () => ({}), savePositions = () => {}, loadDisabledSites = () => [], saveDisabledSites = () => {} }) {
   let config = loadConfig();
   let saving = false;
   let positions = loadPositions();
@@ -188,13 +190,17 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
       fs = null;
     }
     if (!fs && !local && (await remoteSettings?.())) return;
+    const disabledBefore = loadDisabledSites();
     openSettings({
       config,
-      onSave: (next) => {
+      disabledSites: disabledBefore,
+      onSave: (next, disabledSites) => {
         const saved = saveConfig(next);
         const restarted = applyConfig(saved);
-        console.log(TAG, '설정 저장', saved);
-        toast(restarted ? '설정을 저장함. 녹화를 다시 시작함' : '설정을 저장함');
+        const sitesChanged = disabledSites.join() !== disabledBefore.join();
+        if (sitesChanged) saveDisabledSites(disabledSites);
+        console.log(TAG, '설정 저장', saved, sitesChanged ? { disabledSites } : '');
+        toast(`${restarted ? '설정을 저장함. 녹화를 다시 시작함' : '설정을 저장함'}${sitesChanged ? '\n사이트 켜기·끄기는 페이지를 새로 불러오면 반영됨' : ''}`);
       },
     });
   }

@@ -2,6 +2,7 @@ import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, autoBitr
 import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
+import { SITES, siteOf } from '../sites.js';
 
 /**
  * 설정 창. 화면 가운데에 뜨고, 저장하면 onSave(새 설정)를 부른다.
@@ -29,6 +30,13 @@ const CSS = `
   .buttons .space { flex: 1; }
   button { font: inherit; color: #fff; background: #3a6ff7; border: 0; border-radius: 4px; padding: 5px 14px; cursor: pointer; }
   button.secondary { background: rgba(255,255,255,.14); }
+  h3 { font-size: 13px; font-weight: 600; color: #ccc; margin: 16px 0 6px; display: flex; gap: 8px; align-items: baseline; }
+  h3 .hint { font-weight: 400; }
+  .sites { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
+  .sites label { display: flex; gap: 6px; align-items: center; min-width: 0; color: #ddd; }
+  .sites label.off { color: #888; }
+  .sites label.here { font-weight: 600; }
+  .sites span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `;
 
 const sideLabel = (s) => `${s}p`;
@@ -37,9 +45,10 @@ const mbps = (bps) => `${+(bps / 1e6).toFixed(1)}Mbps`;
 let open = null; // 이미 열린 창이 있으면 다시 열지 않는다
 
 /**
- * @param {{ config: object, onSave: (next: object) => void }} opts
+ * @param {{ config: object, disabledSites?: string[], onSave: (next: object, disabledSites: string[]) => void }} opts
+ *   disabledSites: 끈 사이트 id 목록 (sites.js). onSave에 새 목록을 SITES 순서로 넘긴다
  */
-export function openSettings({ config, onSave }) {
+export function openSettings({ config, disabledSites = [], onSave }) {
   if (open) return open.focus();
   const layer = createLayer('replay-recorder-settings', { hostCss: 'inset:0;', css: CSS, isolate: true });
   let hotkey = config.hotkey;
@@ -58,6 +67,19 @@ export function openSettings({ config, onSave }) {
     el('option', { value: 'file', textContent: 'PNG 파일로 저장' }),
     el('option', { value: 'clipboard', textContent: '클립보드에 복사' }));
   shotTarget.value = config.screenshotTarget;
+
+  // 사이트별 켜기/끄기. 이 창을 띄운 페이지의 사이트는 굵게 표시한다
+  const here = siteOf(location.hostname)?.id;
+  const siteBoxes = SITES.map((site) => {
+    const box = el('input', { type: 'checkbox', checked: !disabledSites.includes(site.id) });
+    const label = el('label', { title: site.hosts.join(', ') }, box,
+      el('span', { textContent: site.id === here ? `${site.name} (이 사이트)` : site.name }));
+    label.classList.toggle('here', site.id === here);
+    const paint = () => label.classList.toggle('off', !box.checked);
+    box.addEventListener('change', paint);
+    paint();
+    return { site, box, paint, label };
+  });
 
   const showHotkey = () => {
     hkInput.value = listening ? '키 조합을 누르세요…' : hotkey ? hotkeyLabel(hotkey) : '(끔)';
@@ -129,7 +151,7 @@ export function openSettings({ config, onSave }) {
       debug: __DEBUG_BUILD__ ? debug.checked : config.debug,
     };
     close();
-    onSave(next);
+    onSave(next, siteBoxes.filter((s) => !s.box.checked).map((s) => s.site.id));
   };
   const reset = () => {
     seconds.value = DEFAULTS.bufferSeconds;
@@ -139,6 +161,10 @@ export function openSettings({ config, onSave }) {
     overlay.checked = DEFAULTS.showOverlay;
     shotTarget.value = DEFAULTS.screenshotTarget;
     debug.checked = DEFAULTS.debug;
+    for (const s of siteBoxes) {
+      s.box.checked = true;
+      s.paint();
+    }
     showHotkey();
     refreshHints();
   };
@@ -153,7 +179,9 @@ export function openSettings({ config, onSave }) {
     row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), el('div', { className: 'hint', textContent: `끄면 ${REVEAL_KEY}를 눌러야 보임` })),
     // 디버그 모드는 디버그 빌드에만 있다 (배포 빌드에는 MP4 재분석 기능이 없음)
     __DEBUG_BUILD__ ? row('디버그 모드', el('label', {}, debug, ' 켜기'), el('div', { className: 'hint', textContent: '저장 뒤 진단 로그 복사' })) : null,
-    el('p', { className: 'note', textContent: '해상도나 싱크 보정을 바꾸면 녹화를 처음부터 다시 시작합니다.' }),
+    el('h3', {}, '사용할 사이트', el('span', { className: 'hint', textContent: '끈 사이트에서는 녹화·버튼·단축키가 동작하지 않음' })),
+    el('div', { className: 'sites' }, ...siteBoxes.map((s) => s.label)),
+    el('p', { className: 'note', textContent: '해상도나 싱크 보정을 바꾸면 녹화를 처음부터 다시 시작합니다. 사이트 켜기·끄기는 페이지를 새로 불러오면 반영됩니다.' }),
     el('div', { className: 'buttons' },
       el('button', { className: 'secondary', textContent: '기본값', type: 'button', onclick: reset }),
       el('span', { className: 'space' }),

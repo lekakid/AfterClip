@@ -73,7 +73,7 @@ export class ReplayManager {
     if (this.target !== video || !this.session) return;
     this.stats.sourceChanges++;
     console.log(TAG, '영상 소스가 바뀜 → 버퍼를 비우고 새 영상이 재생되면 다시 녹화');
-    this.session.stop();
+    this.session.stop('영상 소스가 바뀜');
     this.session = null; // 대상(target)은 유지 → 다른 작은 영상이 끼어들지 못함
   }
 
@@ -82,7 +82,7 @@ export class ReplayManager {
       if (!this.session) return;
       this.stats.hiddenStops++;
       console.log(TAG, '탭이 숨겨짐 → 녹화를 끊고 버퍼를 비움');
-      this.session.stop();
+      this.session.stop('탭이 숨겨짐');
       this.session = null; // 대상(target)은 유지
       return;
     }
@@ -94,7 +94,7 @@ export class ReplayManager {
   }
 
   #startFor(video) {
-    this.session?.stop();
+    this.session?.stop('녹화 대상 영상이 바뀜');
     this.target = video;
     const session = new ReplaySession(video, this.getConfig(), {
       onFatal: (e) => {
@@ -107,7 +107,7 @@ export class ReplayManager {
     });
     this.session = session;
     session.start().catch((e) => {
-      session.stop();
+      session.stop(failureReason(e));
       session.onFatal(e);
     });
   }
@@ -116,7 +116,7 @@ export class ReplayManager {
   restart() {
     const video = this.target;
     if (!video) return;
-    this.session?.stop();
+    this.session?.stop('설정이 바뀌어 녹화를 다시 시작함');
     this.session = null;
     if (video.videoWidth && !document.hidden) this.#startFor(video);
   }

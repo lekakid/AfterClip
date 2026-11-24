@@ -179,6 +179,7 @@ $('start').onclick = async () => {
     let direct = null;
     let frameBridge = null;
     if (manager) {
+      window.__manager = manager; // 시험에서 세션을 직접 건드릴 때 (저장 중 소스 교체 등)
       manager.init();
       if (UI) {
         window.__app = createApp({

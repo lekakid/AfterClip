@@ -68,6 +68,9 @@ export class ReplaySession {
     this.onFatal = onFatal;
     this.state = 'idle'; // idle → starting → recording → stopped
     this.audioError = null;
+    this.stopReason = null; // stop(reason)의 이유
+    this.resets = 0; // 녹화 중 버퍼를 비운 횟수 (저장 중에 비워졌는지 알려고)
+    this.resetReason = null;
     this.buffer = new ReplayBuffer({
       maxSeconds: cfg.bufferSeconds,
       maxBytes: cfg.maxBufferMB * 1024 * 1024,
@@ -110,6 +113,7 @@ export class ReplaySession {
       },
       onConfigChange: () => {
         console.log(TAG, '인코더 설정이 바뀌어 이전 영상을 버림');
+        this.#reset('영상 인코더 설정이 바뀌어 이전 영상을 버림');
         this.buffer.dropVideo();
       },
       onRevive: () => this.#discardAfterReclaim('영상'),
@@ -177,9 +181,13 @@ export class ReplaySession {
     };
   }
 
-  stop() {
+  /**
+   * @param {string} [reason] 멈춘 이유 (저장하는 동안 멈추면 저장 실패 알림에 쓴다). 예: '영상 소스가 바뀜'
+   */
+  stop(reason) {
     if (this.state === 'stopped') return;
     this.state = 'stopped';
+    this.stopReason = reason ?? null;
     if (this.onEncrypted) this.video.removeEventListener('encrypted', this.onEncrypted);
     this.videoSource?.stop();
     this.audioSource?.stop();
@@ -195,7 +203,10 @@ export class ReplaySession {
     // 소리가 들어오길 최대 1초 기다린 뒤 그 시점에서 자른다 (기다리는 동안 들어온 영상은 넣지 않는다)
     const until = this.buffer.videoEnd;
     if (until === null) throw new Error('아직 녹화된 영상이 없음');
-    const waitedMs = await this.#waitAudio(until, 1000);
+    // 기다리는 동안 버퍼가 비워지면(세션이 멈춤, 인코더를 새로 만듦) 잡아 둔 구간이 없어진다
+    const resets = this.resets;
+    const waitedMs = await this.#waitAudio(until, 1000, resets);
+    this.#checkNotReset(resets);
     const snap = this.buffer.snapshot(seconds, until);
     if (!snap || !snap.video.length) throw new Error('아직 녹화된 영상이 없음');
 
@@ -263,16 +274,36 @@ export class ReplaySession {
     };
   }
 
-  /** 소리가 until(초)까지 들어오길 최대 timeoutMs 기다리고, 기다린 시간(ms)을 돌려준다 */
-  async #waitAudio(until, timeoutMs) {
+  /**
+   * 소리가 until(초)까지 들어오길 최대 timeoutMs 기다리고, 기다린 시간(ms)을 돌려준다.
+   * 그사이 세션이 멈추거나 버퍼가 비워지면(resets가 바뀜) 바로 그만둔다 (비워진 버퍼의 audioEnd는 null이라 끝까지 기다리게 된다).
+   */
+  async #waitAudio(until, timeoutMs, resets) {
     const t0 = performance.now();
     // 소리를 녹화하지 않거나 아직 한 번도 안 들어왔으면 기다리지 않는다
     if (this.audioError || !this.audioSource || this.buffer.audioEnd === null) return 0;
     this.audioSource.flush?.(); // MediaRecorder 경로: 쌓인 소리를 바로 내보내게 한다
-    while (performance.now() - t0 < timeoutMs && this.buffer.audioEnd < until - 0.025) {
+    while (performance.now() - t0 < timeoutMs && this.state === 'recording' && this.resets === resets
+      && this.buffer.audioEnd < until - 0.025) {
       await new Promise((r) => setTimeout(r, 50));
     }
     return Math.round(performance.now() - t0);
+  }
+
+  /** 버퍼를 비우기 직전에 부른다: 저장 중이면 그 저장이 이유를 알고 실패하도록 */
+  #reset(reason) {
+    this.resets = (this.resets ?? 0) + 1;
+    this.resetReason = reason;
+  }
+
+  /** 저장을 시작한 뒤(resets) 버퍼가 비워졌으면, 그 이유로 저장을 실패시킨다 */
+  #checkNotReset(resets) {
+    if (this.state === 'stopped') {
+      throw new Error(`저장하는 동안 녹화가 멈춤${this.stopReason ? ` (${this.stopReason})` : ''}`);
+    }
+    if (this.resets !== resets) {
+      throw new Error(`저장하는 동안 녹화를 새로 시작함 (${this.resetReason}). 잠시 뒤 다시 저장하세요`);
+    }
   }
 
   /** 저장한 파일에 소리가 없거나 부족할 때, 사용자에게 보여 줄 이유 (정상이면 null) */
@@ -327,6 +358,7 @@ export class ReplaySession {
     this.aligned = true;
     const lead = audioStart - videoStart;
     if (lead <= 0.01 || lead > MAX_ALIGN_SEC) return;
+    this.#reset('녹화 시작 직후 영상 시작을 소리에 맞춤');
     this.buffer.alignTo(audioStart);
     this.videoEncoder.forceKeyFrom(audioStart * 1e6);
     this.alignedSec = +lead.toFixed(3);
@@ -338,6 +370,7 @@ export class ReplaySession {
    */
   #discardAfterReclaim(kind) {
     console.log(TAG, `${kind} 인코더가 회수된 뒤 새로 만들어 이전 녹화를 버림`);
+    this.#reset(`브라우저가 ${kind} 인코더를 회수해 새로 만듦`);
     this.buffer.clear();
     this.aligned = false;
     this.firstAudioTs = undefined;
@@ -347,7 +380,7 @@ export class ReplaySession {
   #fatal(e) {
     if (this.state === 'stopped') return;
     console.error(TAG, '녹화 중단', e);
-    this.stop();
+    this.stop(e?.name === 'UnrecordableError' ? e.message : `녹화 오류: ${e?.message ?? e}`);
     this.onFatal?.(e);
   }
 

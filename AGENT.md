@@ -89,6 +89,19 @@ puppeteer로 띄우는 창(Firefox·Chrome)은 **오른쪽 모니터(DISPLAY1, x
 - Firefox: 창 위치 실행 옵션이 없으므로, 새 프로필 폴더에 `xulstore.json`을 `{"chrome://browser/content/browser.xhtml":{"main-window":{"screenX":"1920","screenY":"0","width":"1600","height":"1000","sizemode":"normal"}}}`로 써 두고 `userDataDir`로 넘긴다
 - 띄운 뒤 `screenX`가 1920인지 확인한다
 
+### Tampermonkey 실제 환경 시험 (Chrome·Firefox 전용 프로필)
+빌드한 유저스크립트를 실제 사이트에서 Tampermonkey로 돌려 볼 때 쓴다. 프로젝트 밖 고정 폴더 `C:\Users\Home\.replayrecorder-profiles\`에 있다 (프로젝트 의존성 아님).
+- `chrome\`, `firefox\`: 전용 프로필. 둘 다 Tampermonkey가 설치돼 있다 (Chrome은 "사용자 스크립트 허용"도 켬). Firefox 프로필의 `user.js`(자동 재생 허용 등)와 `xulstore.json`(창 위치)은 `firefox.mjs`가 띄울 때마다 다시 쓴다
+- `tools\`: `puppeteer-core`와 스크립트. `tools` 폴더에서 실행한다. 두 브라우저 모두 오른쪽 모니터에 뜬다
+  - `node chrome.mjs start [url...]` / `status` / `stop`: chrome.exe를 직접 띄우고 디버그 포트 9333으로 붙는다 (puppeteer.launch의 기본 옵션 `--disable-extensions`가 확장을 끄기 때문)
+  - `node firefox.mjs start [url...]` / `status` / `stop` / `restart`: firefox.exe(`-no-remote -profile`)를 직접 띄우고 WebDriver BiDi 포트 9334로 붙는다. 사용자의 Firefox(`-P develop`)와 함께 떠 있어도 된다. `stop`은 명령줄에 이 프로필 경로가 있는 프로세스만 끝낸다
+  - `node install-script.mjs [--firefox] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼을 대신 누름). 기본은 디버그 빌드. 빌드한 뒤 다시 실행한다. 배포 빌드는 `http://localhost:3100/dist/ReplayRecorder.user.js` (이름이 같아 서로 덮어씀)
+  - `node check-site.mjs [--firefox] [--keep] [url] [초]`: 지원 사이트를 열어 `[ReplayRecorder]` 콘솔 로그와 video 상태를 출력한다. 끝나면 탭을 닫는다 (`--keep`이면 남김)
+- 시험 스크립트는 `connect()`로 붙고, **오류가 나도 `browser.disconnect()`를 부르도록 try/finally**로 감싼다 (`firefox.mjs`에는 `withBrowser(fn)`). Firefox BiDi는 세션을 하나만 열고, 끊지 않고 죽은 스크립트의 세션은 Firefox를 다시 띄울 때까지 남아 다음 연결이 "Maximum number of active sessions"로 막힌다 → `node firefox.mjs restart`
+- Firefox BiDi로 확장 페이지(`moz-extension://…`, Tampermonkey 설치 창)에서 스크립트를 실행하려면 환경 변수 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`로 띄워야 한다 (Firefox 160. 없으면 "System access is required"). `firefox.mjs`가 넣어 띄운다. 확장 페이지 주소는 `about:blank`로 알려질 때가 있어 탭 안의 `location.href`로 찾는다
+- Chrome Tampermonkey(MV3)는 서비스 워커가 잠들어 있으면 첫 탐색을 가로채지 못해 스크립트 글자가 그대로 뜰 때가 있다 → `install-script.mjs`가 다시 연다
+- 개발 서버가 `dist/*.user.js`를 손대지 않고 내준다 (`vite.config.js`의 `distUserScripts`). Vite 기본 처리로는 코드에서 받을 때 소스맵이 덧붙는다
+
 ## 꼭 알아야 할 브라우저 동작 (실험으로 확인함)
 - **Chrome AAC 인코더는 입력 타임스탬프를 무시하고 샘플 수로만 시간을 매긴다.** 소리가 빠지면 뒤 소리가 앞당겨진다. 그래서 인코더 입력은 항상 빈틈없이 이어야 하고, 공백은 무음 샘플로 채운다.
 - **MP4 소리 트랙은 빈 구간을 표현하지 못한다.** 패킷 타임스탬프에 공백을 두면 묶을 때 사라져 뒤 소리가 앞당겨진다.

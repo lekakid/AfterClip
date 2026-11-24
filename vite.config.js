@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { defineConfig } from 'vite';
 import monkey from 'vite-plugin-monkey';
 import pkg from './package.json' with { type: 'json' };
@@ -7,6 +9,29 @@ import pkg from './package.json' with { type: 'json' };
 const pad = (n) => String(n).padStart(2, '0');
 const d = new Date();
 const BUILD_VERSION = `${pkg.version}.${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`;
+
+/**
+ * 개발 서버 전용: 빌드한 유저스크립트(dist/*.user.js)를 손대지 않고 내준다.
+ * Vite가 코드에서 요청한 .js에 소스맵을 덧붙이므로(Tampermonkey는 스크립트를 코드로 받아 감) 그 전에 가로챈다.
+ * 시험용 Chrome 프로필에서 http://localhost:3100/dist/ReplayRecorder.debug.user.js 를 열어 설치한다.
+ */
+function distUserScripts() {
+  return {
+    name: 'replay-dist-userscripts',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/dist', (req, res, next) => {
+        const name = decodeURIComponent((req.url ?? '').split('?')[0]).replace(/^\//, '');
+        if (!/^[\w.-]+\.user\.js$/.test(name)) return next();
+        const file = path.join(server.config.root, 'dist', name);
+        if (!fs.existsSync(file)) return next();
+        res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache');
+        res.end(fs.readFileSync(file));
+      });
+    },
+  };
+}
 
 /**
  * 개발 서버 전용: 시험 영상을 PUT으로 받아 두었다가 GET으로 돌려준다 (test/replay.html?cross=1).
@@ -66,6 +91,7 @@ export default defineConfig(({ command, mode }) => {
     },
     plugins: [
       clipStore(),
+      distUserScripts(),
       monkey({
         entry: 'src/main.js',
         // 개발 서버가 뜨면 설치 주소를 기본 브라우저로 연다. Claude 미리보기(launch.json)는 --no-open을 넘겨 끈다.

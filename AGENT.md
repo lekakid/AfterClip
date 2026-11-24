@@ -79,6 +79,10 @@ MP4 묶기의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 
 Firefox는 `puppeteer-core`로 설치된 Firefox를 띄워 시험 페이지를 돌린다 (WebDriver BiDi, 새 프로필, 창이 화면에 뜸).
 프로젝트 의존성에는 넣지 않고 임시 폴더에 설치해 쓴다. 실행 전 개발 서버(3100)가 켜져 있어야 하고, 시험 중에는 그 Firefox 창이 가려지지 않아야 한다.
 자동 재생은 프로필 설정 `media.autoplay.default: 0`으로 허용한다.
+puppeteer로 띄우는 창(Firefox·Chrome)은 **오른쪽 모니터(DISPLAY1, x=1920~3839, 1920×1080)** 에 띄운다. 주 모니터(DISPLAY2, x=0)는 사용자가 쓴다.
+- Chrome: `args`에 `--window-position=1920,0 --window-size=1600,1000`
+- Firefox: 창 위치 실행 옵션이 없으므로, 새 프로필 폴더에 `xulstore.json`을 `{"chrome://browser/content/browser.xhtml":{"main-window":{"screenX":"1920","screenY":"0","width":"1600","height":"1000","sizemode":"normal"}}}`로 써 두고 `userDataDir`로 넘긴다
+- 띄운 뒤 `screenX`가 1920인지 확인한다
 
 ## 꼭 알아야 할 브라우저 동작 (실험으로 확인함)
 - **Chrome AAC 인코더는 입력 타임스탬프를 무시하고 샘플 수로만 시간을 매긴다.** 소리가 빠지면 뒤 소리가 앞당겨진다. 그래서 인코더 입력은 항상 빈틈없이 이어야 하고, 공백은 무음 샘플로 채운다.

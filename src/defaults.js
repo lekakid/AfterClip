@@ -37,11 +37,35 @@ export function normalizeConfig(cfg) {
       : SHORT_SIDES.at(-1);
   }
   if (!['file', 'clipboard'].includes(out.screenshotTarget)) out.screenshotTarget = DEFAULTS.screenshotTarget;
-  const sec = Number(out.bufferSeconds);
-  out.bufferSeconds = Number.isFinite(sec)
-    ? Math.min(MAX_BUFFER_SECONDS, Math.max(MIN_BUFFER_SECONDS, Math.round(sec)))
-    : DEFAULTS.bufferSeconds;
+  out.bufferSeconds = num(out.bufferSeconds, 'bufferSeconds', { min: MIN_BUFFER_SECONDS, max: MAX_BUFFER_SECONDS, int: true });
+
+  // 설정 창에 없는 항목도 저장소를 직접 고치거나 값이 깨지면 이상한 값이 올 수 있다.
+  // 형식이 다르면 기본값으로 되돌린다 (숫자는 숫자 문자열까지 받고 범위를 맞춘다)
+  out.audioOffsetMs = num(out.audioOffsetMs, 'audioOffsetMs', { min: -2000, max: 2000, int: true });
+  out.maxBufferMB = num(out.maxBufferMB, 'maxBufferMB', { positive: true }); // NaN이면 메모리 상한이 사라진다
+  out.audioBitrate = num(out.audioBitrate, 'audioBitrate', { positive: true, int: true });
+  out.maxEncodeQueue = num(out.maxEncodeQueue, 'maxEncodeQueue', { positive: true, int: true });
+  out.keyFrameInterval = num(out.keyFrameInterval, 'keyFrameInterval', { positive: true }); // 0이면 모든 프레임이 키프레임
+  // 문자열이 아니면 설정 창의 hotkeyLabel()에서 오류가 나 창이 열리지 않는다
+  if (out.hotkey !== '' && !(typeof out.hotkey === 'string' && HOTKEY_RE.test(out.hotkey))) out.hotkey = DEFAULTS.hotkey;
+  for (const k of ['showOverlay', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
   return out;
+}
+
+// 단축키 형식 (ui/hotkey.js): 수정 키 0개 이상 + e.code (예: 'Ctrl+KeyS', 'F9', 'Alt+Shift+Digit1')
+const HOTKEY_RE = /^(?:(?:Ctrl|Alt|Shift|Meta)\+)*[A-Za-z][A-Za-z0-9]*$/;
+
+/**
+ * 숫자 설정값 보정. 숫자(또는 숫자 문자열)가 아니면 기본값.
+ * @param {{ min?: number, max?: number, int?: boolean, positive?: boolean }} opts
+ *   min/max: 이 범위로 맞춘다. int: 정수로 반올림. positive: 0 이하이면 기본값
+ */
+function num(value, key, { min = -Infinity, max = Infinity, int = false, positive = false } = {}) {
+  let v = typeof value === 'number' || (typeof value === 'string' && value.trim() !== '') ? Number(value) : NaN;
+  if (!Number.isFinite(v) || (positive && v <= 0)) return DEFAULTS[key];
+  if (int) v = Math.round(v);
+  if (positive && v <= 0) return DEFAULTS[key]; // 반올림해 0이 된 경우 (0.3 → 0)
+  return Math.min(max, Math.max(min, v));
 }
 
 // 자동 비트레이트 기준: 720p(1280x720)에서 6Mbps. 30/60fps 모두 무난한 값 (30초 ≈ 23MB)

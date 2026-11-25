@@ -8,7 +8,8 @@ export const DEFAULTS = {
   audioBitrate: 128_000, // 소리 비트레이트(bps)
   audioOffsetMs: 0, // 소리 싱크 보정(ms). +면 소리가 늦게, -면 빠르게
   hotkey: 'Ctrl+KeyS', // 녹화 저장 단축키 (ui/hotkey.js 형식). 녹화 중인 영상 위에서만 브라우저의 '페이지 저장'을 가로챔. 빈 문자열이면 끔
-  saveHotkeyAction: 'save', // 녹화 저장 단축키 동작: 'save'(최근 N초 바로 저장) 또는 'edit'(편집 창). 저장 버튼은 늘 편집 창, Ctrl+클릭은 바로 저장
+  saveHotkeyAction: 'save', // 녹화 저장 단축키 동작: 'save'(최근 N초 바로 저장) 또는 'edit'(편집 창)
+  saveButtonSwap: false, // 저장 버튼: false면 클릭은 바로 저장·오른쪽 클릭은 편집 창, true면 서로 바꿈
   recordHotkey: '', // 녹화 시작/중단 단축키. 마우스 아래 영상. 빈 문자열이면 끔 (기본)
   screenshotSound: true, // 스크린샷을 찍으면 셔터음 (ui/shutter.js)
   screenshotHotkey: 'Ctrl+KeyC', // 스크린샷 단축키. screenshotTarget과 관계없이 항상 클립보드에 복사. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
@@ -58,7 +59,7 @@ export function normalizeConfig(cfg) {
   // 단축키가 겹치면 뒤의 것을 끈다 (설정 창에서는 같은 키를 고를 수 없다)
   if (out.recordHotkey && out.recordHotkey === out.hotkey) out.recordHotkey = '';
   if (out.screenshotHotkey && (out.screenshotHotkey === out.hotkey || out.screenshotHotkey === out.recordHotkey)) out.screenshotHotkey = '';
-  for (const k of ['showOverlay', 'screenshotSound', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
+  for (const k of ['showOverlay', 'saveButtonSwap', 'screenshotSound', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
   return out;
 }
 

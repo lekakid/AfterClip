@@ -145,8 +145,13 @@ export class Overlay {
     this.grip = el('span', { className: 'grip', title: '끌어서 위치 옮기기 (이 사이트에 저장)\n두 번 누르면 기본 위치', ariaLabel: '위치 옮기기' }, icon('grip'));
     this.recBtn = el('button', { className: 'rec', onclick: () => this.video && onToggle(this.video) }, icon('record'));
     this.recOn = false; // 시작/중단 버튼이 지금 중단 모양인지
-    // 저장 버튼은 편집 창, Ctrl+클릭(맥은 Cmd+클릭)은 바로 저장
-    this.saveBtn = el('button', { className: 'primary', onclick: (e) => onSave({ edit: !(e.ctrlKey || e.metaKey) }) }, icon('download'));
+    // 저장 버튼: 클릭은 바로 저장, 오른쪽 클릭은 편집 창 (설정 saveButtonSwap이면 서로 바꿈)
+    const swap = () => !!this.getConfig().saveButtonSwap;
+    this.saveBtn = el('button', { className: 'primary', onclick: () => onSave({ edit: swap() }) }, icon('download'));
+    this.saveBtn.addEventListener('contextmenu', (e) => {
+      e.preventDefault(); // 브라우저 메뉴를 띄우지 않는다
+      if (!this.saveBtn.disabled) onSave({ edit: !swap() });
+    });
     // Ctrl+클릭(맥은 Cmd+클릭)이면 설정과 반대 동작 (클립보드 ↔ 파일)
     // 클립보드 쓰기는 사용자 동작 직후여야 하므로 onScreenshot은 기다림 없이 바로 부른다. 결과는 버튼 모양으로 알린다
     this.shotBtn = el('button', {
@@ -499,9 +504,10 @@ export class Overlay {
     // 저장: 녹화 중이거나, 중단하고 남긴 녹화가 있을 때 (단축키는 녹화 중일 때만)
     this.saveBtn.disabled = this.saving || !isTarget || !(b.state === 'recording' || held);
     const hkEdit = cfg.saveHotkeyAction === 'edit';
-    this.saveBtn.title = held
-      ? '남은 녹화를 편집해 MP4로 저장 (저장하면 비워짐)\nCtrl+클릭: 바로 저장'
-      : `녹화를 편집해 MP4로 저장\nCtrl+클릭: 최근 ${cfg.bufferSeconds}초 바로 저장${hk ? `\n${hk}: ${hkEdit ? '편집 창' : '바로 저장'}` : ''}`;
+    const quick = held ? '남은 녹화를 바로 MP4로 저장' : `최근 ${cfg.bufferSeconds}초를 바로 MP4로 저장`;
+    const edit = held ? '남은 녹화를 편집해 저장' : '녹화를 편집해 저장';
+    const [click, right] = cfg.saveButtonSwap ? [edit, quick] : [quick, edit];
+    this.saveBtn.title = `${click}${held ? ' (저장하면 비워짐)' : ''}\n오른쪽 클릭: ${right}${!held && hk ? `\n${hk}: ${hkEdit ? '편집 창' : '바로 저장'}` : ''}`;
     this.saveBtn.ariaLabel = this.saveBtn.title;
     const shotOk = video.readyState >= 2 && video.videoWidth > 0 && b.state !== 'unavailable';
     this.shotBtn.disabled = !shotOk;

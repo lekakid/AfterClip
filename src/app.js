@@ -86,7 +86,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
       else delegateHovered?.('toggle');
     },
   );
-  // 스크린샷 단축키는 설정(screenshotTarget)과 관계없이 항상 클립보드에 넣는다. 글자를 선택해 두었으면 원래 복사
+  // 스크린샷 단축키는 항상 클립보드에 넣는다. 글자를 선택해 두었으면 원래 복사
   bindHotkey(
     () => (!isEditorOpen() && (pointer.onTarget() || hoveredFrame?.('shot')) ? config.screenshotHotkey : ''),
     () => (pointer.onTarget() ? hotkeyShot() : frameShot()),
@@ -253,13 +253,13 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   }
 
   /**
-   * 영상의 지금 화면을 원본 해상도 PNG로 클립보드에 넣거나 파일로 저장한다 (설정 screenshotTarget).
+   * 영상의 지금 화면을 원본 해상도 PNG로 클립보드에 넣거나 파일로 저장한다 (버튼 클릭·단축키는 클립보드, 버튼 오른쪽 클릭은 파일).
    * 클립보드 쓰기는 사용자 동작 직후여야 하므로 클릭·키 처리 안에서 기다림 없이 부른다.
    * 클립보드에 넣지 못하면(권한, 초점 없음 등) 파일로 저장한다.
    * @param {HTMLVideoElement} [video] 기본은 녹화 중인 영상
    * 성공하면 알림 없이 끝난다 (영상 위 버튼 모양이 바뀌어 알린다). 실패·대체 저장은 이유를 알림으로 띄운다.
-   * @param {{ invert?: boolean, clipboard?: boolean, title?: string }} [opts]
-   *   invert: 설정과 반대로 (버튼 Ctrl+클릭). clipboard: 설정과 관계없이 클립보드에 (단축키)
+   * @param {{ clipboard?: boolean, title?: string }} [opts]
+   *   clipboard: 클립보드에 넣을지 (기본 true). false면 파일로 저장
    * @returns {Promise<'clipboard' | 'file' | false>} 이미지를 넣은 곳. 실패하면 false
    */
   function screenshot(video = manager.target, opts = {}) {
@@ -284,12 +284,11 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     return result;
   }
 
-  async function deliver(capture, { invert = false, clipboard, title } = {}) {
+  async function deliver(capture, { clipboard = true, title } = {}) {
     try {
       const shot = capture();
       const size = () => `${shot.width}x${shot.height}`;
-      const toClipboard = clipboard ?? ((config.screenshotTarget === 'clipboard') !== invert);
-      if (toClipboard) {
+      if (clipboard) {
         try {
           if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('이 브라우저는 이미지 복사를 지원하지 않음');
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': shot.blob })]);

@@ -108,7 +108,7 @@ const clamp01 = (v) => Math.min(1, Math.max(0, v));
 export class Overlay {
   /**
    * @param {{ getTarget: () => HTMLVideoElement | null, getBrief: () => object, getConfig: () => object,
-   *           onToggle: (video: HTMLVideoElement) => void, onSave: (opts: { edit: boolean }) => void, onScreenshot: (video: HTMLVideoElement, opts: { invert: boolean }) => void, onSettings: () => void,
+   *           onToggle: (video: HTMLVideoElement) => void, onSave: (opts: { edit: boolean }) => void, onScreenshot: (video: HTMLVideoElement, opts: { clipboard: boolean }) => void, onSettings: () => void,
    *           getPosition?: () => ({ x: number, y: number } | null), setPosition?: (pos: { x: number, y: number } | null) => void }} deps
    *   getTarget: 녹화 대상 영상. 이 영상 위에서만 녹화 상태와 저장 버튼이 쓰인다
    *   getBrief: 녹화 상태 (manager.brief()). armed: 녹화를 켰는지
@@ -152,15 +152,18 @@ export class Overlay {
       e.preventDefault(); // 브라우저 메뉴를 띄우지 않는다
       if (!this.saveBtn.disabled) onSave({ edit: !swap() });
     });
-    // Ctrl+클릭(맥은 Cmd+클릭)이면 설정과 반대 동작 (클립보드 ↔ 파일)
+    // 스크린샷 버튼: 클릭은 클립보드, 오른쪽 클릭은 PNG 파일 (설정 screenshotButtonSwap이면 서로 바꿈)
     // 클립보드 쓰기는 사용자 동작 직후여야 하므로 onScreenshot은 기다림 없이 바로 부른다. 결과는 버튼 모양으로 알린다
-    this.shotBtn = el('button', {
-      onclick: async (e) => {
-        if (!this.video) return;
-        const ok = await onScreenshot(this.video, { invert: e.ctrlKey || e.metaKey });
-        this.flashShot(ok !== false);
-      },
-    }, icon('camera'));
+    const shot = async (right) => {
+      if (!this.video) return;
+      const ok = await onScreenshot(this.video, { clipboard: right === !!this.getConfig().screenshotButtonSwap });
+      this.flashShot(ok !== false);
+    };
+    this.shotBtn = el('button', { onclick: () => shot(false) }, icon('camera'));
+    this.shotBtn.addEventListener('contextmenu', (e) => {
+      e.preventDefault(); // 브라우저 메뉴를 띄우지 않는다
+      if (!this.shotBtn.disabled) shot(true);
+    });
     this.shotFlash = null; // 버튼 모양을 되돌릴 타이머
     this.setBtn = el('button', { title: '설정', ariaLabel: '설정', onclick: () => onSettings() }, icon('gear'));
     this.bar = el('div', { className: 'bar' }, this.grip, this.dot, this.label, this.recBtn, this.saveBtn, this.shotBtn, this.setBtn);
@@ -511,9 +514,9 @@ export class Overlay {
     this.saveBtn.ariaLabel = this.saveBtn.title;
     const shotOk = video.readyState >= 2 && video.videoWidth > 0 && b.state !== 'unavailable';
     this.shotBtn.disabled = !shotOk;
-    const clip = cfg.screenshotTarget === 'clipboard';
+    const [shotClick, shotRight] = cfg.screenshotButtonSwap ? ['PNG 파일로 저장', '클립보드에 복사'] : ['클립보드에 복사', 'PNG 파일로 저장'];
     this.shotBtn.title = shotOk
-      ? `스크린샷: ${clip ? '클립보드에 복사' : 'PNG 파일로 저장'} (원본 해상도)\nCtrl+클릭: ${clip ? 'PNG 파일로 저장' : '클립보드에 복사'}${shk ? `\n${shk}: 클립보드에 복사` : ''}`
+      ? `스크린샷: ${shotClick} (원본 해상도)\n오른쪽 클릭: ${shotRight}${shk ? `\n${shk}: 클립보드에 복사` : ''}`
       : '스크린샷을 찍을 수 없음';
     this.shotBtn.ariaLabel = this.shotBtn.title;
 

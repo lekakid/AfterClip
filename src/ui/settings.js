@@ -69,10 +69,13 @@ export function openSettings({ config, siteModes = {}, onSave }) {
   const overlay = el('input', { type: 'checkbox', checked: config.showOverlay });
   const shotSound = el('input', { type: 'checkbox', checked: config.screenshotSound });
   const debug = el('input', { type: 'checkbox', checked: config.debug });
-  const shotTarget = el('select', {},
-    el('option', { value: 'file', textContent: 'PNG 파일로 저장' }),
-    el('option', { value: 'clipboard', textContent: '클립보드에 복사' }));
-  shotTarget.value = config.screenshotTarget;
+  const shotSwap = el('input', { type: 'checkbox', checked: config.screenshotButtonSwap });
+  const shotSwapHint = el('div', { className: 'hint' });
+  const refreshShotSwap = () => (shotSwapHint.textContent = shotSwap.checked
+    ? '클릭: PNG 파일 · 오른쪽 클릭: 클립보드'
+    : '클릭: 클립보드 · 오른쪽 클릭: PNG 파일');
+  shotSwap.addEventListener('change', refreshShotSwap);
+  refreshShotSwap();
   const saveAction = el('select', {},
     el('option', { value: 'save', textContent: '바로 저장 (최근 저장 길이만큼)' }),
     el('option', { value: 'edit', textContent: '편집 창 열기' }));
@@ -136,7 +139,7 @@ export function openSettings({ config, siteModes = {}, onSave }) {
       screenshotHotkey: shotKey.value,
       audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
       showOverlay: overlay.checked,
-      screenshotTarget: shotTarget.value,
+      screenshotButtonSwap: shotSwap.checked,
       screenshotSound: shotSound.checked,
       // 배포 빌드에는 칸이 없으므로 저장된 값을 그대로 둔다
       debug: __DEBUG_BUILD__ ? debug.checked : config.debug,
@@ -155,7 +158,8 @@ export function openSettings({ config, siteModes = {}, onSave }) {
     shotKey.set(DEFAULTS.screenshotHotkey);
     offset.value = DEFAULTS.audioOffsetMs;
     overlay.checked = DEFAULTS.showOverlay;
-    shotTarget.value = DEFAULTS.screenshotTarget;
+    shotSwap.checked = DEFAULTS.screenshotButtonSwap;
+    refreshShotSwap();
     shotSound.checked = DEFAULTS.screenshotSound;
     debug.checked = DEFAULTS.debug;
     for (const s of siteBoxes) {
@@ -174,7 +178,7 @@ export function openSettings({ config, siteModes = {}, onSave }) {
     row('저장 버튼', el('label', {}, saveSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), swapHint),
     row('시작/중단 단축키', recKey.box, recKey.hint, el('div', { className: 'hint', textContent: '마우스 아래 영상. 중단해도 남은 녹화는 버튼으로 저장' })),
     row('소리 싱크 보정 (ms)', offset, el('div', { className: 'hint', textContent: '+면 소리를 늦게, -면 빠르게' })),
-    row('스크린샷', shotTarget, el('div', { className: 'hint', textContent: '버튼을 Ctrl+클릭하면 반대로 동작' })),
+    row('스크린샷 버튼', el('label', {}, shotSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), shotSwapHint),
     row('셔터음', el('label', {}, shotSound, ' 켜기')),
     row('스크린샷 단축키', shotKey.box, shotKey.hint, el('div', { className: 'hint', textContent: '항상 클립보드에 복사' })),
     row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), el('div', { className: 'hint', textContent: `끄면 ${REVEAL_KEY}를 눌러야 보임` })),

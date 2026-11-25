@@ -12,8 +12,8 @@ export const DEFAULTS = {
   saveButtonSwap: false, // 저장 버튼: false면 클릭은 바로 저장·오른쪽 클릭은 편집 창, true면 서로 바꿈
   recordHotkey: '', // 녹화 시작/중단 단축키. 마우스 아래 영상. 빈 문자열이면 끔 (기본)
   screenshotSound: true, // 스크린샷을 찍으면 셔터음 (ui/shutter.js)
-  screenshotHotkey: 'Ctrl+KeyC', // 스크린샷 단축키. screenshotTarget과 관계없이 항상 클립보드에 복사. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
-  screenshotTarget: 'file', // 스크린샷: 'file'(PNG 파일 저장) 또는 'clipboard'(클립보드에 복사). 버튼 Ctrl+클릭은 반대
+  screenshotHotkey: 'Ctrl+KeyC', // 스크린샷 단축키. 항상 클립보드에 복사. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
+  screenshotButtonSwap: false, // 스크린샷 버튼: false면 클릭은 클립보드·오른쪽 클릭은 PNG 파일, true면 서로 바꿈 (예전 screenshotTarget은 버림)
   showOverlay: true, // 영상 위에 녹화 상태와 저장 버튼 표시. false면 Shift를 누른 채 영상에 마우스를 올릴 때만 (ui/overlay.js)
   debug: false, // 디버그 모드: 저장 뒤 MP4를 다시 읽어 분석하고, 진단 로그 복사 알림을 띄운다
 };
@@ -41,7 +41,6 @@ export function normalizeConfig(cfg) {
       ? SHORT_SIDES.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a))
       : SHORT_SIDES.at(-1);
   }
-  if (!['file', 'clipboard'].includes(out.screenshotTarget)) out.screenshotTarget = DEFAULTS.screenshotTarget;
   if (!['save', 'edit'].includes(out.saveHotkeyAction)) out.saveHotkeyAction = DEFAULTS.saveHotkeyAction;
   out.bufferSeconds = num(out.bufferSeconds, 'bufferSeconds', { min: MIN_BUFFER_SECONDS, max: MAX_BUFFER_SECONDS, int: true });
 
@@ -59,7 +58,7 @@ export function normalizeConfig(cfg) {
   // 단축키가 겹치면 뒤의 것을 끈다 (설정 창에서는 같은 키를 고를 수 없다)
   if (out.recordHotkey && out.recordHotkey === out.hotkey) out.recordHotkey = '';
   if (out.screenshotHotkey && (out.screenshotHotkey === out.hotkey || out.screenshotHotkey === out.recordHotkey)) out.screenshotHotkey = '';
-  for (const k of ['showOverlay', 'saveButtonSwap', 'screenshotSound', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
+  for (const k of ['showOverlay', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotSound', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
   return out;
 }
 

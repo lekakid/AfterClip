@@ -65,6 +65,7 @@ function start() {
     delegate: topBridge?.delegate,
     remoteSettings: IS_TOP ? undefined : async () => !!(await frameBridge?.requestSettings()),
     remoteEditor: IS_TOP ? undefined : async (clip, exportRange) => !!(await frameBridge?.requestEditor(clip, exportRange)),
+    remoteCopy: IS_TOP ? undefined : (blob) => frameBridge?.copyViaTop(blob) ?? null,
     settingsInFrame: topBridge?.settingsIn,
     passive,
     hoveredFrame: topBridge?.hovered,

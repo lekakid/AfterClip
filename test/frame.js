@@ -7,6 +7,8 @@ import { DEFAULTS } from '../src/defaults.js';
 
 const params = new URLSearchParams(location.search);
 params.set('child', '1');
+// ?noclip=1 : iframe의 클립보드 쓰기를 권한 정책으로 막는다 (allow 속성에 clipboard-write가 없는 교차 출처 iframe 흉내)
+if (params.has('noclip')) document.getElementById('child').allow += "; clipboard-write 'none'";
 document.getElementById('child').src = `./replay.html?${params}`;
 
 // 실제 스크립트는 GM 저장소를 쓰지만, 시험 페이지에서는 같은 출처 BroadcastChannel로 흉내 낸다

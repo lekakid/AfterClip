@@ -8,6 +8,9 @@
  *   녹화 중인 iframe 영상 위에 있으면 그 iframe에 넘긴다 (iframe이 마우스가 영상 위에 있는지를 바로 알린다).
  * - 스크린샷 단축키도 같은 경우에 iframe의 이미지를 받아 최상위가 클립보드에 넣는다. 키를 받은 최상위에만
  *   초점과 사용자 활성화가 있어 iframe은 클립보드에 쓰지 못한다 (이미지는 포트로, 요청 번호는 bus로).
+ * - iframe 영상 위 스크린샷 버튼(이나 iframe에 초점이 있을 때의 단축키)도, iframe이 권한 정책에 막혀
+ *   클립보드에 쓸 수 없으면(<iframe allow="clipboard-write"> 없음, Chrome) 이미지를 보내 최상위가 대신 쓴다.
+ *   iframe의 사용자 활성화는 최상위에도 주어지고, iframe에 초점이 있으면 최상위도 초점이 있는 것으로 본다.
  * - 편집 창도 iframe에서 열면 최상위에 띄운다 (작은 iframe 대신 큰 창, 초점이 있는 최상위에서 키 입력).
  *   iframe이 잡은 녹화(패킷)를 버퍼 하나에 복사해 포트로 넘기고(transfer), 최상위는 그것으로 미리보기만 한다.
  *   구간 저장은 iframe에 맡긴다 (iframe이 잡아 둔 녹화로 MP4를 묶어 파일 저장처럼 최상위에 보낸다).
@@ -179,6 +182,64 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     else s.reject(new Error(String(fm.error ?? '이미지를 받지 못함')));
   }
 
+  // iframe이 클립보드에 넣어 달라는 스크린샷: 요청 번호 n → { timer, data?(포트), ok/fail?(bus 요청) }.
+  // n은 bus로 오므로 그 iframe 스크립트만 요청할 수 있다. 포트와 bus 중 어느 쪽이 먼저 와도 된다
+  const copies = new Map();
+  function copyEntry(n) {
+    let c = copies.get(n);
+    if (!c) {
+      c = {
+        timer: setTimeout(() => {
+          copies.delete(n);
+          c.fail?.(new Error('iframe에서 이미지를 받지 못함'));
+        }, SHOT_WAIT_MS),
+      };
+      copies.set(n, c);
+    }
+    return c;
+  }
+  function settleCopy(n, c) {
+    if (!c.ok || !c.data) return;
+    clearTimeout(c.timer);
+    copies.delete(n);
+    if (c.data.buffer instanceof ArrayBuffer) c.ok(new Blob([c.data.buffer], { type: 'image/png' }));
+    else c.fail(new Error(String(c.data.error ?? '이미지를 받지 못함')));
+  }
+  /** (포트) iframe이 보낸 이미지 */
+  function takeCopyImage(fm) {
+    if (typeof fm.n !== 'string') return;
+    const c = copyEntry(fm.n);
+    c.data = fm;
+    settleCopy(fm.n, c);
+  }
+  /** (bus) iframe의 클립보드 요청: 바로 쓰기를 시작하고 이미지는 포트로 받아 채운다. 결과는 bus로 알린다 */
+  function startCopy(m) {
+    if (typeof m.n !== 'string' || typeof m.frameId !== 'string') return;
+    const c = copyEntry(m.n);
+    if (c.ok) return;
+    const image = new Promise((resolve, reject) => {
+      c.ok = resolve;
+      c.fail = reject;
+    });
+    image.catch(() => {}); // 쓰기가 먼저 실패하면 아무도 기다리지 않는다
+    settleCopy(m.n, c);
+    const host = frames.get(m.frameId)?.host ?? '';
+    const reply = (ok, error) => bus.send({ tabId, frameId: m.frameId, kind: 'copyDone', n: m.n, ok, error });
+    (async () => {
+      if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('이 브라우저는 이미지 복사를 지원하지 않음');
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
+    })().then(
+      () => {
+        console.log('[ReplayRecorder]', `iframe(${host})의 스크린샷을 클립보드에 넣음`);
+        reply(true);
+      },
+      (e) => {
+        console.warn('[ReplayRecorder]', `iframe(${host})의 스크린샷을 클립보드에 넣지 못함`, e);
+        reply(false, `${e.name}: ${e.message}`);
+      },
+    );
+  }
+
   // 편집 창: 띄우겠다고 답한 요청 번호 n → { frameId, timer }. 녹화 데이터는 포트로, n은 bus로만 오가므로
   // 그 iframe 스크립트만 데이터를 보낼 수 있다
   const edits = new Map();
@@ -246,6 +307,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     else if (m.kind === 'settings') onSettings?.();
     else if (m.kind === 'edit') askEdit(m);
     else if (m.kind === 'editSaved') exportDone(m);
+    else if (m.kind === 'copy') startCopy(m);
   });
 
   window.addEventListener('message', (e) => {
@@ -263,6 +325,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
         if (fm?.type === 'file' && fm.buffer instanceof ArrayBuffer) takeFile(fm.n, { buffer: fm.buffer });
         else if (fm?.type === 'shot') takeShot(fm);
         else if (fm?.type === 'clip') takeClip(fm);
+        else if (fm?.type === 'copy') takeCopyImage(fm);
       };
       const key = randomId();
       port1.postMessage({ type: 'key', key });
@@ -344,7 +407,9 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
  *                  capturePng: () => Promise<{ buffer: ArrayBuffer, width: number, height: number }>, shotCopied: () => void,
  *                  pointerOnTarget: () => boolean, onPointerTargetChange: (fn: (on: boolean) => void) => void } }} deps
  * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean, requestSettings: () => Promise<boolean>,
- *             requestEditor: (clip: object, exportRange: (from: number, to: number, title?: string) => Promise<void>) => Promise<boolean> }}
+ *             requestEditor: (clip: object, exportRange: (from: number, to: number, title?: string) => Promise<void>) => Promise<boolean>,
+ *             copyViaTop: (blob: Blob | Promise<Blob>) => Promise<void> | null }}
+ *   copyViaTop: 최상위에 스크린샷을 클립보드에 넣어 달라고 한다. 연결되지 않았으면 null
  *   sendFile: 최상위에 저장을 맡긴다. 최상위와 아직 연결되지 않았으면 false (직접 저장해야 함)
  *   requestSettings: 최상위에 설정 창을 띄워 달라고 한다. 연결 중이면 잠깐 기다린다. 연결되지 않으면 false (직접 띄워야 함)
  *   requestEditor: 최상위에 편집 창을 띄워 달라고 하고 녹화를 보낸다. 최상위에서 고른 구간은 exportRange로 저장한다.
@@ -362,6 +427,7 @@ export function createFrameBridge({ bus, manager, app }) {
   const waiters = new Set(); // 연결되면 부를 함수 (requestSettings가 기다림)
   const editReplies = new Map(); // 편집 창 요청 번호 n → 최상위의 답을 받을 함수
   let editing = null; // 최상위에 띄운 편집 창의 { n, exportRange }
+  const copyReplies = new Map(); // 클립보드 요청 번호 n → 최상위의 결과를 받을 함수
 
   window.addEventListener('message', (e) => {
     const m = e.data?.[KEY];
@@ -409,6 +475,7 @@ export function createFrameBridge({ bus, manager, app }) {
     else if (m.kind === 'editReply') editReplies.get(m.n)?.(m.answer);
     else if (m.kind === 'editExport' && typeof m.req === 'string') exportForTop(m);
     else if (m.kind === 'editClose' && editing?.n === m.n) editing = null;
+    else if (m.kind === 'copyDone') copyReplies.get(m.n)?.(m);
   });
 
   /** 최상위 편집 창에서 고른 구간을 저장한다 (파일은 sendFile로 최상위에 간다). 결과는 bus로 알린다 */
@@ -497,6 +564,40 @@ export function createFrameBridge({ bus, manager, app }) {
       port.postMessage({ type: 'file', n, buffer }, __DEBUG_BUILD__ ? [] : [buffer]);
       bus.send({ tabId, kind: 'file', n, name });
       return true;
+    },
+    /**
+     * 최상위에 스크린샷을 클립보드에 넣어 달라고 한다 (이 iframe이 권한 정책에 막혔을 때).
+     * 요청은 사용자 동작 처리 안에서 바로 보내고, 이미지는 만들어지는 대로 포트로 보낸다.
+     * @param {Blob | Promise<Blob>} blob
+     * @returns {Promise<void> | null} 넣었으면 끝나고 못 넣었으면 던진다. 최상위와 연결되지 않았으면 null
+     */
+    copyViaTop(blob) {
+      if (!tabId || !port) return null;
+      const n = randomId();
+      const done = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          copyReplies.delete(n);
+          reject(new Error('최상위 페이지가 답하지 않음'));
+        }, SHOT_WAIT_MS + 1000);
+        copyReplies.set(n, (m) => {
+          clearTimeout(timer);
+          copyReplies.delete(n);
+          if (m.ok === true) resolve();
+          else reject(new Error(`최상위 페이지도 넣지 못함 - ${String(m.error ?? '')}`));
+        });
+      });
+      bus.send({ tabId, frameId, kind: 'copy', n });
+      const p = port;
+      const sent = Promise.resolve(blob)
+        .then((b) => b.arrayBuffer())
+        .then(
+          (buffer) => p.postMessage({ type: 'copy', n, buffer }, [buffer]),
+          (e) => {
+            p.postMessage({ type: 'copy', n, error: e.message });
+            throw e;
+          },
+        );
+      return Promise.all([sent, done]).then(() => {});
     },
     async requestEditor(clip, exportRange) {
       if (!(await connected())) return false;

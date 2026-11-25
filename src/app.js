@@ -11,6 +11,16 @@ import { primeShutter } from './ui/shutter.js';
 
 const TAG = '[ReplayRecorder]';
 
+/** 이 문서가 권한 정책상 클립보드에 쓸 수 있는지. 알 수 없으면(Firefox) true */
+function clipboardAllowed() {
+  const policy = document.permissionsPolicy ?? document.featurePolicy;
+  try {
+    return typeof policy?.allowsFeature === 'function' ? policy.allowsFeature('clipboard-write') : true;
+  } catch {
+    return true;
+  }
+}
+
 /**
  * 사용자 기능(녹화 시작/중단, 저장, 스크린샷, 단축키, 영상 위 버튼, 설정 창)을 녹화 관리자에 잇는다.
  * GM API는 여기서 쓰지 않고 넘겨받는다 (시험 페이지에서도 그대로 쓰기 위해).
@@ -25,6 +35,7 @@ const TAG = '[ReplayRecorder]';
            shotHovered?: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
            shotCopied?: (frameId: string) => boolean,
            remoteEditor?: (clip: object, exportRange: (from: number, to: number, title?: string) => Promise<void>) => Promise<boolean>,
+           remoteCopy?: (blob: Blob | Promise<Blob>) => Promise<void> | null,
  *           loadPositions?: () => object, savePositions?: (map: object) => void,
  *           loadSiteModes?: () => object, saveSiteModes?: (modes: object) => void }} deps
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
@@ -37,10 +48,11 @@ const TAG = '[ReplayRecorder]';
  *   shotHovered: (최상위) 마우스 아래 iframe 영상의 PNG를 받는다. 그런 iframe이 없으면 null
  *   shotCopied: (최상위) 그 iframe에 복사했다고 알려 iframe 영상 구석에 알림을 띄우게 한다. 못 알렸으면 false
  *   remoteEditor: (iframe) 편집 창을 최상위에 띄워 달라고 하고 녹화를 보낸다. 최상위가 맡았으면 true, 아니면 이 프레임에 띄운다
+ *   remoteCopy: (iframe) 권한 정책에 막혀 클립보드에 쓸 수 없을 때 최상위가 대신 넣게 한다. 연결되지 않았으면 null
  *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
  *   loadSiteModes/saveSiteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). 바꾸면 페이지를 새로 불러올 때 반영
  */
-export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied, remoteEditor,
+export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied, remoteEditor, remoteCopy,
   loadPositions = () => ({}), savePositions = () => {}, loadSiteModes = () => ({}), saveSiteModes = () => {} }) {
   let config = loadConfig();
   let saving = false;
@@ -327,15 +339,33 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     return result;
   }
 
+  /**
+   * PNG를 클립보드에 넣는다. 사용자 동작 처리 안에서 기다림 없이 부른다.
+   * iframe이 권한 정책(clipboard-write)에 막혀 있으면 최상위가 대신 넣는다 (Chrome은 <iframe allow="clipboard-write">가
+   * 없으면 iframe의 클립보드 쓰기를 막는다). 최상위와 연결되지 않았으면 직접 써 보고, 실패하면 던진다.
+   * @returns {Promise<string>} 로그에 붙일 말
+   */
+  async function copyImage(blob) {
+    if (remoteCopy && !clipboardAllowed()) {
+      const viaTop = remoteCopy(blob);
+      if (viaTop) {
+        await viaTop;
+        return ' (최상위가 대신 넣음)';
+      }
+    }
+    if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('이 브라우저는 이미지 복사를 지원하지 않음');
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    return '';
+  }
+
   async function deliver(capture, { clipboard = true, title } = {}) {
     try {
       const shot = capture();
       const size = () => `${shot.width}x${shot.height}`;
       if (clipboard) {
         try {
-          if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('이 브라우저는 이미지 복사를 지원하지 않음');
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': shot.blob })]);
-          console.log(TAG, `스크린샷을 클립보드에 복사함: ${size()}`);
+          const via = await copyImage(shot.blob);
+          console.log(TAG, `스크린샷을 클립보드에 복사함${via}: ${size()}`);
           return 'clipboard';
         } catch (e) {
           // 이미지를 만들지 못한 경우(교차 출처 등)는 아래 await에서 그 오류로 바깥에 던져진다

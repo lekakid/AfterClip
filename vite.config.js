@@ -73,6 +73,17 @@ function clipStore() {
   };
 }
 
+/** 빌드 전용: 유저스크립트와 함께 LICENSE를 dist/에 내보낸다. */
+function licenseFile() {
+  return {
+    name: 'replay-license',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'LICENSE', source: fs.readFileSync('LICENSE', 'utf8') });
+    },
+  };
+}
+
 export default defineConfig(({ command, mode }) => {
   // 디버그 빌드: 개발 서버(시험 페이지)와 `vite build --mode debug`. 배포 빌드에서는 __DEBUG_BUILD__ 분기 코드가 빠진다
   const debug = command === 'serve' || mode === 'debug';
@@ -92,6 +103,7 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       clipStore(),
       distUserScripts(),
+      licenseFile(),
       monkey({
         entry: 'src/main.js',
         // 개발 서버가 뜨면 설치 주소를 기본 브라우저로 연다. Claude 미리보기(launch.json)는 --no-open을 넘겨 끈다.

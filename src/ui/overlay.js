@@ -43,6 +43,7 @@ const CSS = `
   button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
            color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 4px; cursor: pointer; }
   button.primary { background: #3a6ff7; }
+  button.primary:disabled { background: rgba(255,255,255,.14); }
   button.rec { color: #f55; }
   button.rec.on { color: #fff; background: #c63a3a; }
   button.done { background: #2a9d4b; }

@@ -4,8 +4,8 @@
  * - 녹화, 영상 위 버튼, 설정 창, 그 프레임에 초점이 있을 때의 단축키는 각 프레임이 스스로 처리한다.
  * - 설정 창은 iframe에서 열어도 최상위에 띄운다. 단 그 iframe(이나 그 안)이 전체 화면이면 최상위 창은 보이지 않거나
  *   눌리지 않으므로 그 iframe에 띄운다 (최상위가 전체 화면인 iframe을 찾아 settingsLocal 명령을 보냄).
- * - 최상위에 초점이 있을 때의 저장 단축키는, 최상위에 녹화 중인 영상이 없으면
- *   녹화 중인 iframe 중 가장 크게 보이는 것에 넘긴다.
+ * - 저장 단축키는 마우스가 녹화 대상 영상 위에 있을 때만 쓴다. 최상위에 초점이 있고 마우스가
+ *   녹화 중인 iframe 영상 위에 있으면 그 iframe에 넘긴다 (iframe이 마우스가 영상 위에 있는지를 바로 알린다).
  *
  * 통신
  * - 상태 보고(iframe → 최상위)와 탭 id 알림(최상위 → iframe)은 postMessage. 페이지가 흉내 내도
@@ -58,14 +58,15 @@ function visibleArea(video) {
  * @param {{ bus: Bus, download: (buffer: ArrayBuffer, name: string) => void, onSettings?: () => void, onConnect?: () => void }} deps
  *   onSettings: iframe이 설정 창을 띄워 달라고 할 때
  *   onConnect: 처음으로 iframe이 연결을 청할 때 (지원 사이트가 아닌 최상위는 이때 버전을 로그에 남긴다)
- * @returns {{ delegate: (kind: string) => boolean, frames: () => object[], settingsIn: (iframe: HTMLIFrameElement) => boolean,
- *             hasRecording: () => boolean }}
+ * @returns {{ delegate: (kind: string) => boolean, delegateHovered: (kind: string) => boolean, frames: () => object[],
+ *             settingsIn: (iframe: HTMLIFrameElement) => boolean, hovered: () => boolean }}
+ *   delegateHovered/hovered: 마우스가 영상 위에 있는 녹화 중인 iframe만 본다
  *   settingsIn: 그 iframe의 스크립트에 설정 창을 띄우라고 한다. 연결된 적 없는 iframe이면 false
  */
 export function createTopBridge({ bus, download, onSettings, onConnect }) {
   let connected = false;
   const tabId = randomId();
-  const frames = new Map(); // frameId → { brief, area, host, at }
+  const frames = new Map(); // frameId → { brief, area, host, hover, at }  hover: 마우스가 그 iframe의 녹화 대상 영상 위
   const windows = new Map(); // frameId → 그 iframe의 window (전체 화면 iframe을 찾을 때)
   // 파일 번호 n → { name?(bus), buffer?(포트), timer }. 둘 다 모이면 저장한다
   const files = new Map();
@@ -108,11 +109,12 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
       e.source?.postMessage({ [KEY]: { type: 'tab', tabId } }, '*', [port2]);
     } else if (m.type === 'status' && typeof m.frameId === 'string') {
       if (m.brief?.state === 'none') frames.delete(m.frameId);
-      else frames.set(m.frameId, { brief: m.brief, area: Number(m.area) || 0, host: String(m.host ?? ''), at: performance.now() });
+      else frames.set(m.frameId, { brief: m.brief, area: Number(m.area) || 0, host: String(m.host ?? ''), hover: m.hover === true, at: performance.now() });
     }
   });
 
-  function pick() {
+  /** @param {{ hovered?: boolean }} [opts] hovered: 마우스가 영상 위에 있는 iframe만 */
+  function pick({ hovered = false } = {}) {
     const now = performance.now();
     let best = null;
     for (const [frameId, f] of frames) {
@@ -120,21 +122,23 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
         frames.delete(frameId);
         continue;
       }
-      if (f.brief?.state !== 'recording') continue;
+      if (f.brief?.state !== 'recording' || (hovered && !f.hover)) continue;
       if (!best || f.area > best.area) best = { frameId, ...f };
     }
     return best;
   }
 
+  function send(kind, f) {
+    if (!f) return false;
+    console.log('[ReplayRecorder]', `iframe(${f.host})에 ${kind} 명령을 넘김`);
+    bus.send({ tabId, frameId: f.frameId, kind, title: document.title, n: randomId() });
+    return true;
+  }
+
   return {
-    hasRecording: () => !!pick(),
-    delegate(kind) {
-      const f = pick();
-      if (!f) return false;
-      console.log('[ReplayRecorder]', `iframe(${f.host})에 ${kind} 명령을 넘김`);
-      bus.send({ tabId, frameId: f.frameId, kind, title: document.title, n: randomId() });
-      return true;
-    },
+    hovered: () => !!pick({ hovered: true }),
+    delegate: (kind) => send(kind, pick()),
+    delegateHovered: (kind) => send(kind, pick({ hovered: true })),
     frames: () => [...frames.entries()].map(([frameId, f]) => ({ frameId, ...f })),
     settingsIn(iframe) {
       for (const [frameId, win] of windows) {
@@ -150,7 +154,8 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
 /**
  * iframe 쪽. 녹화 대상이 생기면 최상위에 상태를 보고하고, 자기에게 온 명령을 처리한다.
  * @param {{ bus: Bus, manager: import('./manager.js').ReplayManager,
- *           app: { save: (opts?: object) => Promise<void>, showSettings: (opts?: object) => void } }} deps
+ *           app: { save: (opts?: object) => Promise<void>, showSettings: (opts?: object) => void,
+ *                  pointerOnTarget: () => boolean, onPointerTargetChange: (fn: (on: boolean) => void) => void } }} deps
  * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean, requestSettings: () => Promise<boolean> }}
  *   sendFile: 최상위에 저장을 맡긴다. 최상위와 아직 연결되지 않았으면 false (직접 저장해야 함)
  *   requestSettings: 최상위에 설정 창을 띄워 달라고 한다. 연결 중이면 잠깐 기다린다. 연결되지 않으면 false (직접 띄워야 함)
@@ -228,15 +233,18 @@ export function createFrameBridge({ bus, manager, app }) {
   startHello();
 
   // 녹화 대상이 없는 iframe(광고 등)은 상태를 보내지 않는다
-  setInterval(() => {
+  const report = () => {
     if (!manager.target) {
       if (reported) post({ type: 'status', frameId, brief: { state: 'none' } });
       reported = false;
       return;
     }
     reported = true;
-    post({ type: 'status', frameId, brief: manager.brief(), area: visibleArea(manager.target), host: location.host });
-  }, STATUS_MS);
+    post({ type: 'status', frameId, brief: manager.brief(), area: visibleArea(manager.target), host: location.host, hover: app.pointerOnTarget() });
+  };
+  setInterval(report, STATUS_MS);
+  // 마우스가 영상 위로 오가면 바로 알린다 (최상위의 단축키가 1초 늦게 반응하지 않게)
+  app.onPointerTargetChange(report);
 
   return {
     sendFile(buffer, name) {

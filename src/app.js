@@ -18,18 +18,20 @@ const TAG = '[ReplayRecorder]';
  *           copyText: (text: string) => void, download?: (buffer: ArrayBuffer, name: string) => void,
  *           onConfigApplied?: (cfg: object) => void, onSaved?: (result: object) => void,
  *           delegate?: (kind: 'save') => boolean, remoteSettings?: () => Promise<boolean>,
- *           settingsInFrame?: (iframe: HTMLIFrameElement) => boolean, passive?: boolean, hasRecordingFrame?: () => boolean,
+ *           settingsInFrame?: (iframe: HTMLIFrameElement) => boolean, passive?: boolean,
+ *           hoveredFrame?: () => boolean, delegateHovered?: (kind: 'save') => boolean,
  *           loadPositions?: () => object, savePositions?: (map: object) => void,
  *           loadDisabledSites?: () => string[], saveDisabledSites?: (ids: string[]) => void }} deps
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
  *   remoteSettings: (iframe) 설정 창을 최상위 프레임에 띄워 달라고 한다. 넘겼으면 true, 못 넘겼으면 이 프레임에 띄운다
  *   settingsInFrame: (최상위) 전체 화면인 iframe에 설정 창을 띄우라고 한다. 그 iframe에 스크립트가 있어 넘겼으면 true
- *   passive: 지원 사이트가 아닌 최상위 (녹화하지 않고 iframe만 돕는다). 영상 위 버튼을 띄우지 않고,
- *            단축키는 녹화 중인 iframe이 있을 때만 가로챈다 (그 밖에는 브라우저의 Ctrl+S 그대로)
+ *   passive: 지원 사이트가 아닌 최상위 (녹화하지 않고 iframe만 돕는다). 영상 위 버튼을 띄우지 않는다
+ *   hoveredFrame/delegateHovered: (최상위) 마우스가 녹화 중인 iframe 영상 위에 있는지, 그 iframe에 일을 넘긴다
+ *     단축키는 마우스가 녹화 대상 영상(이 프레임의 것이나 iframe의 것) 위에 있을 때만 가로챈다 (그 밖에는 브라우저의 Ctrl+S 그대로)
  *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
  *   loadDisabledSites/saveDisabledSites: 설정에서 끈 사이트 id 목록 (sites.js). 바꾸면 페이지를 새로 불러올 때 반영
  */
-export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hasRecordingFrame,
+export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered,
   loadPositions = () => ({}), savePositions = () => {}, loadDisabledSites = () => [], saveDisabledSites = () => {} }) {
   let config = loadConfig();
   let saving = false;
@@ -58,7 +60,12 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   // 숨김 설정이어도 Shift를 누르면 뜬다 (Tampermonkey 메뉴가 없는 환경에서도 설정 창을 열 수 있게)
   overlay.setRevealOnly(!config.showOverlay);
   overlay.setEnabled(!passive);
-  bindHotkey(() => (passive && !hasRecordingFrame?.() ? '' : config.hotkey), () => save());
+  const pointer = trackPointer(() => (passive ? null : manager.target));
+  // 마우스가 이 프레임의 녹화 대상 영상 위면 여기서 저장하고, 녹화 중인 iframe 영상 위면 그 iframe에 넘긴다
+  bindHotkey(
+    () => (pointer.onTarget() || hoveredFrame?.() ? config.hotkey : ''),
+    () => (pointer.onTarget() ? save() : delegateHovered?.('save')),
+  );
 
   /** @param {{ title?: string }} [opts] title: 파일 이름에 쓸 제목 (iframe에서는 최상위 페이지 제목을 받는다) */
   async function save({ title } = {}) {
@@ -208,6 +215,9 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
 
   return {
     save,
+    /** 마우스가 녹화 대상 영상 위에 있는지와 그 변화 (iframe이 최상위에 알린다) */
+    pointerOnTarget: () => pointer.onTarget(),
+    onPointerTargetChange: (fn) => pointer.onChange(fn),
     screenshot,
     showSettings,
     applyConfig,
@@ -217,6 +227,46 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     },
     get config() {
       return config;
+    },
+  };
+}
+
+/**
+ * 문서에서 마지막 마우스 위치를 기억해, 그 위치가 영상(getVideo) 위인지 알려 준다.
+ * 마우스가 창(또는 iframe) 밖으로 나가면 pointermove가 더 오지 않으므로 위치를 지운다.
+ * @param {() => HTMLVideoElement | null} getVideo
+ */
+function trackPointer(getVideo) {
+  let pos = null;
+  let last = false;
+  const listeners = new Set();
+  const onTarget = () => {
+    const v = getVideo();
+    if (!pos || !v?.isConnected) return false;
+    const r = v.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && pos.x >= r.left && pos.x <= r.right && pos.y >= r.top && pos.y <= r.bottom;
+  };
+  const notify = () => {
+    if (!listeners.size) return;
+    const now = onTarget();
+    if (now === last) return;
+    last = now;
+    for (const fn of listeners) fn(now);
+  };
+  document.addEventListener('pointermove', (e) => {
+    pos = { x: e.clientX, y: e.clientY };
+    notify();
+  }, { capture: true, passive: true });
+  document.addEventListener('mouseout', (e) => {
+    if (e.relatedTarget) return;
+    pos = null;
+    notify();
+  }, { capture: true, passive: true });
+  return {
+    onTarget,
+    onChange(fn) {
+      listeners.add(fn);
+      last = onTarget();
     },
   };
 }

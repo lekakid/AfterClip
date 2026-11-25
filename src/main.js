@@ -63,7 +63,8 @@ function start() {
     remoteSettings: IS_TOP ? undefined : async () => !!(await frameBridge?.requestSettings()),
     settingsInFrame: topBridge?.settingsIn,
     passive,
-    hasRecordingFrame: topBridge?.hasRecording,
+    hoveredFrame: topBridge?.hovered,
+    delegateHovered: topBridge?.delegateHovered,
     // 영상 위 버튼 줄 위치: 사이트(프레임의 호스트)별
     loadPositions: () => GM_getValue('overlayPositions', {}),
     savePositions: (map) => GM_setValue('overlayPositions', map),

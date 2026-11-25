@@ -42,7 +42,8 @@ window.__top = createApp({
   delegate: bridge.delegate,
   settingsInFrame: bridge.settingsIn,
   passive: PASSIVE,
-  hasRecordingFrame: bridge.hasRecording,
+  hoveredFrame: bridge.hovered,
+  delegateHovered: bridge.delegateHovered,
 });
 setInterval(() => {
   document.getElementById('status').textContent = `iframe 보고: ${JSON.stringify(bridge.frames())}`;

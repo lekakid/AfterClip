@@ -26,6 +26,7 @@ const CSS = `
   canvas.view { display: block; max-width: 100%; max-height: max(120px, calc(100vh - 300px)); }
   .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
          padding: 16px; color: #fc6; background: rgba(0,0,0,.6); white-space: pre-wrap; }
+  .msg[hidden] { display: none; } /* display: flex가 hidden 속성보다 앞서므로 따로 숨김 */
   .bar { display: flex; align-items: center; gap: 10px; }
   .time { font-variant-numeric: tabular-nums; color: #ccc; min-width: 120px; }
   /* 손잡이가 양 끝(0%·100%)에서도 다 보이고 잡히도록 타임라인 양옆에 여백을 둔다 */

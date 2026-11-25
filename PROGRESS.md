@@ -49,7 +49,7 @@ ReplayRecorder: 페이지의 `<video>`를 항상 녹화해 두고, 요청하면 
 - [ ] Firefox 예비 경로(캡처 스트림을 못 쓸 때)에서 AudioContext가 자동 재생 정책으로 멈춰 있으면 페이지를 누를 때까지 소리 녹화를 미루는지 (원래 소리가 끊기지 않아야 함). 기본 경로는 AudioContext를 쓰지 않아 해당 없음
 
 ### 정할 것
-- 기존 소리 경로(captureStream)는 시험 페이지에서 소리가 영상보다 81ms 빠르게 담겼다 (`window.__sync()`로 처음 잼). 이후 Chromium 회귀 시험(20초 녹화)에서는 -21ms. 실제 환경에서 체감되는지, 기본 싱크 보정값을 둘지 정해야 함
+- 기존 소리 경로(captureStream)는 시험 페이지에서 소리가 영상보다 81ms 빠르게 담겼다 (`window.__sync()`로 처음 잼). 이후 Chromium 회귀 시험(20초 녹화)에서는 -21ms, 2026-11-25 Claude 앱 브라우저 창(40초 녹화)에서는 -92ms. 같은 날 같은 조건의 `audio=recorder`(캡처 트랙 → MediaRecorder)는 +8ms. 실제 환경에서 체감되는지, 기본 싱크 보정값을 둘지 정해야 함
 
 ### 7단계: 정리와 배포
 - [x] 진단 코드 정리: 배포 빌드(`npm run build`)와 디버그 빌드(`npm run build:debug`)로 나눔 (`__DEBUG_BUILD__`). MP4 재분석·패킷 분석·디버그 모드 설정은 디버그 빌드에만 있다. 배포 빌드 564KB → 334KB. 배포 빌드는 iframe 녹화본을 최상위에 넘길 때 복사하지 않는다(transfer). 실제 환경 확인(2026-11-24): Tampermonkey 배포 빌드, localhost 최상위 + YouTube iframe(`test/embed.html`)에서 최상위 Ctrl+S → Chrome 4.06MB(영상 13.53초·소리 AAC 13.46초), Firefox 4.63MB(영상 12.21초·소리 Opus 12.22초)가 내려받아지고 MP4로 다시 읽힘

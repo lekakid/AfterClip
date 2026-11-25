@@ -163,7 +163,7 @@ $('start').onclick = async () => {
     };
     // ?fps0=60 : 시작 fps를 재지 않고 이 값으로 시작 (틀린 framerate를 녹화 중 고치는지 확인)
     if (params.has('fps0')) cfg.initialFps = Number(params.get('fps0'));
-    // ?audio=recorder|element : Firefox용 소리 경로를 강제 (recorder: Web Audio → MediaRecorder, element: Web Audio → ScriptProcessor)
+    // ?audio=recorder|element : Firefox용 소리 경로를 강제 (recorder: 캡처 트랙 → MediaRecorder, element: Web Audio → ScriptProcessor)
     if (params.has('audio')) cfg.audioPath = params.get('audio');
     // ?child=1 : iframe 안에서 돌고, 최상위(test/frame.html)의 명령을 받는다 (ui=1 포함)
     if (params.has('child')) params.set('ui', '1');

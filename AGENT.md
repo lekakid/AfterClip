@@ -8,12 +8,12 @@
 - 응답, 코드 주석, 화면 문구, 커밋 메시지는 한국어로 쓴다.
 - UI 라이브러리는 쓰지 않는다. 외부 의존성은 Mediabunny만 쓴다 (추가하려면 먼저 묻는다).
 - 기능을 고친 뒤에는 `test/replay.html`로 재현·검증하고, 수치(길이, 빈 구간, 삐 소리 간격)로 확인한다.
-- 브라우저 시험을 시작하기 전에 사용자에게 Claude 앱의 브라우저 창을 열어 달라고 먼저 요청하고, 열렸다고 하면 시작한다. 창이 숨겨져 있으면 수치를 믿을 수 없다 (아래 "Claude 앱 브라우저 창의 한계" 참고).
+- **Claude 앱(데스크톱)의 브라우저 창에서는 시험하지 않는다.** 시험은 모두 설치된 Chrome·Firefox를 `puppeteer-core`로 띄워 직접 잰다 띄우는 방법은 아래 "실제 브라우저 시험 (Firefox·Chrome)" 절과 "Tampermonkey 실제 환경 시험" 절에 있다.
 - 커밋과 푸시는 요청받았을 때만 한다.
 
 ## 명령
 
-- `npm run dev`: 개발 서버 (포트 3100). `.claude/launch.json`의 `dev` 설정과 같다. 시험은 3100에서만 한다. 3100이 사용 중이라 `preview_start`가 다른 포트를 배정하면 그 포트에서 시험하지 말고 사용자에게 알린다.
+- `npm run dev`: 개발 서버 (포트 3100). `.claude/launch.json`의 `dev` 설정과 같다. 시험은 3100에서만 한다. `preview_start`로 띄우면 Claude 앱 브라우저 창에 탭이 열리지만 그 탭에서는 시험하지 않는다. 3100이 사용 중이라 다른 포트가 배정되면 그 포트에서 시험하지 말고 사용자에게 알린다.
 - `npm run build`: 배포 빌드 `dist/ReplayRecorder.user.js` 생성. 빌드마다 `@version`이 `package.json 버전.YYYYMMDDHHmm`으로 올라간다 (Tampermonkey가 같은 버전이면 업데이트로 인식하지 않기 때문).
 - `npm run build:debug`: 디버그 빌드 `dist/ReplayRecorder.debug.user.js` 생성. 스크립트 이름·namespace가 같아 설치하면 배포 빌드를 덮어쓴다 (둘이 함께 돌지 않음).
   - 코드에서는 `__DEBUG_BUILD__`(vite.config.js `define`)로 나눈다. 개발 서버(시험 페이지)와 디버그 빌드는 `true`, 배포 빌드는 `false`라 그 분기 코드가 빠진다.
@@ -88,15 +88,9 @@ iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누
 시험 영상의 소리는 AAC로 만들고, 인코딩할 수 없으면(Firefox) Opus로 만든다.
 MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 따로 시험한다 (Firefox B-프레임 시뮬레이션).
 
-### Claude 앱 브라우저 창의 한계
-
-- 창이 숨겨져 있으면 프레임 콜백이 드물게 와서(30초에 100여 장) 화면 갱신·CSS 전환도 멈춘다. 프레임 수·fps 관련 수치는 창이 보일 때 잰다. 실제 Firefox 창을 띄우면 이 창이 숨겨질 수 있으므로, 그 뒤에 이 창으로 시험할 때는 창이 보이는지 먼저 확인한다.
-- 인코더가 `framerate` 설정을 무시한다 (30 설정 6.26Mbps, 60 설정 5.98Mbps). 실제 Chrome 하드웨어 인코더는 `framerate`로 프레임당 비트를 정하므로, framerate 관련 비트레이트는 실제 Chrome에서만 확인할 수 있다.
-- 전체 화면 요청이 끝나지 않아 전체 화면 동작을 시험할 수 없다.
-
 ### 실제 브라우저 시험 (Firefox·Chrome)
 
-Claude 앱 브라우저 창으로 확인할 수 없는 것은 설치된 Firefox·Chrome을 `puppeteer-core`로 새 프로필로 띄워 시험 페이지를 돌린다.
+브라우저 시험은 모두 설치된 Firefox·Chrome을 `puppeteer-core`로 새 프로필로 띄워 시험 페이지를 돌린다.
 
 - 공통
   - Firefox·Chrome 동작은 사용자에게 수치를 부탁하지 않고 직접 잰다
@@ -110,7 +104,7 @@ Claude 앱 브라우저 창으로 확인할 수 없는 것은 설치된 Firefox�
   - `puppeteer.launch({ browser: 'firefox', executablePath: 'C:\\Program Files\\Mozilla Firefox\\firefox.exe', headless: false, userDataDir, defaultViewport: null, extraPrefsFirefox: { 'media.autoplay.default': 0, 'media.autoplay.blocking_policy': 0 } })` (Firefox 160. `extraPrefsFirefox`는 자동 재생 허용)
   - 창 위치 실행 옵션이 없으므로, 새 프로필 폴더에 `xulstore.json`을 `{"chrome://browser/content/browser.xhtml":{"main-window":{"screenX":"1920","screenY":"0","width":"1600","height":"1000","sizemode":"normal"}}}`로 써 두고 `userDataDir`로 넘긴다
 - Chrome
-  - 실제 전체 화면, `framerate` 관련 비트레이트처럼 Claude 앱 브라우저 창에서는 확인할 수 없는 것("Claude 앱 브라우저 창의 한계" 참고)을 잴 때 쓴다
+  - Chrome 동작(기본 소리 파이프라인, 길이·빈 구간·삐 소리 간격, 실제 전체 화면, `framerate` 관련 비트레이트)을 잴 때 쓴다
   - `puppeteer.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: false, defaultViewport: null, args })`, `args`에 `--autoplay-policy=no-user-gesture-required --window-position=1920,0 --window-size=1600,1000`
 
 ### Tampermonkey 실제 환경 시험 (Chrome·Firefox 전용 프로필)

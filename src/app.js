@@ -2,10 +2,11 @@ import { captureFrame, downloadBuffer, makeFileName } from './exporter.js';
 import { failureReason } from './manager.js';
 import { inspectMp4 } from './diagnose.js';
 import { Overlay } from './ui/overlay.js';
-import { bindHotkey } from './ui/hotkey.js';
+import { bindHotkey, hasTextSelection } from './ui/hotkey.js';
 import { isSettingsOpen, openSettings } from './ui/settings.js';
 import { canHoldLayer, fullscreenTarget } from './ui/layer.js';
 import { toast } from './ui/toast.js';
+import { primeShutter } from './ui/shutter.js';
 
 const TAG = '[ReplayRecorder]';
 
@@ -20,6 +21,8 @@ const TAG = '[ReplayRecorder]';
  *           delegate?: (kind: 'save') => boolean, remoteSettings?: () => Promise<boolean>,
  *           settingsInFrame?: (iframe: HTMLIFrameElement) => boolean, passive?: boolean,
  *           hoveredFrame?: () => boolean, delegateHovered?: (kind: 'save') => boolean,
+           shotHovered?: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
+           shotCopied?: (frameId: string) => boolean,
  *           loadPositions?: () => object, savePositions?: (map: object) => void,
  *           loadDisabledSites?: () => string[], saveDisabledSites?: (ids: string[]) => void }} deps
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
@@ -28,10 +31,12 @@ const TAG = '[ReplayRecorder]';
  *   passive: 지원 사이트가 아닌 최상위 (녹화하지 않고 iframe만 돕는다). 영상 위 버튼을 띄우지 않는다
  *   hoveredFrame/delegateHovered: (최상위) 마우스가 녹화 중인 iframe 영상 위에 있는지, 그 iframe에 일을 넘긴다
  *     단축키는 마우스가 녹화 대상 영상(이 프레임의 것이나 iframe의 것) 위에 있을 때만 가로챈다 (그 밖에는 브라우저의 Ctrl+S 그대로)
+ *   shotHovered: (최상위) 마우스 아래 iframe 영상의 PNG를 받는다. 그런 iframe이 없으면 null
+ *   shotCopied: (최상위) 그 iframe에 복사했다고 알려 iframe 영상 구석에 알림을 띄우게 한다. 못 알렸으면 false
  *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
  *   loadDisabledSites/saveDisabledSites: 설정에서 끈 사이트 id 목록 (sites.js). 바꾸면 페이지를 새로 불러올 때 반영
  */
-export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered,
+export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied,
   loadPositions = () => ({}), savePositions = () => {}, loadDisabledSites = () => [], saveDisabledSites = () => {} }) {
   let config = loadConfig();
   let saving = false;
@@ -66,6 +71,51 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     () => (pointer.onTarget() || hoveredFrame?.() ? config.hotkey : ''),
     () => (pointer.onTarget() ? save() : delegateHovered?.('save')),
   );
+  // 스크린샷 단축키는 설정(screenshotTarget)과 관계없이 항상 클립보드에 넣는다. 글자를 선택해 두었으면 원래 복사
+  bindHotkey(
+    () => (pointer.onTarget() || hoveredFrame?.() ? config.screenshotHotkey : ''),
+    () => (pointer.onTarget() ? hotkeyShot() : frameShot()),
+    { passIf: hasTextSelection },
+  );
+
+  /** 단축키 스크린샷 (이 프레임의 영상) */
+  async function hotkeyShot() {
+    shotFeedback(await screenshot(manager.target, { clipboard: true }));
+  }
+
+  /**
+   * 단축키 스크린샷 결과: 버튼 줄이 보이면 버튼 모양으로, 아니면 영상 구석(버튼 줄 자리 옆)에 짧게.
+   * 실패·파일로 대신 저장한 경우는 이미 알림이 떴다.
+   * @param {'clipboard' | 'file' | false} result
+   */
+  function shotFeedback(result) {
+    if (overlay.flashShot(result !== false) || result !== 'clipboard') return;
+    if (!overlay.notice(SHOT_COPIED)) toast(SHOT_COPIED);
+  }
+
+  /**
+   * (최상위) 마우스 아래 iframe 영상의 스크린샷을 이 프레임에서 클립보드에 넣는다.
+   * 키를 받은 것은 이 프레임이라 iframe에는 초점도 사용자 활성화도 없어 iframe은 클립보드에 쓰지 못한다.
+   * 그래서 여기서 바로 클립보드 쓰기를 시작하고(ClipboardItem에 Promise), 이미지는 iframe에서 받아 채운다.
+   */
+  async function frameShot() {
+    let pending = null;
+    const result = await shoot(() => {
+      pending = shotHovered?.();
+      if (!pending) throw new Error('영상이 없음');
+      const shot = {
+        width: 0,
+        height: 0,
+        blob: pending.then(({ buffer, width, height }) => {
+          Object.assign(shot, { width, height });
+          return new Blob([buffer], { type: 'image/png' });
+        }),
+      };
+      return shot;
+    }, { clipboard: true });
+    // 결과는 그 iframe이 자기 영상 구석에 띄운다
+    if (result === 'clipboard' && !shotCopied?.(pending.frameId)) toast(SHOT_COPIED);
+  }
 
   /** @param {{ title?: string }} [opts] title: 파일 이름에 쓸 제목 (iframe에서는 최상위 페이지 제목을 받는다) */
   async function save({ title } = {}) {
@@ -136,40 +186,79 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
 
   /**
    * 영상의 지금 화면을 원본 해상도 PNG로 클립보드에 넣거나 파일로 저장한다 (설정 screenshotTarget).
-   * 클립보드 쓰기는 사용자 동작 직후여야 하므로 클릭 처리 안에서 기다림 없이 부른다.
+   * 클립보드 쓰기는 사용자 동작 직후여야 하므로 클릭·키 처리 안에서 기다림 없이 부른다.
    * 클립보드에 넣지 못하면(권한, 초점 없음 등) 파일로 저장한다.
    * @param {HTMLVideoElement} [video] 기본은 녹화 중인 영상
    * 성공하면 알림 없이 끝난다 (영상 위 버튼 모양이 바뀌어 알린다). 실패·대체 저장은 이유를 알림으로 띄운다.
-   * @param {{ invert?: boolean, title?: string }} [opts] invert: 설정과 반대로 (버튼 Ctrl+클릭)
-   * @returns {Promise<boolean>} 이미지를 클립보드나 파일로 내보냈으면 true
+   * @param {{ invert?: boolean, clipboard?: boolean, title?: string }} [opts]
+   *   invert: 설정과 반대로 (버튼 Ctrl+클릭). clipboard: 설정과 관계없이 클립보드에 (단축키)
+   * @returns {Promise<'clipboard' | 'file' | false>} 이미지를 넣은 곳. 실패하면 false
    */
-  async function screenshot(video = manager.target, { invert = false, title } = {}) {
-    try {
+  function screenshot(video = manager.target, opts = {}) {
+    return shoot(() => {
       if (!video) throw new Error('영상이 없음');
       const reason = manager.failed.get(video);
       if (reason) throw new Error(`이 영상은 녹화할 수 없음 - ${reason}`); // DRM 영상은 검은 화면만 담긴다
-      const { blob, width, height } = captureFrame(video);
-      const toClipboard = (config.screenshotTarget === 'clipboard') !== invert;
+      return captureFrame(video);
+    }, opts);
+  }
+
+  /**
+   * screenshot의 본체. capture()는 { blob: Promise<Blob>, width, height }를 바로 돌려준다
+   * (iframe 영상이면 blob은 iframe에서 받을 이미지, width·height는 받은 뒤 채워진다).
+   */
+  async function shoot(capture, opts) {
+    // 셔터음은 사용자 동작 처리 안(기다리기 전)에서 AudioContext를 깨워 두고, 이미지를 내보낸 뒤 낸다
+    const sound = config.screenshotSound ? primeShutter() : null;
+    const result = await deliver(capture, opts);
+    if (result) sound?.play();
+    else sound?.cancel();
+    return result;
+  }
+
+  async function deliver(capture, { invert = false, clipboard, title } = {}) {
+    try {
+      const shot = capture();
+      const size = () => `${shot.width}x${shot.height}`;
+      const toClipboard = clipboard ?? ((config.screenshotTarget === 'clipboard') !== invert);
       if (toClipboard) {
         try {
           if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('이 브라우저는 이미지 복사를 지원하지 않음');
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          console.log(TAG, `스크린샷을 클립보드에 복사함: ${width}x${height}`);
-          return true;
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': shot.blob })]);
+          console.log(TAG, `스크린샷을 클립보드에 복사함: ${size()}`);
+          return 'clipboard';
         } catch (e) {
+          // 이미지를 만들지 못한 경우(교차 출처 등)는 아래 await에서 그 오류로 바깥에 던져진다
+          const buffer = await (await shot.blob).arrayBuffer();
           console.warn(TAG, '클립보드 복사 실패 → 파일로 저장', e);
-          download(await (await blob).arrayBuffer(), makeFileName('png', title));
-          toast(`클립보드에 넣지 못해 파일로 저장함: ${width}x${height}\n${e.message}`, { error: true });
-          return true;
+          download(buffer, makeFileName('png', title));
+          toast(`클립보드에 넣지 못해 파일로 저장함: ${size()}
+${e.message}`, { error: true });
+          return 'file';
         }
       }
-      download(await (await blob).arrayBuffer(), makeFileName('png', title));
-      console.log(TAG, `스크린샷 저장: ${width}x${height}`);
-      return true;
+      download(await (await shot.blob).arrayBuffer(), makeFileName('png', title));
+      console.log(TAG, `스크린샷 저장: ${size()}`);
+      return 'file';
     } catch (e) {
       console.error(TAG, '스크린샷 실패', e);
-      toast(`스크린샷 실패: ${e.name === 'SecurityError' ? failureReason(e) : e.message}`, { error: true });
+      toast(`스크린샷 실패: ${shotError(e)}`, { error: true });
       return false;
+    }
+  }
+
+  /** (iframe) 최상위가 클립보드에 넣을 스크린샷 PNG. 실패하면 알릴 문구를 담은 오류를 던진다 */
+  async function capturePng() {
+    try {
+      const video = manager.target;
+      if (!video) throw new Error('영상이 없음');
+      const reason = manager.failed.get(video);
+      if (reason) throw new Error(`이 영상은 녹화할 수 없음 - ${reason}`);
+      const { blob, width, height } = captureFrame(video);
+      return { buffer: await (await blob).arrayBuffer(), width, height };
+    } catch (e) {
+      console.error(TAG, '스크린샷 실패 (최상위에 보낼 이미지)', e);
+      throw new Error(shotError(e));
     }
   }
 
@@ -219,6 +308,9 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     pointerOnTarget: () => pointer.onTarget(),
     onPointerTargetChange: (fn) => pointer.onChange(fn),
     screenshot,
+    capturePng,
+    /** (iframe) 최상위가 이 프레임 영상의 스크린샷을 클립보드에 넣었다 */
+    shotCopied: () => shotFeedback('clipboard'),
     showSettings,
     applyConfig,
     /** 다른 탭에서 바꾼 버튼 위치를 받는다 */
@@ -270,3 +362,6 @@ function trackPointer(getVideo) {
     },
   };
 }
+
+const SHOT_COPIED = '스크린샷을 클립보드에 복사함';
+const shotError = (e) => (e.name === 'SecurityError' ? failureReason(e) : e.message);

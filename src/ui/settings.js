@@ -54,17 +54,18 @@ export const isSettingsOpen = () => !!open;
 export function openSettings({ config, disabledSites = [], onSave }) {
   if (open) return open.focus();
   const layer = createLayer('replay-recorder-settings', { hostCss: 'inset:0;', css: CSS, isolate: true });
-  let hotkey = config.hotkey;
-  let listening = false;
 
   const seconds = el('input', { type: 'number', min: MIN_BUFFER_SECONDS, max: MAX_BUFFER_SECONDS, step: 5, value: config.bufferSeconds });
   const side = el('select', {}, ...SHORT_SIDES.map((s) => el('option', { value: s, textContent: sideLabel(s) })));
   side.value = String(config.outputShortSide); // loadConfig가 지원하는 값으로 맞춰 둔다
   const sizeHint = el('div', { className: 'hint' });
-  const hkInput = el('input', { readOnly: true, title: '누른 뒤 원하는 키 조합을 누르세요' });
-  const hkClear = el('button', { className: 'secondary', textContent: '끄기', type: 'button' });
+  // 단축키 칸 둘. 다른 칸과 같은 조합은 받지 않는다
+  const saveKey = hotkeyField(config.hotkey, () => shotKey, '녹화 저장');
+  const shotKey = hotkeyField(config.screenshotHotkey, () => saveKey, '스크린샷');
+  const listening = () => saveKey.listening || shotKey.listening;
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
   const overlay = el('input', { type: 'checkbox', checked: config.showOverlay });
+  const shotSound = el('input', { type: 'checkbox', checked: config.screenshotSound });
   const debug = el('input', { type: 'checkbox', checked: config.debug });
   const shotTarget = el('select', {},
     el('option', { value: 'file', textContent: 'PNG 파일로 저장' }),
@@ -82,39 +83,6 @@ export function openSettings({ config, disabledSites = [], onSave }) {
     box.addEventListener('change', paint);
     paint();
     return { site, box, paint, label };
-  });
-
-  const showHotkey = () => {
-    hkInput.value = listening ? '키 조합을 누르세요…' : hotkey ? hotkeyLabel(hotkey) : '(끔)';
-    hkInput.classList.toggle('listening', listening);
-  };
-  hkInput.addEventListener('click', () => {
-    listening = true;
-    showHotkey();
-  });
-  hkInput.addEventListener('blur', () => {
-    listening = false;
-    showHotkey();
-  });
-  hkInput.addEventListener('keydown', (e) => {
-    if (!listening) return;
-    if (e.code === 'Tab') return; // 다음 칸으로 이동
-    e.preventDefault();
-    e.stopPropagation(); // Esc·Enter가 창 닫기·저장으로 이어지지 않게
-    if (e.code === 'Escape') {
-      listening = false;
-    } else {
-      const k = hotkeyFromEvent(e);
-      if (!k) return; // 수정 키만 누른 상태
-      hotkey = k;
-      listening = false;
-    }
-    showHotkey();
-  });
-  hkClear.addEventListener('click', () => {
-    hotkey = '';
-    listening = false;
-    showHotkey();
   });
 
   // 해상도에 따른 비트레이트와 예상 버퍼 크기 안내 (가로 16:9 영상 기준)
@@ -146,10 +114,12 @@ export function openSettings({ config, disabledSites = [], onSave }) {
       ...config,
       bufferSeconds: Math.round(clamp(Number(seconds.value), MIN_BUFFER_SECONDS, MAX_BUFFER_SECONDS, config.bufferSeconds)),
       outputShortSide: Number(side.value),
-      hotkey,
+      hotkey: saveKey.value,
+      screenshotHotkey: shotKey.value,
       audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
       showOverlay: overlay.checked,
       screenshotTarget: shotTarget.value,
+      screenshotSound: shotSound.checked,
       // 배포 빌드에는 칸이 없으므로 저장된 값을 그대로 둔다
       debug: __DEBUG_BUILD__ ? debug.checked : config.debug,
     };
@@ -159,16 +129,17 @@ export function openSettings({ config, disabledSites = [], onSave }) {
   const reset = () => {
     seconds.value = DEFAULTS.bufferSeconds;
     side.value = String(DEFAULTS.outputShortSide);
-    hotkey = DEFAULTS.hotkey;
+    saveKey.set(DEFAULTS.hotkey);
+    shotKey.set(DEFAULTS.screenshotHotkey);
     offset.value = DEFAULTS.audioOffsetMs;
     overlay.checked = DEFAULTS.showOverlay;
     shotTarget.value = DEFAULTS.screenshotTarget;
+    shotSound.checked = DEFAULTS.screenshotSound;
     debug.checked = DEFAULTS.debug;
     for (const s of siteBoxes) {
       s.box.checked = true;
       s.paint();
     }
-    showHotkey();
     refreshHints();
   };
 
@@ -176,9 +147,11 @@ export function openSettings({ config, disabledSites = [], onSave }) {
     el('h2', { textContent: 'ReplayRecorder 설정' }),
     row('저장 길이 (초)', seconds, el('div', { className: 'hint', textContent: `${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)` })),
     row('출력 해상도', side, sizeHint),
-    row('녹화 저장 단축키', el('div', { className: 'hk' }, hkInput, hkClear)),
+    row('녹화 저장 단축키', saveKey.box, saveKey.hint),
     row('소리 싱크 보정 (ms)', offset, el('div', { className: 'hint', textContent: '+면 소리를 늦게, -면 빠르게' })),
     row('스크린샷', shotTarget, el('div', { className: 'hint', textContent: '버튼을 Ctrl+클릭하면 반대로 동작' })),
+    row('셔터음', el('label', {}, shotSound, ' 켜기')),
+    row('스크린샷 단축키', shotKey.box, shotKey.hint, el('div', { className: 'hint', textContent: '항상 클립보드에 복사' })),
     row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), el('div', { className: 'hint', textContent: `끄면 ${REVEAL_KEY}를 눌러야 보임` })),
     // 디버그 모드는 디버그 빌드에만 있다 (배포 빌드에는 MP4 재분석 기능이 없음)
     __DEBUG_BUILD__ ? row('디버그 모드', el('label', {}, debug, ' 켜기'), el('div', { className: 'hint', textContent: '저장 뒤 진단 로그 복사' })) : null,
@@ -192,14 +165,79 @@ export function openSettings({ config, disabledSites = [], onSave }) {
       el('button', { textContent: '저장', type: 'button', onclick: save })));
   const back = el('div', { className: 'back' }, box);
   back.addEventListener('keydown', (e) => {
-    if (e.code === 'Escape' && !listening) close();
-    else if (e.code === 'Enter' && e.composedPath()[0] !== hkInput && !(e.composedPath()[0] instanceof HTMLButtonElement)) save();
+    if (e.code === 'Escape' && !listening()) close();
+    else if (e.code === 'Enter' && !e.composedPath()[0]?.classList?.contains('hkey') && !(e.composedPath()[0] instanceof HTMLButtonElement)) save();
   });
   layer.root.append(back);
-  showHotkey();
   refreshHints();
   layer.show();
   document.addEventListener('fullscreenchange', onFullscreen);
   seconds.focus();
   open = { focus: () => seconds.focus() };
+}
+
+/**
+ * 단축키 입력 칸: 누른 뒤 키 조합을 누르면 바뀐다. Esc는 취소, '끄기'는 빈 값.
+ * @param {string} initial
+ * @param {() => { value: string }} other 같은 조합을 고를 수 없는 다른 칸
+ * @param {string} otherName 겹칠 때 알려 줄 이 칸의 이름 (다른 칸에서 본 이름)
+ */
+function hotkeyField(initial, other, otherName) {
+  let value = initial;
+  const input = el('input', { className: 'hkey', readOnly: true, title: '누른 뒤 원하는 키 조합을 누르세요' });
+  const clear = el('button', { className: 'secondary', textContent: '끄기', type: 'button' });
+  const hint = el('div', { className: 'hint warn' });
+  hint.hidden = true;
+  const field = {
+    box: el('div', { className: 'hk' }, input, clear),
+    hint,
+    listening: false,
+    get value() {
+      return value;
+    },
+    set(v) {
+      value = v;
+      field.listening = false;
+      hint.hidden = true;
+      show();
+    },
+    otherName,
+  };
+  const show = () => {
+    input.value = field.listening ? '키 조합을 누르세요…' : value ? hotkeyLabel(value) : '(끔)';
+    input.classList.toggle('listening', field.listening);
+  };
+  input.addEventListener('click', () => {
+    field.listening = true;
+    show();
+  });
+  input.addEventListener('blur', () => {
+    field.listening = false;
+    show();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (!field.listening) return;
+    if (e.code === 'Tab') return; // 다음 칸으로 이동
+    e.preventDefault();
+    e.stopPropagation(); // Esc·Enter가 창 닫기·저장으로 이어지지 않게
+    if (e.code === 'Escape') {
+      field.listening = false;
+    } else {
+      const k = hotkeyFromEvent(e);
+      if (!k) return; // 수정 키만 누른 상태
+      const o = other();
+      if (k === o.value) {
+        hint.textContent = `${hotkeyLabel(k)}는 ${o.otherName} 단축키로 쓰는 중`;
+        hint.hidden = false;
+        return; // 계속 기다린다
+      }
+      value = k;
+      hint.hidden = true;
+      field.listening = false;
+    }
+    show();
+  });
+  clear.addEventListener('click', () => field.set(''));
+  show();
+  return field;
 }

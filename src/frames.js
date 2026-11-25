@@ -6,6 +6,8 @@
  *   눌리지 않으므로 그 iframe에 띄운다 (최상위가 전체 화면인 iframe을 찾아 settingsLocal 명령을 보냄).
  * - 저장 단축키는 마우스가 녹화 대상 영상 위에 있을 때만 쓴다. 최상위에 초점이 있고 마우스가
  *   녹화 중인 iframe 영상 위에 있으면 그 iframe에 넘긴다 (iframe이 마우스가 영상 위에 있는지를 바로 알린다).
+ * - 스크린샷 단축키도 같은 경우에 iframe의 이미지를 받아 최상위가 클립보드에 넣는다. 키를 받은 최상위에만
+ *   초점과 사용자 활성화가 있어 iframe은 클립보드에 쓰지 못한다 (이미지는 포트로, 요청 번호는 bus로).
  *
  * 통신
  * - 상태 보고(iframe → 최상위)와 탭 id 알림(최상위 → iframe)은 postMessage. 페이지가 흉내 내도
@@ -27,6 +29,7 @@ const STALE_MS = 3500; // 이보다 오래 보고가 없는 iframe은 없는 것
 const HELLO_MS = 1500;
 const HELLO_TRIES = 20;
 const FILE_WAIT_MS = 30_000; // 포트와 bus 중 한쪽만 도착한 파일을 기다리는 시간
+const SHOT_WAIT_MS = 5000; // 스크린샷 단축키: iframe의 이미지를 기다리는 시간
 const CONNECT_WAIT_MS = 1500; // 설정 창 요청 때 최상위와 연결되기를 기다리는 시간 (넘으면 이 프레임에 띄움)
 
 const randomId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
@@ -59,7 +62,9 @@ function visibleArea(video) {
  *   onSettings: iframe이 설정 창을 띄워 달라고 할 때
  *   onConnect: 처음으로 iframe이 연결을 청할 때 (지원 사이트가 아닌 최상위는 이때 버전을 로그에 남긴다)
  * @returns {{ delegate: (kind: string) => boolean, delegateHovered: (kind: string) => boolean, frames: () => object[],
- *             settingsIn: (iframe: HTMLIFrameElement) => boolean, hovered: () => boolean }}
+ *             settingsIn: (iframe: HTMLIFrameElement) => boolean, hovered: () => boolean,
+ *             shotHovered: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
+ *             shotCopied: (frameId: string) => boolean }}
  *   delegateHovered/hovered: 마우스가 영상 위에 있는 녹화 중인 iframe만 본다
  *   settingsIn: 그 iframe의 스크립트에 설정 창을 띄우라고 한다. 연결된 적 없는 iframe이면 false
  */
@@ -83,6 +88,17 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
     download(f.buffer, f.name);
   }
 
+  // 스크린샷 요청 번호 n → { resolve, reject, timer }. n은 bus로만 보내므로 그 iframe 스크립트만 답할 수 있다
+  const shots = new Map();
+  function takeShot(fm) {
+    const s = typeof fm.n === 'string' && shots.get(fm.n);
+    if (!s) return;
+    shots.delete(fm.n);
+    clearTimeout(s.timer);
+    if (fm.buffer instanceof ArrayBuffer) s.resolve({ buffer: fm.buffer, width: Number(fm.width) || 0, height: Number(fm.height) || 0 });
+    else s.reject(new Error(String(fm.error ?? '이미지를 받지 못함')));
+  }
+
   bus.listen((m) => {
     if (m?.tabId !== tabId) return;
     if (m.kind === 'file') takeFile(m.n, { name: safeFileName(m.name) });
@@ -102,6 +118,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
       port1.onmessage = (pe) => {
         const fm = pe.data;
         if (fm?.type === 'file' && fm.buffer instanceof ArrayBuffer) takeFile(fm.n, { buffer: fm.buffer });
+        else if (fm?.type === 'shot') takeShot(fm);
       };
       const key = randomId();
       port1.postMessage({ type: 'key', key });
@@ -139,6 +156,28 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
     hovered: () => !!pick({ hovered: true }),
     delegate: (kind) => send(kind, pick()),
     delegateHovered: (kind) => send(kind, pick({ hovered: true })),
+    /** 마우스 아래 녹화 중인 iframe 영상의 지금 화면 PNG를 받는다. 그런 iframe이 없으면 null */
+    shotHovered() {
+      const f = pick({ hovered: true });
+      if (!f) return null;
+      const n = randomId();
+      const result = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          shots.delete(n);
+          reject(new Error('iframe에서 이미지를 받지 못함'));
+        }, SHOT_WAIT_MS);
+        shots.set(n, { resolve, reject, timer });
+      });
+      console.log('[ReplayRecorder]', `iframe(${f.host})에 스크린샷을 요청함`);
+      bus.send({ tabId, frameId: f.frameId, kind: 'shot', n });
+      return Object.assign(result, { frameId: f.frameId });
+    },
+    /** 그 iframe에 스크린샷을 클립보드에 넣었다고 알린다 (iframe이 자기 영상 구석에 알림을 띄움) */
+    shotCopied(frameId) {
+      if (!windows.has(frameId) && !frames.has(frameId)) return false;
+      bus.send({ tabId, frameId, kind: 'shotCopied', n: randomId() });
+      return true;
+    },
     frames: () => [...frames.entries()].map(([frameId, f]) => ({ frameId, ...f })),
     settingsIn(iframe) {
       for (const [frameId, win] of windows) {
@@ -155,6 +194,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
  * iframe 쪽. 녹화 대상이 생기면 최상위에 상태를 보고하고, 자기에게 온 명령을 처리한다.
  * @param {{ bus: Bus, manager: import('./manager.js').ReplayManager,
  *           app: { save: (opts?: object) => Promise<void>, showSettings: (opts?: object) => void,
+ *                  capturePng: () => Promise<{ buffer: ArrayBuffer, width: number, height: number }>, shotCopied: () => void,
  *                  pointerOnTarget: () => boolean, onPointerTargetChange: (fn: (on: boolean) => void) => void } }} deps
  * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean, requestSettings: () => Promise<boolean> }}
  *   sendFile: 최상위에 저장을 맡긴다. 최상위와 아직 연결되지 않았으면 false (직접 저장해야 함)
@@ -211,7 +251,20 @@ export function createFrameBridge({ bus, manager, app }) {
     if (!tabId || m?.tabId !== tabId || m.frameId !== frameId) return;
     if (m.kind === 'save') app.save({ title: typeof m.title === 'string' ? m.title : undefined });
     else if (m.kind === 'settingsLocal') app.showSettings({ local: true });
+    else if (m.kind === 'shot' && typeof m.n === 'string') sendShot(m.n);
+    else if (m.kind === 'shotCopied') app.shotCopied();
   });
+
+  /** 최상위가 클립보드에 넣을 스크린샷을 포트로 보낸다 (실패하면 알릴 문구를 보낸다) */
+  async function sendShot(n) {
+    if (!port) return;
+    try {
+      const { buffer, width, height } = await app.capturePng();
+      port.postMessage({ type: 'shot', n, buffer, width, height }, [buffer]);
+    } catch (e) {
+      port.postMessage({ type: 'shot', n, error: e.message });
+    }
+  }
 
   const post = (msg) => window.top.postMessage({ [KEY]: msg }, '*');
   // 최상위 스크립트가 늦게 뜰 수 있으므로 열쇠가 맞는 탭 id를 받을 때까지 몇 번 묻는다.

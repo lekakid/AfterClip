@@ -26,8 +26,8 @@
 src/
   main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. Tampermonkey 메뉴는 최상위에 "설정" 하나만, 사이트와 관계없이 모든 최상위에 등록 (사이트를 꺼도 설정 창을 열 수 있게). 설정 변경 반영, 프레임 사이 명령 채널(GM 저장소)
   sites.js           기능을 켤 사이트 목록(SITES, 이름·호스트 묶음)과 호스트 판정 isSupportedHost. 설정 창에서 사이트별로 끌 수 있고, 끈 사이트 id는 GM 저장소 `disabledSites` (페이지를 새로 불러오면 반영)
-  frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. iframe은 시작하자마자 최상위와 연결(키 확인)한다
-  app.js             사용자 기능 연결: 저장, 스크린샷, 단축키(마우스가 녹화 중인 영상 위일 때만), 영상 위 버튼, 설정 창 (GM API는 넘겨받음)
+  frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. 스크린샷 단축키는 키를 받은 최상위가 클립보드 쓰기를 시작하고 iframe에서 PNG를 받아 채운다(iframe에는 초점·사용자 활성화가 없음). iframe은 시작하자마자 최상위와 연결(키 확인)한다
+  app.js             사용자 기능 연결: 저장, 스크린샷, 단축키(마우스가 녹화 중인 영상 위일 때만. 저장 Ctrl+S, 스크린샷 Ctrl+C는 항상 클립보드·글자를 선택해 두었으면 가로채지 않음), 영상 위 버튼, 설정 창 (GM API는 넘겨받음)
   defaults.js        설정 기본값, 해상도 선택지(480/720/1080), 저장 길이 상한(5분), 비트레이트 계산(설정 없이 해상도로 정함), 예전 설정 보정 (GM API 없음)
   config.js          GM_getValue/GM_setValue로 설정 읽기·저장 (main.js 말고 '$' 모듈을 쓰는 유일한 곳)
   detector.js        처음 녹화할 video 찾기 (재생 중인 것 중 가장 큰 것, 없으면 그냥 가장 큰 것)
@@ -50,8 +50,9 @@ src/
   diagnose.js        패킷 분석, MP4 다시 읽어 검증 (진단용)
   ui/layer.js        Shadow DOM + popover 최상위 레이어 (전체 화면 대응, 입력이 페이지로 새지 않게)
   ui/toast.js        페이지를 멈추지 않는 알림
-  ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 설정에서 숨기면 Shift를 누른 채 올릴 때만 뜸 (메뉴가 없는 AdGuard 등에서도 설정 창을 열 수 있게). 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치
+  ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 설정에서 숨기면 Shift를 누른 채 올릴 때만 뜸 (메뉴가 없는 AdGuard 등에서도 설정 창을 열 수 있게). 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치. 버튼 줄이 안 보일 때 단축키 스크린샷 결과는 영상 오른쪽 아래에 짧게 띄우고, 버튼 줄 자리와 겹치면 다른 구석(왼쪽 아래 → 오른쪽 위 → 왼쪽 위)으로
   ui/settings.js     설정 창 (스크린샷: 파일 저장/클립보드, 버튼 Ctrl+클릭은 반대)
+  ui/shutter.js      스크린샷 셔터음. 녹음(shutter-sound.js, Ogg Opus 32kbps 모노 base64 약 2.3KB)을 decodeAudioData로 풀어 냄 (<audio>+data URL은 페이지 CSP에 막힐 수 있음). 사용자 동작 안에서 AudioContext를 깨워 두고 성공하면 냄. iframe 영상의 단축키는 키를 받은 최상위가 냄. 설정 screenshotSound
   ui/hotkey.js       단축키 문자열('Ctrl+KeyS', e.code 기준)과 전역 단축키
 test/replay.html     개발 서버용 재현 시험 페이지
 test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 replay.html을 iframe으로 띄움 (파라미터는 그대로 넘김)

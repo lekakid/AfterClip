@@ -65,6 +65,8 @@ function start() {
     passive,
     hoveredFrame: topBridge?.hovered,
     delegateHovered: topBridge?.delegateHovered,
+    shotHovered: topBridge?.shotHovered,
+    shotCopied: topBridge?.shotCopied,
     // 영상 위 버튼 줄 위치: 사이트(프레임의 호스트)별
     loadPositions: () => GM_getValue('overlayPositions', {}),
     savePositions: (map) => GM_setValue('overlayPositions', map),

@@ -20,6 +20,9 @@ const MOVE_CHECK_MS = 50; // pointermove마다 영상 위치를 재지 않도록
 const MIN_VIDEO_W = 240; // 이보다 작게 보이는 영상 위에는 띄우지 않는다
 const MARGIN = 10; // 영상 가장자리와의 여백
 const FLASH_MS = 1200; // 스크린샷 결과(체크·X)를 버튼에 보여 주는 시간
+const NOTICE_MS = 1600; // 영상 구석 알림을 보여 주는 시간
+const NOTICE_GAP = 6; // 영상 구석 알림과 버튼 줄 자리 사이
+const BAR_SIZE = { w: 160, h: 32 }; // 버튼 줄을 아직 그린 적 없을 때 자리 계산에 쓰는 크기
 export const DEFAULT_POS = { x: 1, y: 0 }; // 오른쪽 위
 // 숨김 설정에서 버튼 줄을 불러내는 키. Alt는 놓을 때 브라우저 메뉴(Firefox 메뉴 막대, Chrome 메뉴 초점)가 잡히고,
 // Ctrl은 스크린샷 버튼의 Ctrl+클릭과 겹쳐서 Shift를 쓴다
@@ -50,6 +53,12 @@ const CSS = `
   .grip:hover { color: #fff; background: rgba(255,255,255,.1); }
   .grip svg { width: 10px; height: 18px; }
   .dragging .grip { cursor: grabbing; color: #fff; }
+`;
+
+// 영상 구석 알림 (Overlay.notice)
+const NOTICE_CSS = `
+  .n { font: 12px/1.4 system-ui, sans-serif; color: #fff; background: rgba(20,20,20,.85); padding: 5px 9px;
+       border-radius: 6px; white-space: nowrap; box-shadow: 0 1px 6px rgba(0,0,0,.35); }
 `;
 
 // 아이콘 (24x24 기준 SVG path). Trusted Types 때문에 innerHTML 없이 만든다
@@ -118,6 +127,9 @@ export class Overlay {
     this.lastCheck = 0;
     this.checkTimer = null;
     this.timer = null;
+    this.barSize = null; // 마지막으로 그린 버튼 줄 크기 { w, h } (숨긴 뒤에도 알림 자리 계산에 씀)
+    this.noticeLayer = null;
+    this.noticeTimer = null;
 
     this.layer = createLayer('replay-recorder-overlay', { hostCss: 'inset:auto;', css: CSS, isolate: true });
     this.dot = el('span', { className: 'dot' });
@@ -130,7 +142,7 @@ export class Overlay {
       onclick: async (e) => {
         if (!this.video) return;
         const ok = await onScreenshot(this.video, { invert: e.ctrlKey || e.metaKey });
-        this.#flashShot(ok !== false);
+        this.flashShot(ok !== false);
       },
     }, icon('camera'));
     this.shotFlash = null; // 버튼 모양을 되돌릴 타이머
@@ -215,8 +227,62 @@ export class Overlay {
     }
   }
 
-  /** 스크린샷 결과를 버튼 모양으로 잠깐 보여 준다: 성공은 초록 체크, 실패는 빨간 X (실패 이유는 알림으로) */
-  #flashShot(ok) {
+  /**
+   * 영상 구석에 짧은 알림을 띄운다 (단축키 스크린샷처럼 버튼 줄이 안 보일 때의 결과).
+   * 영상 오른쪽 아래 구석에 놓고, 버튼 줄 자리(사이트별 위치)와 겹치면 다른 구석으로 옮긴다
+   * (버튼 줄이 숨어 있어도 그 자리를 피해, 알림이 떠 있는 동안 버튼 줄이 다시 떠도 겹치지 않게).
+   * @param {HTMLVideoElement} [video] 기본은 녹화 중인 영상
+   * @returns {boolean} 영상이 작거나 안 보여 띄우지 못했으면 false (알림을 대신 띄우게)
+   */
+  notice(text, video = this.getTarget()) {
+    const rect = this.#rectOf(video);
+    if (!rect) return false;
+    if (!this.noticeLayer) {
+      this.noticeLayer = createLayer('replay-recorder-notice', { hostCss: 'inset:auto;pointer-events:none;', css: NOTICE_CSS });
+      this.noticeEl = el('div', { className: 'n' });
+      this.noticeLayer.root.append(this.noticeEl);
+    }
+    const { host } = this.noticeLayer;
+    this.noticeEl.textContent = text;
+    host.style.visibility = 'hidden'; // 크기를 잰 뒤 놓는다
+    this.noticeLayer.show();
+    const nw = this.noticeEl.offsetWidth;
+    const nh = this.noticeEl.offsetHeight;
+
+    // 버튼 줄이 놓일 자리 (#place와 같은 계산)
+    const pos = this.#pos();
+    const bar = this.barSize ?? BAR_SIZE;
+    const barLeft = rect.left + MARGIN + Math.max(0, rect.width - bar.w - MARGIN * 2) * pos.x;
+    const barTop = rect.top + MARGIN + Math.max(0, rect.height - bar.h - MARGIN * 2) * pos.y;
+    // 오른쪽 아래가 기본. 버튼 줄 자리와 겹치면 왼쪽 아래, 오른쪽 위, 왼쪽 위 순으로 겹치지 않는 구석
+    const corners = [[1, 1], [0, 1], [1, 0], [0, 0]].map(([cx, cy]) => ({
+      left: cx ? rect.right - MARGIN - nw : rect.left + MARGIN,
+      top: cy ? rect.bottom - MARGIN - nh : rect.top + MARGIN,
+    }));
+    const hitsBar = (c) => c.left < barLeft + bar.w + NOTICE_GAP && c.left + nw + NOTICE_GAP > barLeft
+      && c.top < barTop + bar.h + NOTICE_GAP && c.top + nh + NOTICE_GAP > barTop;
+    let { left, top } = corners.find((c) => !hitsBar(c)) ?? corners[0];
+    // 화면 안으로
+    left = Math.max(4, Math.min(left, innerWidth - nw - 4));
+    top = Math.max(4, Math.min(top, innerHeight - nh - 4));
+    host.style.left = `${Math.round(left)}px`;
+    host.style.top = `${Math.round(top)}px`;
+    host.style.visibility = '';
+
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = setTimeout(() => {
+      this.noticeTimer = null;
+      this.noticeLayer.hide();
+    }, NOTICE_MS);
+    return true;
+  }
+
+  /**
+   * 스크린샷 결과를 버튼 모양으로 잠깐 보여 준다: 성공은 초록 체크, 실패는 빨간 X (실패 이유는 알림으로).
+   * 버튼 줄이 안 보이면 하지 않고 false (단축키로 찍었을 때 알림으로 대신 알리게)
+   */
+  flashShot(ok) {
+    if (!this.layer.shown) return false;
     clearTimeout(this.shotFlash);
     this.shotBtn.classList.remove('done', 'fail');
     this.shotBtn.classList.add(ok ? 'done' : 'fail');
@@ -227,6 +293,7 @@ export class Overlay {
       this.shotBtn.classList.remove('done', 'fail');
       this.shotBtn.replaceChildren(icon('camera'));
     }, FLASH_MS);
+    return true;
   }
 
   /** 손잡이 끌기. 포인터를 붙잡아(setPointerCapture) 영상 밖이나 iframe 밖으로 나가도 놓을 때까지 따라온다 */
@@ -295,6 +362,7 @@ export class Overlay {
     const { host } = this.layer;
     const w = this.bar.offsetWidth;
     const h = this.bar.offsetHeight;
+    if (w > 0) this.barSize = { w, h };
     const { availW, availH } = this.#avail(rect);
     const left = Math.max(4, Math.min(rect.left + MARGIN + Math.max(0, availW) * pos.x, innerWidth - w - 4));
     const top = Math.max(4, Math.min(rect.top + MARGIN + Math.max(0, availH) * pos.y, innerHeight - h - 4));
@@ -364,6 +432,7 @@ export class Overlay {
     const b = isTarget ? this.getBrief() : { state: 'none' };
     const cfg = this.getConfig();
     const hk = hotkeyLabel(cfg.hotkey);
+    const shk = hotkeyLabel(cfg.screenshotHotkey);
     let text;
     let mode = '';
     let tip;
@@ -398,7 +467,7 @@ export class Overlay {
     this.shotBtn.disabled = !shotOk;
     const clip = cfg.screenshotTarget === 'clipboard';
     this.shotBtn.title = shotOk
-      ? `스크린샷: ${clip ? '클립보드에 복사' : 'PNG 파일로 저장'} (원본 해상도)\nCtrl+클릭: ${clip ? 'PNG 파일로 저장' : '클립보드에 복사'}`
+      ? `스크린샷: ${clip ? '클립보드에 복사' : 'PNG 파일로 저장'} (원본 해상도)\nCtrl+클릭: ${clip ? 'PNG 파일로 저장' : '클립보드에 복사'}${shk ? `\n${shk}: 클립보드에 복사` : ''}`
       : '스크린샷을 찍을 수 없음';
     this.shotBtn.ariaLabel = this.shotBtn.title;
 

@@ -34,20 +34,29 @@ function isEditable(el) {
   return false;
 }
 
+/** 페이지에 선택한 글자가 있는지 (있으면 Ctrl+C는 원래대로 복사하게 둔다) */
+export function hasTextSelection() {
+  const sel = document.getSelection();
+  return !!sel && !sel.isCollapsed && sel.toString().trim() !== '';
+}
+
 /**
  * 페이지 전체에 단축키를 건다. 페이지의 단축키 처리(YouTube 등)보다 먼저 받도록 window 캡처 단계에서 듣고,
  * 맞으면 페이지로 전달하지 않는다.
+ * onFire는 keydown 처리 안에서 바로 부른다 (클립보드 쓰기처럼 사용자 동작 직후여야 하는 일).
  * @param {() => string} getHotkey 지금 설정된 단축키 (빈 문자열이면 끔)
  * @param {() => void} onFire
+ * @param {{ passIf?: () => boolean }} [opts] passIf: true면 가로채지 않고 브라우저 동작 그대로 (예: 글자를 선택한 채 Ctrl+C)
  * @returns {() => void} 해제 함수
  */
-export function bindHotkey(getHotkey, onFire) {
+export function bindHotkey(getHotkey, onFire, { passIf } = {}) {
   const onKey = (e) => {
     const hotkey = getHotkey();
     if (!hotkey || e.isComposing) return;
     if (hotkeyFromEvent(e) !== hotkey) return;
     // Shadow DOM 안의 입력란도 찾도록 실제 대상(composedPath의 첫 요소)을 본다
     if (isEditable(e.composedPath()[0])) return;
+    if (passIf?.()) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (!e.repeat) onFire();

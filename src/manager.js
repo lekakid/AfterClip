@@ -40,7 +40,7 @@ function probe(video) {
  *
  * 녹화 켜기(armed): 수동 사이트는 꺼진 채(대기) 시작해 arm()으로 켜고, 자동 사이트는 켜진 채 시작한다 (sites.js).
  * 꺼져 있어도 녹화 대상은 골라 두고(스크린샷·단축키·버튼 상태에 씀), 녹화할 수 있는지 미리 확인한다 (probe).
- * disarm()은 녹화를 멈추되 버퍼를 남긴다(held). 저장처럼 소리가 영상 끝까지 들어오길 최대 1초 기다려 끝을 맞춘다 (ReplaySession.finish). 남긴 버퍼는 저장하거나, 다시 녹화를 켜거나, 대상·소스가 바뀌면 비운다.
+ * disarm()은 녹화를 멈추되 버퍼를 남긴다(held). disarm({ discard: true })(시작/중단 버튼 오른쪽 클릭)는 남기지 않고 비운다. 저장처럼 소리가 영상 끝까지 들어오길 최대 1초 기다려 끝을 맞춘다 (ReplaySession.finish). 남긴 버퍼는 저장하거나, 다시 녹화를 켜거나, 대상·소스가 바뀌면 비운다.
  *
  * 대상 전환 규칙: 새로 재생된 video가 지금 대상보다 크거나, 지금 대상이 끝났거나 DOM에서 빠졌을 때만 바꾼다.
  * (YouTube 썸네일 미리보기 같은 작은 영상 때문에 버퍼를 잃지 않도록)
@@ -139,17 +139,18 @@ export class ReplayManager {
 
   /**
    * 녹화를 끈다. 녹화한 것이 있으면 버퍼를 남겨 저장할 수 있게 한다.
+   * @param {{ discard?: boolean }} [opts] discard: 버퍼를 남기지 않고 비운다
    * @returns {boolean} 버퍼를 남겼는지
    */
-  disarm() {
+  disarm({ discard = false } = {}) {
     if (!this.armed) return false;
     this.armed = false;
     const s = this.session;
     this.session = null;
     console.log(TAG, '녹화를 끔');
     if (!s) return false;
-    if (s.state !== 'recording') {
-      s.stop('녹화를 중단함');
+    if (discard || s.state !== 'recording') {
+      s.stop(discard ? '녹화를 중단하고 비움' : '녹화를 중단함');
       return false;
     }
     // 저장할 때처럼 소리가 영상 끝까지 들어오길 잠깐(최대 1초) 기다려 끝을 맞춘 뒤 남긴다

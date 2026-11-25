@@ -65,7 +65,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     getTarget: () => manager.target,
     getBrief: () => manager.brief(),
     getConfig: () => config,
-    onToggle: (video) => toggle(video),
+    onToggle: (video, opts) => toggle(video, opts),
     onSave: (opts) => save(opts),
     onScreenshot: (video, opts) => screenshot(video, opts),
     onSettings: () => showSettings(),
@@ -149,11 +149,12 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   /**
    * 녹화를 켜거나 끈다. 끄면 녹화한 것을 남겨 저장할 수 있게 한다 (저장하거나 다시 켜면 비워짐).
    * @param {HTMLVideoElement} [video] 켤 때 녹화할 영상. 없으면 지금 대상
+   * @param {{ discard?: boolean }} [opts] discard: 끌 때 녹화를 남기지 않고 비운다 (시작/중단 버튼 오른쪽 클릭)
    */
-  function toggle(video = manager.target) {
+  function toggle(video = manager.target, { discard = false } = {}) {
     if (manager.armed) {
-      const kept = manager.disarm();
-      toast(kept ? '녹화를 중단함\n남은 녹화는 저장 버튼으로 저장할 수 있음' : '녹화를 중단함');
+      const kept = manager.disarm({ discard });
+      toast(discard ? '녹화를 중단하고 비움' : kept ? '녹화를 중단함\n남은 녹화는 저장 버튼으로 저장할 수 있음' : '녹화를 중단함');
     } else if (manager.arm(video ?? undefined)) {
       toast('녹화를 시작함');
     } else {

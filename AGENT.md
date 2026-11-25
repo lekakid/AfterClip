@@ -4,6 +4,7 @@
 순수 JS(UI 라이브러리 없음), Vite + vite-plugin-monkey, MP4 먹싱은 Mediabunny. 진행 상황과 남은 작업은 [PROGRESS.md](PROGRESS.md).
 
 ## 규칙
+
 - 응답, 코드 주석, 화면 문구, 커밋 메시지는 한국어로 쓴다.
 - UI 라이브러리는 쓰지 않는다. 외부 의존성은 Mediabunny만 쓴다 (추가하려면 먼저 묻는다).
 - 기능을 고친 뒤에는 `test/replay.html`로 재현·검증하고, 수치(길이, 빈 구간, 삐 소리 간격)로 확인한다.
@@ -11,6 +12,7 @@
 - 커밋과 푸시는 요청받았을 때만 한다.
 
 ## 명령
+
 - `npm run dev`: 개발 서버 (포트 3100). `.claude/launch.json`의 `dev` 설정과 같다. 시험은 3100에서만 한다. 3100이 사용 중이라 `preview_start`가 다른 포트를 배정하면 그 포트에서 시험하지 말고 사용자에게 알린다.
 - `npm run build`: 배포 빌드 `dist/ReplayRecorder.user.js` 생성. 빌드마다 `@version`이 `package.json 버전.YYYYMMDDHHmm`으로 올라간다 (Tampermonkey가 같은 버전이면 업데이트로 인식하지 않기 때문).
 - `npm run build:debug`: 디버그 빌드 `dist/ReplayRecorder.debug.user.js` 생성. 스크립트 이름·namespace가 같아 설치하면 배포 빌드를 덮어쓴다 (둘이 함께 돌지 않음).
@@ -19,6 +21,7 @@
 - 콘솔의 `[ReplayRecorder] 버전 …` 줄과 상태·저장 로그의 `version`으로 어느 빌드가 돌고 있는지 확인한다.
 
 ## 구조
+
 ```
 src/
   main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. Tampermonkey 메뉴는 최상위에 "설정" 하나만, 사이트와 관계없이 모든 최상위에 등록 (사이트를 꺼도 설정 창을 열 수 있게). 설정 변경 반영, 프레임 사이 명령 채널(GM 저장소)
@@ -55,24 +58,25 @@ test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 
 ```
 
 ## 재현 시험 페이지
+
 `npm run dev` 후 `http://localhost:3100/test/replay.html`을 열고 "시작"을 누른다. 90초짜리 시험 영상(화면에 시간 표시, 1초마다 0.1초 삐 소리)을 만들어 재생하고, `record`초 녹화한 뒤 최근 30초를 저장해 분석한다.
 
-| 파라미터 | 뜻 |
-|---|---|
-| `record=40` | 녹화 시간(초) |
-| `manager=1` | 실제 스크립트처럼 `ReplayManager`를 거친다 (소스 교체 처리 확인용) |
-| `block=25&blockMs=5000` | 녹화 25초 시점에 메인 스레드를 5초 멈춤 (alert 시뮬레이션) |
-| `load=250&every=400` | 400ms마다 250ms짜리 긴 작업 (YouTube 같은 무거운 페이지 시뮬레이션) |
-| `switchAt=20&switchRate=44100&switchCh=2` | 20초 시점에 소리 형식이 다른 영상으로 소스 교체 |
-| `gapAt=20&gapSec=5` | 20초 시점에 소리만 5초 끊김 |
-| `ui=1` | 영상 위 버튼·단축키·설정 창까지 붙임 (`manager=1` 포함). 자동 저장하지 않으므로 버튼·단축키·`window.__app.save()`로 저장. 스크린샷은 내려받지 않고 `window.__shots`에 기록 |
-| `audio=recorder` | Firefox 기본 소리 파이프라인(캡처 트랙 → MediaRecorder)을 Chromium에서 강제. Chromium에서 잰 싱크(40초 녹화 +8ms)는 Firefox 수치를 대신하지 못한다 (실제로는 쓰지 않는 조합) |
-| `muted=1` | 요소를 음소거한 채 녹화 (음소거해도 원래 소리가 녹음되는지) |
-| `audio=element` | 폴백 소리 파이프라인(Web Audio → ScriptProcessor)를 강제. 녹화 초반 몇 초는 싱크가 흔들리므로 `record=40` 이상으로 잰다 |
-| `drm=1` | Clear Key MediaKeys를 붙여 DRM 영상 시뮬레이션 (녹화 불가 표시 확인, `ui=1`과 함께) |
-| `cross=1` | 개발 서버 `/__clip`에 올려 다른 출처(localhost ↔ 127.0.0.1)에서 재생 → 교차 출처 영상 |
-| `passive=1` | (`test/frame.html`) 최상위를 지원 사이트가 아닌 페이지처럼: 녹화·버튼 없이 iframe만 돕는다 (`window.__topConnects`) |
-| `child=1` | iframe 안에서 최상위의 명령을 받음 (`test/frame.html`이 붙여 줌, `ui=1` 포함) |
+| 파라미터                                  | 뜻                                                                                                                                                                           |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `record=40`                               | 녹화 시간(초)                                                                                                                                                                |
+| `manager=1`                               | 실제 스크립트처럼 `ReplayManager`를 거친다 (소스 교체 처리 확인용)                                                                                                           |
+| `block=25&blockMs=5000`                   | 녹화 25초 시점에 메인 스레드를 5초 멈춤 (alert 시뮬레이션)                                                                                                                   |
+| `load=250&every=400`                      | 400ms마다 250ms짜리 긴 작업 (YouTube 같은 무거운 페이지 시뮬레이션)                                                                                                          |
+| `switchAt=20&switchRate=44100&switchCh=2` | 20초 시점에 소리 형식이 다른 영상으로 소스 교체                                                                                                                              |
+| `gapAt=20&gapSec=5`                       | 20초 시점에 소리만 5초 끊김                                                                                                                                                  |
+| `ui=1`                                    | 영상 위 버튼·단축키·설정 창까지 붙임 (`manager=1` 포함). 자동 저장하지 않으므로 버튼·단축키·`window.__app.save()`로 저장. 스크린샷은 내려받지 않고 `window.__shots`에 기록   |
+| `audio=recorder`                          | Firefox 기본 소리 파이프라인(캡처 트랙 → MediaRecorder)을 Chromium에서 강제. Chromium에서 잰 싱크(40초 녹화 +8ms)는 Firefox 수치를 대신하지 못한다 (실제로는 쓰지 않는 조합) |
+| `muted=1`                                 | 요소를 음소거한 채 녹화 (음소거해도 원래 소리가 녹음되는지)                                                                                                                  |
+| `audio=element`                           | 폴백 소리 파이프라인(Web Audio → ScriptProcessor)를 강제. 녹화 초반 몇 초는 싱크가 흔들리므로 `record=40` 이상으로 잰다                                                      |
+| `drm=1`                                   | Clear Key MediaKeys를 붙여 DRM 영상 시뮬레이션 (녹화 불가 표시 확인, `ui=1`과 함께)                                                                                          |
+| `cross=1`                                 | 개발 서버 `/__clip`에 올려 다른 출처(localhost ↔ 127.0.0.1)에서 재생 → 교차 출처 영상                                                                                        |
+| `passive=1`                               | (`test/frame.html`) 최상위를 지원 사이트가 아닌 페이지처럼: 녹화·버튼 없이 iframe만 돕는다 (`window.__topConnects`)                                                          |
+| `child=1`                                 | iframe 안에서 최상위의 명령을 받음 (`test/frame.html`이 붙여 줌, `ui=1` 포함)                                                                                                |
 
 `test/embed.html`은 위 시험 페이지와 달리 스크립트를 삽입하지 않는다. Tampermonkey에 설치한 빌드가 실제로 돌 때 쓴다 (localhost 최상위 + YouTube iframe, `?v=영상ID`). 아래 "Tampermonkey 실제 환경 시험"의 `check-embed.mjs` 참고.
 
@@ -83,12 +87,15 @@ iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누
 MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 따로 시험한다 (Firefox B-프레임 시뮬레이션).
 
 ### Claude 앱 브라우저 창의 한계
+
 - 창이 숨겨져 있으면 프레임 콜백이 드물게 와서(30초에 100여 장) 화면 갱신·CSS 전환도 멈춘다. 프레임 수·fps 관련 수치는 창이 보일 때 잰다. 실제 Firefox 창을 띄우면 이 창이 숨겨질 수 있으므로, 그 뒤에 이 창으로 시험할 때는 창이 보이는지 먼저 확인한다.
 - 인코더가 `framerate` 설정을 무시한다 (30 설정 6.26Mbps, 60 설정 5.98Mbps). 실제 Chrome 하드웨어 인코더는 `framerate`로 프레임당 비트를 정하므로, framerate 관련 비트레이트는 실제 Chrome에서만 확인할 수 있다.
 - 전체 화면 요청이 끝나지 않아 전체 화면 동작을 시험할 수 없다.
 
 ### 실제 브라우저 시험 (Firefox·Chrome)
+
 Claude 앱 브라우저 창으로 확인할 수 없는 것은 설치된 Firefox·Chrome을 `puppeteer-core`로 새 프로필로 띄워 시험 페이지를 돌린다.
+
 - 공통
   - Firefox·Chrome 동작은 사용자에게 수치를 부탁하지 않고 직접 잰다
   - `puppeteer-core`는 프로젝트 의존성에 넣지 않고, 아래 "Tampermonkey 실제 환경 시험"의 `tools\`에 설치된 것을 쓴다. scratchpad에서 짠 스크립트는 `createRequire('C:/Users/Home/.replayrecorder-profiles/tools/')('puppeteer-core')`로 불러온다
@@ -105,7 +112,9 @@ Claude 앱 브라우저 창으로 확인할 수 없는 것은 설치된 Firefox�
   - `puppeteer.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: false, defaultViewport: null, args })`, `args`에 `--autoplay-policy=no-user-gesture-required --window-position=1920,0 --window-size=1600,1000`
 
 ### Tampermonkey 실제 환경 시험 (Chrome·Firefox 전용 프로필)
+
 빌드한 유저스크립트를 실제 사이트에서 Tampermonkey로 돌려 볼 때 쓴다. 프로젝트 밖 고정 폴더 `C:\Users\Home\.replayrecorder-profiles\`에 있다 (프로젝트 의존성 아님). 개발 서버(3100)가 켜져 있어야 스크립트를 설치할 수 있다.
+
 - `chrome\`, `firefox\`: 전용 프로필. 둘 다 Tampermonkey가 설치돼 있다. Tampermonkey 설치(Chrome 웹 스토어 "Chrome에 추가", 확장 세부정보 "사용자 스크립트 허용", Firefox AMO "Firefox에 추가")는 사용자가 직접 눌렀고 프로필에 남는다. 프로필을 지우면 다시 사용자에게 부탁해야 한다. Firefox 프로필의 `user.js`(자동 재생 허용 등)와 `xulstore.json`(창 위치)은 `firefox.mjs`가 띄울 때마다 다시 쓴다
 - `tools\`: `puppeteer-core`와 스크립트. `tools` 폴더에서 실행한다
   - `node chrome.mjs start [url...]` / `status` / `stop`: chrome.exe를 직접 띄우고 디버그 포트 9333으로 연결한다 (puppeteer.launch의 기본 옵션 `--disable-extensions`가 확장을 끄기 때문)
@@ -115,50 +124,63 @@ Claude 앱 브라우저 창으로 확인할 수 없는 것은 설치된 Firefox�
   - `node check-embed.mjs [--firefox] [녹화초]`: `test/embed.html`(지원 사이트가 아닌 최상위 localhost + YouTube iframe)을 열고, 최상위에 포커스를 두고 마우스는 iframe 위에서 Ctrl+S → iframe 녹화본이 최상위로 넘어와 내려받아지는지 본다. 파일은 `downloads\chrome\`·`downloads\firefox\`에 생긴다 (Chrome은 CDP로, Firefox는 프로필 설정으로 폴더를 정함). 배포 빌드의 transfer 경로를 보려면 먼저 배포 빌드를 설치한다
 - 시험 스크립트는 `connect()`로 연결하고, **오류가 나도 `browser.disconnect()`를 부르도록 try/finally**로 감싼다 (`firefox.mjs`에는 `withBrowser(fn)`). 출력을 `| head`로 자르면 쓰기 오류로 죽어 끊지 못하므로 `process.stdout.on('error', () => {})`를 둔다. Firefox BiDi는 세션을 하나만 열고, 끊지 않고 죽은 스크립트의 세션은 Firefox를 다시 띄울 때까지 남아 다음 연결이 "Maximum number of active sessions"로 막힌다 → `node firefox.mjs restart`
 - Firefox BiDi로 확장 페이지(`moz-extension://…`, Tampermonkey 설치 창)에서 스크립트를 실행하려면 환경 변수 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`로 띄워야 한다 (Firefox 160. 없으면 "System access is required"). `firefox.mjs`가 넣어 띄운다. 확장 페이지 주소는 `about:blank`로 알려질 때가 있어 탭 안의 `location.href`로 찾는다
+- **Firefox BiDi 입력(`page.mouse`·`page.keyboard`)은 Fission이 켜져 있으면 교차 출처 iframe에 닿지 않는다** (이벤트가 최상위 문서에만 옴). iframe 영상 위 버튼·단축키(마우스가 영상 위여야 함)를 시험할 때는 `RR_NO_FISSION=1 node firefox.mjs restart`로 시험 프로필의 Fission을 끄고, 끝나면 `node firefox.mjs restart`로 되돌린다. `check-embed.mjs --firefox`도 이렇게 띄워야 한다
+- **puppeteer의 Firefox BiDi `evaluate`·`$eval`은 사용자 활성화를 준다** (부를 때마다 `navigator.userActivation`이 켜짐). 자동 재생 정책(사용자 동작 전 AudioContext 정지)을 시험할 때는 `evaluateOnNewDocument`로 페이지 안에서 진행하고 콘솔로만 읽는다. Firefox의 `media.autoplay.block-webaudio`는 `media.autoplay.default`가 0(모두 허용)이면 적용되지 않는다 → 1(Firefox 기본, 소리 있는 자동 재생 차단)
+- `tools\meter.ps1 -Seconds 20 -IntervalMs 500`: Windows 소리 세션별 출력 피크 (`시각 pid:피크`). 페이지 소리 크기 비교에 쓴다. Firefox는 메인 프로세스 pid로 나오고, 사용자의 다른 프로그램 소리도 섞이므로 pid로 걸러 본다
 - 사용자가 창을 함께 조작하면 오류 원인을 잘못 짚기 쉽다. 오류가 사람 조작과 겹칠 수 있으면 조작하지 말아 달라고 부탁하고 다시 잰다
 - Chrome Tampermonkey(MV3)는 서비스 워커가 유휴·종료 상태이면 첫 탐색을 가로채지 못해 스크립트 글자가 그대로 뜰 때가 있다 → `install-script.mjs`가 다시 연다
 - 개발 서버가 `dist/*.user.js`를 손대지 않고 내준다 (`vite.config.js`의 `distUserScripts`). Vite 기본 처리로는 코드에서 받을 때 소스맵이 덧붙는다
 
 ## 꼭 알아야 할 브라우저 동작
+
 모두 실험으로 확인한 내용이다.
 
 ### 소리 캡처 (Chrome: `captureStream` + `MediaStreamTrackProcessor`)
+
 - **`MediaStreamTrackProcessor`의 기본 대기열은 약 10조각(200ms)이다.** 페이지의 긴 작업 동안 오래된 소리 조각이 조용히 버려지므로 `maxBufferSize`를 크게(500) 준다.
 - **도착 시각으로 소리 위치를 정하면 안 된다.** 메인 스레드 상태에 따라 수백 ms씩 흔들린다.
 - **44.1kHz 캡처 트랙은 512샘플(11.6ms) 조각에 20ms 단위로 끊긴 타임스탬프가 붙어** 조각마다 ±20ms씩 흔들린다. 소리 위치는 받은 샘플 수로 이어 가고, 타임스탬프는 60ms 넘게 벌어질 때만 빠진 구간으로 본다.
 - **video 소스가 바뀌면 `captureStream` 스트림에 새 소리 트랙이 추가되고, 이전 트랙은 `live`인 채 데이터만 끊긴다.** 새 트랙이 생기면 갈아타야 한다. 캡처 트랙의 샘플레이트는 원본을 따른다 (44.1kHz 소스면 44.1kHz).
 
 ### 소리 볼륨과 Web Audio 그래프
+
 - **`captureStream`(Firefox `mozCaptureStream` 포함) 소리는 요소의 볼륨·음소거가 적용되기 전 소리이고, `createMediaElementSource` 그래프의 소리는 적용된 뒤 소리다** (Chrome·Firefox 공통). 캡처 소리는 음소거나 볼륨 0.2·0.3에서도 원래 크기로 녹화되고, 그래프 소리는 음소거하면 무음이다.
 - **`createMediaElementSource`는 요소마다 한 번만 되고, 연결한 뒤에는 그 요소 소리가 항상 그 그래프를 거친다.** AudioContext가 멈춘 상태에서 연결하면 원래 소리가 끊긴다.
 - **Firefox는 캡처해도 원래 소리 출력이 그대로지만, 그래프를 붙이면 요소 볼륨이 곡선 대신 선형으로 적용돼 페이지 소리가 커진다** (Windows 세션 출력 측정, 볼륨 0.5에서 출력 0.173 → 0.244).
 
 ### Firefox 소리 (MediaRecorder)
+
 Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이유: ScriptProcessor는 싱크가 수백 ms씩 어긋나고("폴백 소리" 참고), 그래프를 붙이면 페이지 소리가 커진다("소리 볼륨과 Web Audio 그래프" 참고). 캡처 트랙을 바로 넣으면 AudioContext가 필요 없어 자동 재생 정책으로 사용자 동작을 기다리지도 않는다 (그래프 파이프라인은 동작 전까지 소리가 비었다). 캡처 스트림을 못 쓰면 그래프 소리를 GainNode로 1/볼륨만큼 되돌려 넣는다.
+
 - **MediaRecorder는 오디오 스레드에서 인코딩해 메인 스레드가 바빠도 소리가 빠지지 않는다** (250ms 긴 작업이 400ms마다 있어도 삐 소리 간격 1.000초). 녹음 시각은 조각 도착 시각의 최솟값으로 실제 경과 시간에 잇고, `outputLatency`(약 40ms)만큼 뒤로 민다.
 
 ### 폴백 소리 (ScriptProcessor)
+
 - **ScriptProcessor는 메인 스레드에서 두 버퍼를 번갈아 쓴다.** 조각이 짧으면(2048) 250ms짜리 긴 작업마다 소리가 덮어써져 사라진다 → 최대 16384.
 - **Chromium의 ScriptProcessor는 받은 샘플이 `playbackTime`보다 초당 약 5ms 모자란다.** 빈 구간 판정을 60ms로 두면 싱크가 톱니처럼 어긋나므로 이 파이프라인은 5ms.
 - **Firefox의 ScriptProcessor `playbackTime`은 입력 소리가 빠진 것을 알려 주지 않는다.** 페이지가 바쁘면 소리가 빠지는데 `playbackTime`은 그대로이고, 반대로 빠진 게 없는데 건너뛰기도 한다 → 싱크가 수백 ms씩 어긋났다.
 
 ### 소리 인코딩·먹싱
+
 - **소리 공백은 타임스탬프로 나타낼 수 없어 무음 샘플로 채워야 한다.** Chrome AAC 인코더는 입력 타임스탬프를 무시하고 샘플 수로만 시간을 매기고, MP4 소리 트랙도 빈 구간을 표현하지 못해 패킷 타임스탬프의 공백이 먹싱할 때 사라진다. 어느 쪽이든 뒤 소리가 앞당겨지므로 인코더 입력은 항상 빈틈없이 잇는다.
 - **Firefox(160)는 WebCodecs AAC 인코딩을 지원하지 않는다.** 소리는 Opus.
 
 ### 영상 캡처·인코딩·먹싱
+
 - **Firefox `requestVideoFrameCallback`은 부하가 없어도 표시된 프레임의 약 23%에서 불리지 않는다** → 30fps 원본이 24fps로 담긴다. 페이지가 바쁘면 11fps까지 떨어진다.
 - **Firefox `new VideoFrame(video).timestamp`는 재생 위치와 무관한 값이다** (수 초씩 차이). 쓰지 않는다.
 - **1080p 하드웨어 H.264(`avc1.640033`)는 설정 비트레이트를 거의 그대로 따른다** (8Mbps 설정 → 실측 7.83Mbps).
 - **Firefox H.264 인코더는 B-프레임을 쓰고**, GOP 경계에서 시각이 어긋난다: 앞 GOP의 마지막 프레임이 다음 키프레임보다 늦거나(최대 49ms), 새 GOP의 프레임이 앞 GOP 끝보다 이르다(약 7ms). Mediabunny는 키 패킷이 지금까지의 최대 시각보다, 일반 패킷이 자기 GOP 이전의 최대 시각보다 작으면 저장을 거부한다 → `mux/mp4.js`의 `alignGops`가 해당 프레임만 1µs 간격으로 옮긴다 (뒤 영상 전체를 밀면 보정이 쌓인다).
 
 ### 페이지·UI
+
 - **`alert()`는 메인 스레드를 막아 녹화를 끊는다.** 알림은 `ui/toast.js`를 쓴다.
 - **전체 화면 중에는 레이어(Shadow DOM 호스트)를 전체 화면 요소의 자식으로 추가해야 보이고 눌린다.** `<video>`·`<iframe>` 자체가 전체 화면이면 그 안의 자식은 그려지지 않고, Shadow DOM 안 요소가 전체 화면이면 `document.fullscreenElement`는 바깥 호스트라 열린 `shadowRoot.fullscreenElement`를 따라 내려가야 한다 (`ui/layer.js`). 전체 화면 요소 밖에서 popover로 띄운 레이어는 보이기는 해도 Firefox에서는 클릭이 전체 화면 요소로 간다 → 설정 창은 전체 화면 iframe에 넘기거나 전체 화면을 빠져나와 연다 (Firefox·Chrome 실제 전체 화면 7가지 경우 확인)
 - **YouTube는 Trusted Types를 써서 `innerHTML` 대입이 막힌다.** DOM은 `createElement`로 만든다.
 - **YouTube는 페이지 CSP 때문에 blob URL로 AudioWorklet 모듈을 불러올 수 없다.**
 
 ## 설계 요점
+
 - 영상과 소리는 같은 `PlaybackClock`을 쓴다. 이 시계는 일시정지·버퍼링·탐색·탭 숨김 중에는 멈춘다. 100ms마다 스스로 확인해서, 300ms 넘게 확인하지 못했으면 그 구간을 잘라낸다. 소리는 잘라낸 길이만큼 뒤이어 들어오는 소리를 버린다.
 - 링 버퍼는 키프레임 단위(GOP)로 버리므로 꺼낸 데이터는 항상 키프레임으로 시작한다. 키프레임은 1초마다 강제한다.
 - 출력 해상도는 세션 시작 때 정한다 (짧은 변 `outputShortSide`). MP4 영상 트랙 하나에서 해상도를 바꾸기 어려우므로, 원본 해상도가 바뀌어도 프레임을 그 크기로 맞춰 그린다.

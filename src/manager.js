@@ -1,6 +1,6 @@
 import { loadConfig } from './config.js';
 import { findTargetVideo } from './detector.js';
-import { ReplaySession } from './replay-session.js';
+import { ReplaySession, precheck } from './replay-session.js';
 
 const TAG = '[ReplayRecorder]';
 const MIN_SIZE = 160; // 이보다 작은 영상(미리보기, 광고 썸네일 등)은 무시
@@ -19,7 +19,28 @@ export function failureReason(e) {
 }
 
 /**
+ * 지금 소스로 녹화할 수 있는지 녹화를 시작하지 않고 확인한다 (대기 중에 "녹화 불가"를 미리 보여 주려고).
+ * 프레임을 한 장 만들어 보고 바로 닫는다. 교차 출처 영상이면 SecurityError가 난다.
+ * @returns {string | null} 녹화 불가 이유
+ */
+function probe(video) {
+  const blocked = precheck(video);
+  if (blocked) return blocked;
+  try {
+    new VideoFrame(video).close();
+  } catch (e) {
+    // 아직 그릴 프레임이 없을 때 나는 오류(InvalidStateError 등)는 녹화를 시작할 때 다시 드러난다
+    if (e?.name === 'SecurityError') return failureReason(e);
+  }
+  return null;
+}
+
+/**
  * 어떤 video를 녹화할지 정하고 세션을 관리한다. 한 번에 세션 하나만 돌린다.
+ *
+ * 녹화 켜기(armed): 수동 사이트는 꺼진 채(대기) 시작해 arm()으로 켜고, 자동 사이트는 켜진 채 시작한다 (sites.js).
+ * 꺼져 있어도 녹화 대상은 골라 두고(스크린샷·단축키·버튼 상태에 씀), 녹화할 수 있는지 미리 확인한다 (probe).
+ * disarm()은 녹화를 멈추되 버퍼를 남긴다(held). 저장처럼 소리가 영상 끝까지 들어오길 최대 1초 기다려 끝을 맞춘다 (ReplaySession.finish). 남긴 버퍼는 저장하거나, 다시 녹화를 켜거나, 대상·소스가 바뀌면 비운다.
  *
  * 대상 전환 규칙: 새로 재생된 video가 지금 대상보다 크거나, 지금 대상이 끝났거나 DOM에서 빠졌을 때만 바꾼다.
  * (YouTube 썸네일 미리보기 같은 작은 영상 때문에 버퍼를 잃지 않도록)
@@ -33,14 +54,17 @@ export function failureReason(e) {
  */
 export class ReplayManager {
   /**
-   * @param {{ getConfig?: () => object, onUnavailable?: (video: HTMLVideoElement, reason: string) => void }} [opts]
-   *   onUnavailable: 대상 영상을 녹화할 수 없다고 판단했을 때 (같은 소스에 한 번)
+   * @param {{ getConfig?: () => object, onUnavailable?: (video: HTMLVideoElement, reason: string) => void, mode?: 'manual' | 'auto' }} [opts]
+   *   onUnavailable: 녹화를 켠 상태에서 대상 영상을 녹화할 수 없다고 판단했을 때 (같은 소스에 한 번)
+   *   mode: 'auto'면 녹화를 켠 채 시작한다 (사이트별 설정)
    */
-  constructor({ getConfig = loadConfig, onUnavailable } = {}) {
+  constructor({ getConfig = loadConfig, onUnavailable, mode = 'manual' } = {}) {
     this.getConfig = getConfig;
     this.onUnavailable = onUnavailable;
-    this.target = null; // 녹화 대상 video (소스 교체 중에는 세션 없이 대상만 유지)
+    this.armed = mode === 'auto';
+    this.target = null; // 녹화 대상 video (녹화를 껐거나 소스 교체 중에는 세션 없이 대상만 유지)
     this.session = null;
+    this.held = null; // 녹화를 중단하고 버퍼를 남긴 세션
     this.failed = new WeakMap(); // 지금 소스로는 녹화가 불가능한 video → 이유 (교차 출처, DRM 등)
     this.stats = { sourceChanges: 0, hiddenStops: 0 };
   }
@@ -52,6 +76,11 @@ export class ReplayManager {
     }, true);
     document.addEventListener('loadstart', (e) => {
       if (e.target instanceof HTMLVideoElement) this.#onSourceChange(e.target);
+    }, true);
+    // 녹화 중이면 세션이 직접 받는다. 녹화하지 않을 때도 녹화 불가로 표시해 두려고 받는다
+    document.addEventListener('encrypted', (e) => {
+      const v = e.target;
+      if (v instanceof HTMLVideoElement && this.session?.video !== v && !this.failed.has(v)) this.#markFailed(v, 'DRM(저작권 보호) 영상');
     }, true);
     document.addEventListener('visibilitychange', () => this.#onVisibility());
     const initial = findTargetVideo();
@@ -65,12 +94,82 @@ export class ReplayManager {
     if (this.session?.video === video) return;
     const cur = this.target;
     if (cur && cur !== video && cur.isConnected && !cur.ended && area(cur) >= area(video)) return;
-    this.#startFor(video);
+    if (this.armed) this.#startFor(video);
+    else this.#choose(video);
+  }
+
+  /** 녹화를 켜지 않은 채 대상으로 고르고, 녹화할 수 있는지 미리 본다 */
+  #choose(video) {
+    if (this.target !== video) this.#dropHeld();
+    this.target = video;
+    const reason = probe(video);
+    if (reason) this.#markFailed(video, reason);
+  }
+
+  #markFailed(video, reason) {
+    this.failed.set(video, reason);
+    console.warn(TAG, '이 영상은 녹화할 수 없음:', reason);
+    if (this.armed && this.target === video) this.onUnavailable?.(video, reason);
+  }
+
+  /**
+   * 녹화를 켠다. 남겨 둔 버퍼는 비운다.
+   * @param {HTMLVideoElement} [video] 녹화할 영상 (영상 위 버튼을 누른 영상). 없으면 지금 대상
+   * @returns {boolean} 켰는지 (녹화할 수 없는 영상이면 false)
+   */
+  arm(video = this.target) {
+    if (this.armed) return true;
+    if (video) {
+      // 재생 전이라 미리 확인하지 못한 영상도 여기서 본다
+      const reason = this.failed.get(video) ?? (video.videoWidth ? probe(video) : null);
+      if (reason) {
+        this.target = video;
+        if (!this.failed.has(video)) this.#markFailed(video, reason);
+        return false;
+      }
+    }
+    this.armed = true;
+    this.#dropHeld();
+    console.log(TAG, '녹화를 켬');
+    if (!video) return true; // 영상이 재생되면 consider()가 시작한다
+    this.target = video;
+    if (video.isConnected && video.videoWidth && !document.hidden) this.#startFor(video);
+    return true;
+  }
+
+  /**
+   * 녹화를 끈다. 녹화한 것이 있으면 버퍼를 남겨 저장할 수 있게 한다.
+   * @returns {boolean} 버퍼를 남겼는지
+   */
+  disarm() {
+    if (!this.armed) return false;
+    this.armed = false;
+    const s = this.session;
+    this.session = null;
+    console.log(TAG, '녹화를 끔');
+    if (!s) return false;
+    if (s.state !== 'recording') {
+      s.stop('녹화를 중단함');
+      return false;
+    }
+    // 저장할 때처럼 소리가 영상 끝까지 들어오길 잠깐(최대 1초) 기다려 끝을 맞춘 뒤 남긴다
+    this.held = s;
+    s.finish('녹화를 중단함').then(() => {
+      if (this.held === s && !s.hasKept) this.held = null;
+    });
+    return true;
+  }
+
+  #dropHeld() {
+    this.held?.release();
+    this.held = null;
   }
 
   #onSourceChange(video) {
     this.failed.delete(video); // 소스가 바뀌었으니 다시 시도해 볼 수 있다
-    if (this.target !== video || !this.session) return;
+    if (this.target !== video) return;
+    this.#dropHeld();
+    if (!this.session) return;
     this.stats.sourceChanges++;
     console.log(TAG, '영상 소스가 바뀜 → 버퍼를 비우고 새 영상이 재생되면 다시 녹화');
     this.session.stop('영상 소스가 바뀜');
@@ -87,7 +186,7 @@ export class ReplayManager {
       return;
     }
     const video = this.target;
-    if (video && !this.session && video.isConnected && !video.paused && !video.ended && video.videoWidth) {
+    if (this.armed && video && !this.session && video.isConnected && !video.paused && !video.ended && video.videoWidth) {
       console.log(TAG, '탭이 다시 보임 → 새로 녹화');
       this.#startFor(video);
     }
@@ -95,14 +194,13 @@ export class ReplayManager {
 
   #startFor(video) {
     this.session?.stop('녹화 대상 영상이 바뀜');
+    this.#dropHeld();
     this.target = video;
     const session = new ReplaySession(video, this.getConfig(), {
       onFatal: (e) => {
-        const reason = failureReason(e);
-        this.failed.set(video, reason);
         if (this.session === session) this.session = null;
-        console.warn(TAG, '이 영상은 녹화할 수 없음:', reason, e);
-        if (this.target === video) this.onUnavailable?.(video, reason);
+        console.warn(TAG, '녹화 오류', e);
+        this.#markFailed(video, failureReason(e));
       },
     });
     this.session = session;
@@ -112,10 +210,10 @@ export class ReplayManager {
     });
   }
 
-  /** 설정이 바뀌면 지금 영상으로 세션을 다시 시작한다 (버퍼는 비워짐) */
+  /** 설정이 바뀌면 지금 영상으로 세션을 다시 시작한다 (버퍼는 비워짐). 녹화를 껐으면 아무것도 안 함 */
   restart() {
     const video = this.target;
-    if (!video) return;
+    if (!video || !this.armed) return;
     this.session?.stop('설정이 바뀌어 녹화를 다시 시작함');
     this.session = null;
     if (video.videoWidth && !document.hidden) this.#startFor(video);
@@ -136,12 +234,18 @@ export class ReplayManager {
     return false;
   }
 
-  /** 영상 위 표시용 간단한 상태 */
+  /**
+   * 영상 위 표시용 간단한 상태. armed: 녹화를 켰는지.
+   * state: recording·starting(세션) | finishing(중단하며 끝을 맞추는 중)·stopped(중단하고 버퍼를 남김) | unavailable | waiting(켰지만 세션 없음) | idle(꺼짐) | none
+   */
   brief() {
-    if (this.session) return this.session.brief();
+    const armed = this.armed;
+    if (this.session) return { ...this.session.brief(), armed };
     const reason = this.unavailableReason;
-    if (reason) return { state: 'unavailable', reason };
-    return { state: this.target ? 'waiting' : 'none' };
+    if (reason) return { state: 'unavailable', reason, armed };
+    if (this.held) return { ...this.held.brief(), armed };
+    if (!armed) return { state: this.target ? 'idle' : 'none', armed };
+    return { state: this.target ? 'waiting' : 'none', armed };
   }
 
   /** 대상 영상을 녹화할 수 없으면 그 이유 */
@@ -153,19 +257,36 @@ export class ReplayManager {
     return this.session?.state === 'recording';
   }
 
+  /** 저장할 것이 있는지 (녹화 중이거나, 중단하고 남긴 버퍼) */
+  get canSave() {
+    return this.recording || !!this.held;
+  }
+
+  /** 녹화 중이면 최근 seconds초를 저장한다. 중단하고 남긴 버퍼면 저장한 뒤 비운다 */
   async exportMp4(seconds) {
-    if (!this.session || this.session.state !== 'recording') {
-      if (this.unavailableReason) throw new Error(`이 영상은 녹화할 수 없음 - ${this.unavailableReason}`);
-      if (this.target && !this.session && document.hidden) throw new Error('탭이 숨겨져 녹화를 멈춤');
-      throw new Error(this.target && !this.session ? '새 영상의 녹화를 준비 중' : '녹화 중인 영상이 없음');
+    if (this.recording) return this.session.exportMp4(seconds);
+    const held = this.held;
+    if (held) {
+      await held.finished; // 중단 직후면 끝을 맞출 때까지 기다린다
+      if (!held.hasKept) throw new Error('남은 녹화가 없음');
+      const result = await held.exportMp4(seconds);
+      if (this.held === held) this.#dropHeld();
+      return result;
     }
-    return this.session.exportMp4(seconds);
+    if (this.unavailableReason) throw new Error(`이 영상은 녹화할 수 없음 - ${this.unavailableReason}`);
+    if (!this.armed) throw new Error('녹화하고 있지 않음');
+    if (this.target && !this.session && document.hidden) throw new Error('탭이 숨겨져 녹화를 멈춤');
+    if (this.session) throw new Error('녹화를 준비 중');
+    throw new Error(this.target ? '새 영상의 녹화를 준비 중' : '녹화 중인 영상이 없음');
   }
 
   status() {
-    const base = { sourceChanges: this.stats.sourceChanges, hiddenStops: this.stats.hiddenStops };
+    const base = { armed: this.armed, sourceChanges: this.stats.sourceChanges, hiddenStops: this.stats.hiddenStops };
     if (this.session) return { ...base, ...this.session.status() };
     const reason = this.unavailableReason;
-    return { ...base, state: reason ? `녹화 불가 - ${reason}` : this.target ? '새 영상 대기 중' : '녹화 대상 없음' };
+    if (reason) return { ...base, state: `녹화 불가 - ${reason}` };
+    if (this.held) return { ...base, ...this.held.status(), state: '중단 (버퍼 남김)' };
+    if (!this.armed) return { ...base, state: '대기 (녹화 꺼짐)' };
+    return { ...base, state: this.target ? '새 영상 대기 중' : '녹화 대상 없음' };
   }
 }

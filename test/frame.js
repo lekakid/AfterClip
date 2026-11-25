@@ -16,7 +16,7 @@ const bus = { send: (m) => bc.postMessage(m), listen: (fn) => bc.addEventListene
 const cfg = { ...DEFAULTS };
 // ?passive=1 : 지원 사이트가 아닌 최상위 흉내 (녹화하지 않고 iframe만 돕는다, main.js 참고)
 const PASSIVE = params.has('passive');
-const manager = new ReplayManager({ getConfig: () => cfg });
+const manager = new ReplayManager({ getConfig: () => cfg, mode: params.get('mode') ?? 'auto' });
 if (!PASSIVE) manager.init();
 window.__topConnects = 0;
 // iframe이 보낸 파일을 최상위가 저장한 기록 (실제로 내려받지는 않는다)

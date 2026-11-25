@@ -4,17 +4,18 @@ import { createApp } from './app.js';
 import { downloadBuffer } from './exporter.js';
 import { createFrameBridge, createTopBridge } from './frames.js';
 import { ReplayManager } from './manager.js';
-import { isSupportedHost, normalizeDisabled } from './sites.js';
+import { normalizeSiteModes, siteModeOf } from './sites.js';
 
 const TAG = '[ReplayRecorder]';
 // 빌드 시각이 붙은 버전 (vite.config.js에서 주입). 로그로 어느 빌드가 돌고 있는지 확인한다.
 // 디버그 빌드는 뒤에 '-debug'를 붙여 로그에서 구별한다 (@version에는 붙이지 않음)
 const VERSION = (typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : 'dev') + (__DEBUG_BUILD__ ? '-debug' : '');
 const IS_TOP = window.top === window.self;
-// 스크립트는 모든 페이지에서 돌고, 기능은 지원 사이트(sites.js) 중 설정에서 끄지 않은 곳에서만 켠다.
-// 끄기·켜기는 페이지를 새로 불러오면 반영된다
-const loadDisabledSites = () => normalizeDisabled(GM_getValue('disabledSites', []));
-const SUPPORTED = isSupportedHost(location.hostname, loadDisabledSites());
+// 스크립트는 모든 페이지에서 돌고, 기능은 지원 사이트(sites.js) 중 설정에서 '사용 안 함'으로 두지 않은 곳에서만 켠다.
+// 사이트별 동작(사용 안 함·수동·자동)은 페이지를 새로 불러오면 반영된다
+const loadSiteModes = () => normalizeSiteModes(GM_getValue('siteModes', {}));
+const SITE_MODE = siteModeOf(location.hostname, loadSiteModes());
+const SUPPORTED = !!SITE_MODE && SITE_MODE !== 'off';
 
 // 프레임 사이 명령 통로 (frames.js 참고). 페이지가 읽거나 쓸 수 없는 GM 저장소를 쓴다
 const bus = {
@@ -31,9 +32,9 @@ const bus = {
  */
 function start() {
   const passive = !SUPPORTED;
-  if (SUPPORTED) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`);
+  if (SUPPORTED) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`, SITE_MODE === 'auto' ? '자동 녹화' : '수동 녹화');
 
-  const manager = new ReplayManager();
+  const manager = new ReplayManager({ mode: SITE_MODE === 'auto' ? 'auto' : 'manual' });
   if (!passive) manager.init();
 
   let connected = !passive;
@@ -70,9 +71,9 @@ function start() {
     // 영상 위 버튼 줄 위치: 사이트(프레임의 호스트)별
     loadPositions: () => GM_getValue('overlayPositions', {}),
     savePositions: (map) => GM_setValue('overlayPositions', map),
-    // 사이트별 켜기/끄기 (설정 창)
-    loadDisabledSites,
-    saveDisabledSites: (ids) => GM_setValue('disabledSites', normalizeDisabled(ids)),
+    // 사이트별 동작 (설정 창)
+    loadSiteModes,
+    saveSiteModes: (modes) => GM_setValue('siteModes', normalizeSiteModes(modes)),
   });
   if (!IS_TOP) frameBridge = createFrameBridge({ bus, manager, app });
 

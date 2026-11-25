@@ -2,7 +2,7 @@ import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, autoBitr
 import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
-import { SITES, siteOf } from '../sites.js';
+import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, normalizeSiteModes, siteOf } from '../sites.js';
 
 /**
  * 설정 창. 화면 가운데에 뜨고, 저장하면 onSave(새 설정)를 부른다.
@@ -32,11 +32,12 @@ const CSS = `
   button.secondary { background: rgba(255,255,255,.14); }
   h3 { font-size: 13px; font-weight: 600; color: #ccc; margin: 16px 0 6px; display: flex; gap: 8px; align-items: baseline; }
   h3 .hint { font-weight: 400; }
-  .sites { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
-  .sites label { display: flex; gap: 6px; align-items: center; min-width: 0; color: #ddd; }
-  .sites label.off { color: #888; }
+  .sites { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+  .sites label { display: flex; gap: 6px; align-items: center; justify-content: space-between; min-width: 0; color: #ddd; }
+  .sites label.off span { color: #888; }
   .sites label.here { font-weight: 600; }
   .sites span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sites select { flex: none; padding: 1px 4px; font-weight: 400; }
 `;
 
 const sideLabel = (s) => `${s}p`;
@@ -48,10 +49,10 @@ let open = null; // 이미 열린 창이 있으면 다시 열지 않는다
 export const isSettingsOpen = () => !!open;
 
 /**
- * @param {{ config: object, disabledSites?: string[], onSave: (next: object, disabledSites: string[]) => void }} opts
- *   disabledSites: 끈 사이트 id 목록 (sites.js). onSave에 새 목록을 SITES 순서로 넘긴다
+ * @param {{ config: object, siteModes?: object, onSave: (next: object, siteModes: object) => void }} opts
+ *   siteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). onSave에 모든 사이트의 새 동작을 넘긴다
  */
-export function openSettings({ config, disabledSites = [], onSave }) {
+export function openSettings({ config, siteModes = {}, onSave }) {
   if (open) return open.focus();
   const layer = createLayer('replay-recorder-settings', { hostCss: 'inset:0;', css: CSS, isolate: true });
 
@@ -59,10 +60,11 @@ export function openSettings({ config, disabledSites = [], onSave }) {
   const side = el('select', {}, ...SHORT_SIDES.map((s) => el('option', { value: s, textContent: sideLabel(s) })));
   side.value = String(config.outputShortSide); // loadConfig가 지원하는 값으로 맞춰 둔다
   const sizeHint = el('div', { className: 'hint' });
-  // 단축키 칸 둘. 다른 칸과 같은 조합은 받지 않는다
-  const saveKey = hotkeyField(config.hotkey, () => shotKey, '녹화 저장');
-  const shotKey = hotkeyField(config.screenshotHotkey, () => saveKey, '스크린샷');
-  const listening = () => saveKey.listening || shotKey.listening;
+  // 단축키 칸 셋. 다른 칸과 같은 조합은 받지 않는다
+  const saveKey = hotkeyField(config.hotkey, () => [recKey, shotKey], '녹화 저장');
+  const recKey = hotkeyField(config.recordHotkey, () => [saveKey, shotKey], '녹화 시작/중단');
+  const shotKey = hotkeyField(config.screenshotHotkey, () => [saveKey, recKey], '스크린샷');
+  const listening = () => saveKey.listening || recKey.listening || shotKey.listening;
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
   const overlay = el('input', { type: 'checkbox', checked: config.showOverlay });
   const shotSound = el('input', { type: 'checkbox', checked: config.screenshotSound });
@@ -72,14 +74,16 @@ export function openSettings({ config, disabledSites = [], onSave }) {
     el('option', { value: 'clipboard', textContent: '클립보드에 복사' }));
   shotTarget.value = config.screenshotTarget;
 
-  // 사이트별 켜기/끄기. 이 창을 띄운 페이지의 사이트는 굵게 표시한다
+  // 사이트별 동작 (사용 안 함·수동·자동). 이 창을 띄운 페이지의 사이트는 굵게 표시한다
   const here = siteOf(location.hostname)?.id;
+  const modes = normalizeSiteModes(siteModes);
   const siteBoxes = SITES.map((site) => {
-    const box = el('input', { type: 'checkbox', checked: !disabledSites.includes(site.id) });
-    const label = el('label', { title: site.hosts.join(', ') }, box,
-      el('span', { textContent: site.id === here ? `${site.name} (이 사이트)` : site.name }));
+    const box = el('select', {}, ...SITE_MODES.map((m) => el('option', { value: m, textContent: SITE_MODE_LABELS[m] })));
+    box.value = modes[site.id];
+    const label = el('label', { title: `${site.name}\n${site.hosts.join(', ')}` },
+      el('span', { textContent: site.id === here ? `${site.name} (이 사이트)` : site.name }), box);
     label.classList.toggle('here', site.id === here);
-    const paint = () => label.classList.toggle('off', !box.checked);
+    const paint = () => label.classList.toggle('off', box.value === 'off');
     box.addEventListener('change', paint);
     paint();
     return { site, box, paint, label };
@@ -115,6 +119,7 @@ export function openSettings({ config, disabledSites = [], onSave }) {
       bufferSeconds: Math.round(clamp(Number(seconds.value), MIN_BUFFER_SECONDS, MAX_BUFFER_SECONDS, config.bufferSeconds)),
       outputShortSide: Number(side.value),
       hotkey: saveKey.value,
+      recordHotkey: recKey.value,
       screenshotHotkey: shotKey.value,
       audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
       showOverlay: overlay.checked,
@@ -124,12 +129,13 @@ export function openSettings({ config, disabledSites = [], onSave }) {
       debug: __DEBUG_BUILD__ ? debug.checked : config.debug,
     };
     close();
-    onSave(next, siteBoxes.filter((s) => !s.box.checked).map((s) => s.site.id));
+    onSave(next, Object.fromEntries(siteBoxes.map((s) => [s.site.id, s.box.value])));
   };
   const reset = () => {
     seconds.value = DEFAULTS.bufferSeconds;
     side.value = String(DEFAULTS.outputShortSide);
     saveKey.set(DEFAULTS.hotkey);
+    recKey.set(DEFAULTS.recordHotkey);
     shotKey.set(DEFAULTS.screenshotHotkey);
     offset.value = DEFAULTS.audioOffsetMs;
     overlay.checked = DEFAULTS.showOverlay;
@@ -137,7 +143,7 @@ export function openSettings({ config, disabledSites = [], onSave }) {
     shotSound.checked = DEFAULTS.screenshotSound;
     debug.checked = DEFAULTS.debug;
     for (const s of siteBoxes) {
-      s.box.checked = true;
+      s.box.value = DEFAULT_SITE_MODE;
       s.paint();
     }
     refreshHints();
@@ -147,7 +153,8 @@ export function openSettings({ config, disabledSites = [], onSave }) {
     el('h2', { textContent: 'ReplayRecorder 설정' }),
     row('저장 길이 (초)', seconds, el('div', { className: 'hint', textContent: `${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)` })),
     row('출력 해상도', side, sizeHint),
-    row('녹화 저장 단축키', saveKey.box, saveKey.hint),
+    row('녹화 저장 단축키', saveKey.box, saveKey.hint, el('div', { className: 'hint', textContent: '녹화 중인 영상 위에서만' })),
+    row('시작/중단 단축키', recKey.box, recKey.hint, el('div', { className: 'hint', textContent: '마우스 아래 영상. 중단해도 남은 녹화는 버튼으로 저장' })),
     row('소리 싱크 보정 (ms)', offset, el('div', { className: 'hint', textContent: '+면 소리를 늦게, -면 빠르게' })),
     row('스크린샷', shotTarget, el('div', { className: 'hint', textContent: '버튼을 Ctrl+클릭하면 반대로 동작' })),
     row('셔터음', el('label', {}, shotSound, ' 켜기')),
@@ -155,9 +162,9 @@ export function openSettings({ config, disabledSites = [], onSave }) {
     row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), el('div', { className: 'hint', textContent: `끄면 ${REVEAL_KEY}를 눌러야 보임` })),
     // 디버그 모드는 디버그 빌드에만 있다 (배포 빌드에는 MP4 재분석 기능이 없음)
     __DEBUG_BUILD__ ? row('디버그 모드', el('label', {}, debug, ' 켜기'), el('div', { className: 'hint', textContent: '저장 뒤 진단 로그 복사' })) : null,
-    el('h3', {}, '사용할 사이트', el('span', { className: 'hint', textContent: '끈 사이트에서는 녹화·버튼·단축키가 동작하지 않음' })),
+    el('h3', {}, '사이트별 동작', el('span', { className: 'hint', textContent: '수동: 시작 버튼으로 녹화 · 자동: 재생하면 바로 녹화' })),
     el('div', { className: 'sites' }, ...siteBoxes.map((s) => s.label)),
-    el('p', { className: 'note', textContent: '해상도나 싱크 보정을 바꾸면 녹화를 처음부터 다시 시작합니다. 사이트 켜기·끄기는 페이지를 새로 불러오면 반영됩니다.' }),
+    el('p', { className: 'note', textContent: '해상도나 싱크 보정을 바꾸면 녹화를 처음부터 다시 시작합니다. 사이트별 동작은 페이지를 새로 불러오면 반영됩니다. 사용 안 함으로 둔 사이트에서는 녹화·버튼·단축키가 동작하지 않습니다.' }),
     el('div', { className: 'buttons' },
       el('button', { className: 'secondary', textContent: '기본값', type: 'button', onclick: reset }),
       el('span', { className: 'space' }),
@@ -179,10 +186,10 @@ export function openSettings({ config, disabledSites = [], onSave }) {
 /**
  * 단축키 입력 칸: 누른 뒤 키 조합을 누르면 바뀐다. Esc는 취소, '끄기'는 빈 값.
  * @param {string} initial
- * @param {() => { value: string }} other 같은 조합을 고를 수 없는 다른 칸
+ * @param {() => { value: string, otherName: string }[]} others 같은 조합을 고를 수 없는 다른 칸들
  * @param {string} otherName 겹칠 때 알려 줄 이 칸의 이름 (다른 칸에서 본 이름)
  */
-function hotkeyField(initial, other, otherName) {
+function hotkeyField(initial, others, otherName) {
   let value = initial;
   const input = el('input', { className: 'hkey', readOnly: true, title: '누른 뒤 원하는 키 조합을 누르세요' });
   const clear = el('button', { className: 'secondary', textContent: '끄기', type: 'button' });
@@ -225,8 +232,8 @@ function hotkeyField(initial, other, otherName) {
     } else {
       const k = hotkeyFromEvent(e);
       if (!k) return; // 수정 키만 누른 상태
-      const o = other();
-      if (k === o.value) {
+      const o = others().find((f) => f.value === k);
+      if (o) {
         hint.textContent = `${hotkeyLabel(k)}는 ${o.otherName} 단축키로 쓰는 중`;
         hint.hidden = false;
         return; // 계속 기다린다

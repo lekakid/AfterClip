@@ -11,7 +11,7 @@ import { primeShutter } from './ui/shutter.js';
 const TAG = '[ReplayRecorder]';
 
 /**
- * 사용자 기능(저장, 스크린샷, 단축키, 영상 위 버튼, 설정 창)을 녹화 관리자에 잇는다.
+ * 사용자 기능(녹화 시작/중단, 저장, 스크린샷, 단축키, 영상 위 버튼, 설정 창)을 녹화 관리자에 잇는다.
  * GM API는 여기서 쓰지 않고 넘겨받는다 (시험 페이지에서도 그대로 쓰기 위해).
  *
  * @param {{ manager: import('./manager.js').ReplayManager, version: string,
@@ -20,35 +20,37 @@ const TAG = '[ReplayRecorder]';
  *           onConfigApplied?: (cfg: object) => void, onSaved?: (result: object) => void,
  *           delegate?: (kind: 'save') => boolean, remoteSettings?: () => Promise<boolean>,
  *           settingsInFrame?: (iframe: HTMLIFrameElement) => boolean, passive?: boolean,
- *           hoveredFrame?: () => boolean, delegateHovered?: (kind: 'save') => boolean,
+ *           hoveredFrame?: (kind: 'save' | 'toggle' | 'shot') => boolean, delegateHovered?: (kind: 'save' | 'toggle') => boolean,
            shotHovered?: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
            shotCopied?: (frameId: string) => boolean,
  *           loadPositions?: () => object, savePositions?: (map: object) => void,
- *           loadDisabledSites?: () => string[], saveDisabledSites?: (ids: string[]) => void }} deps
+ *           loadSiteModes?: () => object, saveSiteModes?: (modes: object) => void }} deps
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
  *   remoteSettings: (iframe) 설정 창을 최상위 프레임에 띄워 달라고 한다. 넘겼으면 true, 못 넘겼으면 이 프레임에 띄운다
  *   settingsInFrame: (최상위) 전체 화면인 iframe에 설정 창을 띄우라고 한다. 그 iframe에 스크립트가 있어 넘겼으면 true
  *   passive: 지원 사이트가 아닌 최상위 (녹화하지 않고 iframe만 돕는다). 영상 위 버튼을 띄우지 않는다
- *   hoveredFrame/delegateHovered: (최상위) 마우스가 녹화 중인 iframe 영상 위에 있는지, 그 iframe에 일을 넘긴다
+ *   hoveredFrame/delegateHovered: (최상위) 마우스가 iframe의 녹화 대상 영상 위에 있는지, 그 iframe에 일을 넘긴다.
+ *     'save'는 그 iframe이 녹화 중일 때만 (녹화 저장 단축키는 녹화 중일 때만 동작)
  *     단축키는 마우스가 녹화 대상 영상(이 프레임의 것이나 iframe의 것) 위에 있을 때만 가로챈다 (그 밖에는 브라우저의 Ctrl+S 그대로)
  *   shotHovered: (최상위) 마우스 아래 iframe 영상의 PNG를 받는다. 그런 iframe이 없으면 null
  *   shotCopied: (최상위) 그 iframe에 복사했다고 알려 iframe 영상 구석에 알림을 띄우게 한다. 못 알렸으면 false
  *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
- *   loadDisabledSites/saveDisabledSites: 설정에서 끈 사이트 id 목록 (sites.js). 바꾸면 페이지를 새로 불러올 때 반영
+ *   loadSiteModes/saveSiteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). 바꾸면 페이지를 새로 불러올 때 반영
  */
 export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied,
-  loadPositions = () => ({}), savePositions = () => {}, loadDisabledSites = () => [], saveDisabledSites = () => {} }) {
+  loadPositions = () => ({}), savePositions = () => {}, loadSiteModes = () => ({}), saveSiteModes = () => {} }) {
   let config = loadConfig();
   let saving = false;
   let positions = loadPositions();
 
-  // 녹화할 수 없는 영상이면 한 번 알린다 (영상 위 버튼에도 "녹화 불가"로 표시됨)
+  // 녹화를 켠 영상을 녹화할 수 없으면 한 번 알린다 (영상 위 버튼에도 "녹화 불가"로 표시됨)
   manager.onUnavailable = (_video, reason) => toast(`이 영상은 녹화할 수 없음\n${reason}`, { error: true, duration: 8000 });
 
   const overlay = new Overlay({
     getTarget: () => manager.target,
     getBrief: () => manager.brief(),
     getConfig: () => config,
+    onToggle: (video) => toggle(video),
     onSave: () => save(),
     onScreenshot: (video, opts) => screenshot(video, opts),
     onSettings: () => showSettings(),
@@ -65,15 +67,26 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   // 숨김 설정이어도 Shift를 누르면 뜬다 (Tampermonkey 메뉴가 없는 환경에서도 설정 창을 열 수 있게)
   overlay.setRevealOnly(!config.showOverlay);
   overlay.setEnabled(!passive);
-  const pointer = trackPointer(() => (passive ? null : manager.target));
-  // 마우스가 이 프레임의 녹화 대상 영상 위면 여기서 저장하고, 녹화 중인 iframe 영상 위면 그 iframe에 넘긴다
+  const pointer = trackPointer(() => (passive ? null : manager.target), !passive);
+  // 녹화 저장: 마우스가 녹화 중인 이 프레임의 영상 위면 여기서 저장하고, 녹화 중인 iframe 영상 위면 그 iframe에 넘긴다.
+  // 녹화 중이 아니면 가로채지 않는다 (중단하고 남긴 녹화는 버튼으로만 저장)
+  const saveHere = () => pointer.onTarget() && manager.recording;
   bindHotkey(
-    () => (pointer.onTarget() || hoveredFrame?.() ? config.hotkey : ''),
-    () => (pointer.onTarget() ? save() : delegateHovered?.('save')),
+    () => (saveHere() || hoveredFrame?.('save') ? config.hotkey : ''),
+    () => (saveHere() ? save() : delegateHovered?.('save')),
+  );
+  // 녹화 시작/중단: 마우스 아래 영상 (iframe 영상이면 그 iframe에 넘긴다)
+  bindHotkey(
+    () => (pointer.videoUnder() || hoveredFrame?.('toggle') ? config.recordHotkey : ''),
+    () => {
+      const v = pointer.videoUnder();
+      if (v) toggle(v);
+      else delegateHovered?.('toggle');
+    },
   );
   // 스크린샷 단축키는 설정(screenshotTarget)과 관계없이 항상 클립보드에 넣는다. 글자를 선택해 두었으면 원래 복사
   bindHotkey(
-    () => (pointer.onTarget() || hoveredFrame?.() ? config.screenshotHotkey : ''),
+    () => (pointer.onTarget() || hoveredFrame?.('shot') ? config.screenshotHotkey : ''),
     () => (pointer.onTarget() ? hotkeyShot() : frameShot()),
     { passIf: hasTextSelection },
   );
@@ -117,10 +130,25 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     if (result === 'clipboard' && !shotCopied?.(pending.frameId)) toast(SHOT_COPIED);
   }
 
+  /**
+   * 녹화를 켜거나 끈다. 끄면 녹화한 것을 남겨 저장할 수 있게 한다 (저장하거나 다시 켜면 비워짐).
+   * @param {HTMLVideoElement} [video] 켤 때 녹화할 영상. 없으면 지금 대상
+   */
+  function toggle(video = manager.target) {
+    if (manager.armed) {
+      const kept = manager.disarm();
+      toast(kept ? '녹화를 중단함\n남은 녹화는 저장 버튼으로 저장할 수 있음' : '녹화를 중단함');
+    } else if (manager.arm(video ?? undefined)) {
+      toast('녹화를 시작함');
+    } else {
+      toast(`이 영상은 녹화할 수 없음\n${manager.unavailableReason ?? ''}`, { error: true });
+    }
+  }
+
   /** @param {{ title?: string }} [opts] title: 파일 이름에 쓸 제목 (iframe에서는 최상위 페이지 제목을 받는다) */
   async function save({ title } = {}) {
     if (saving) return;
-    if (!manager.recording && delegate?.('save')) return; // 녹화 중인 iframe이 없으면 아래에서 이유를 알린다
+    if (!manager.canSave && delegate?.('save')) return; // 녹화 중인 iframe이 없으면 아래에서 이유를 알린다
     saving = true;
     overlay.setSaving(true);
     try {
@@ -287,23 +315,24 @@ ${e.message}`, { error: true });
       fs = null;
     }
     if (!fs && !local && (await remoteSettings?.())) return;
-    const disabledBefore = loadDisabledSites();
+    const modesBefore = loadSiteModes();
     openSettings({
       config,
-      disabledSites: disabledBefore,
-      onSave: (next, disabledSites) => {
+      siteModes: modesBefore,
+      onSave: (next, siteModes) => {
         const saved = saveConfig(next);
         const restarted = applyConfig(saved);
-        const sitesChanged = disabledSites.join() !== disabledBefore.join();
-        if (sitesChanged) saveDisabledSites(disabledSites);
-        console.log(TAG, '설정 저장', saved, sitesChanged ? { disabledSites } : '');
-        toast(`${restarted ? '설정을 저장함. 녹화를 다시 시작함' : '설정을 저장함'}${sitesChanged ? '\n사이트 켜기·끄기는 페이지를 새로 불러오면 반영됨' : ''}`);
+        const sitesChanged = JSON.stringify(siteModes) !== JSON.stringify(modesBefore);
+        if (sitesChanged) saveSiteModes(siteModes);
+        console.log(TAG, '설정 저장', saved, sitesChanged ? { siteModes } : '');
+        toast(`${restarted ? '설정을 저장함. 녹화를 다시 시작함' : '설정을 저장함'}${sitesChanged ? '\n사이트별 동작은 페이지를 새로 불러오면 반영됨' : ''}`);
       },
     });
   }
 
   return {
     save,
+    toggle,
     /** 마우스가 녹화 대상 영상 위에 있는지와 그 변화 (iframe이 최상위에 알린다) */
     pointerOnTarget: () => pointer.onTarget(),
     onPointerTargetChange: (fn) => pointer.onChange(fn),
@@ -327,8 +356,9 @@ ${e.message}`, { error: true });
  * 문서에서 마지막 마우스 위치를 기억해, 그 위치가 영상(getVideo) 위인지 알려 준다.
  * 마우스가 창(또는 iframe) 밖으로 나가면 pointermove가 더 오지 않으므로 위치를 지운다.
  * @param {() => HTMLVideoElement | null} getVideo
+ * @param {boolean} anyVideo videoUnder()가 녹화 대상이 아닌 영상도 찾을지 (passive 최상위는 false)
  */
-function trackPointer(getVideo) {
+function trackPointer(getVideo, anyVideo) {
   let pos = null;
   let last = false;
   const listeners = new Set();
@@ -354,8 +384,23 @@ function trackPointer(getVideo) {
     pos = null;
     notify();
   }, { capture: true, passive: true });
+  /** 마우스 아래 영상. 녹화 대상을 먼저 보고, 없으면 보이는 영상 중 가장 작은 것 (위에 얹힌 쪽일 가능성이 큼) */
+  const videoUnder = () => {
+    if (onTarget()) return getVideo();
+    if (!pos || !anyVideo) return null;
+    let best = null;
+    let bestArea = Infinity;
+    for (const v of document.querySelectorAll('video')) {
+      const r = v.getBoundingClientRect();
+      if (r.width < MIN_VIDEO_W || r.height <= 0) continue;
+      if (pos.x < r.left || pos.x > r.right || pos.y < r.top || pos.y > r.bottom) continue;
+      if (r.width * r.height < bestArea) [best, bestArea] = [v, r.width * r.height];
+    }
+    return best;
+  };
   return {
     onTarget,
+    videoUnder,
     onChange(fn) {
       listeners.add(fn);
       last = onTarget();
@@ -364,4 +409,5 @@ function trackPointer(getVideo) {
 }
 
 const SHOT_COPIED = '스크린샷을 클립보드에 복사함';
+const MIN_VIDEO_W = 240; // 영상 위 버튼을 띄우는 가장 작은 폭 (ui/overlay.js)과 같게
 const shotError = (e) => (e.name === 'SecurityError' ? failureReason(e) : e.message);

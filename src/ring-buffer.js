@@ -114,6 +114,16 @@ export class ReplayBuffer {
     this.videoBytes = 0;
   }
 
+  /** t초 이후에 시작하는 소리를 버린다 (녹화를 끝낼 때 소리 끝을 영상 끝에 맞춘다) */
+  trimAudioAfter(t) {
+    let n = this.audio.length;
+    while (n > 0 && this.audio[n - 1].timestamp >= t) {
+      n--;
+      this.audioBytes -= this.audio[n].byteLength;
+    }
+    this.audio.length = n;
+  }
+
   clear() {
     this.gops = [];
     this.audio = [];

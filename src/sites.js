@@ -6,8 +6,11 @@
  * 설정 창을 최상위에 띄우고, iframe의 녹화본을 대신 저장하고, 메뉴·단축키를 그 iframe에 넘긴다 (main.js).
  * DRM 사이트(넷플릭스 등)는 녹화할 수 없어 넣지 않는다.
  *
- * 사이트는 설정 창에서 하나씩 끌 수 있다. 끈 사이트의 id 목록은 GM 저장소 `disabledSites`에 둔다 (main.js).
- * 끈 사이트는 목록에 없는 사이트처럼 다룬다. id는 저장소에 남으므로 바꾸지 않는다.
+ * 사이트마다 동작을 고른다 (설정 창, GM 저장소 `siteModes` = { [id]: 'off' | 'manual' | 'auto' }, main.js).
+ * - off(사용 안 함): 목록에 없는 사이트처럼 다룬다.
+ * - manual(수동, 기본): 녹화 대기 상태로 시작해 영상 위 시작 버튼이나 단축키로 녹화를 켠다.
+ * - auto(자동): 영상이 재생되면 바로 녹화한다.
+ * id는 저장소에 남으므로 바꾸지 않는다.
  */
 export const SITES = [
   // 국내
@@ -39,16 +42,22 @@ export function siteOf(hostname = location.hostname) {
   return SITES.find((s) => s.hosts.some((p) => hostMatches(host, p))) ?? null;
 }
 
+/** 사이트별 동작 (SITE_MODE_LABELS 순서로 설정 창에 보인다) */
+export const SITE_MODES = ['off', 'manual', 'auto'];
+export const SITE_MODE_LABELS = { off: '사용 안 함', manual: '수동', auto: '자동' };
+export const DEFAULT_SITE_MODE = 'manual';
+
 /**
- * 호스트가 SITES에 들고 꺼져 있지 않은지
- * @param {string[]} [disabled] 끈 사이트 id 목록
+ * 호스트의 사이트 동작. SITES에 없는 호스트면 null
+ * @param {object} [modes] 저장된 사이트별 동작
  */
-export function isSupportedHost(hostname = location.hostname, disabled = []) {
+export function siteModeOf(hostname = location.hostname, modes = {}) {
   const site = siteOf(hostname);
-  return !!site && !normalizeDisabled(disabled).includes(site.id);
+  return site ? normalizeSiteModes(modes)[site.id] : null;
 }
 
-/** 저장된 끈 사이트 목록을 지금 있는 id만 남긴 배열로 맞춘다 (값이 깨졌거나 없어진 사이트) */
-export function normalizeDisabled(value) {
-  return Array.isArray(value) ? SITES.map((s) => s.id).filter((id) => value.includes(id)) : [];
+/** 저장된 사이트별 동작을 모든 사이트의 { [id]: 동작 }으로 맞춘다 (없거나 깨진 값은 기본값) */
+export function normalizeSiteModes(value) {
+  const v = value && typeof value === 'object' ? value : {};
+  return Object.fromEntries(SITES.map((s) => [s.id, SITE_MODES.includes(v[s.id]) ? v[s.id] : DEFAULT_SITE_MODE]));
 }

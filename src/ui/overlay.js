@@ -2,7 +2,7 @@ import { createLayer, el } from './layer.js';
 import { hotkeyLabel } from './hotkey.js';
 
 /**
- * 마우스가 올라가 있는 영상의 오른쪽 위에 녹화 상태와 버튼(녹화 저장, 스크린샷, 설정)을 띄운다.
+ * 마우스가 올라가 있는 영상의 오른쪽 위에 녹화 상태와 버튼(녹화 시작/중단, 녹화 저장, 스크린샷, 설정)을 띄운다.
  * - 마우스가 영상 밖으로 나가면 바로 사라진다. 영상 위에서 움직임이 멈춰도 HIDE_MS 뒤 사라진다 (저장 중에는 계속 보임).
  * - 영상이 여럿이면 마우스 아래의 영상에만 뜬다. 녹화 대상이 아닌 영상에서는 스크린샷만 된다.
  * - 숨김 설정(revealOnly)이면 평소에는 뜨지 않고, REVEAL_KEY를 누른 채 영상 위에 마우스를 올리거나 영상 위에서 누르면 뜬다.
@@ -22,7 +22,7 @@ const MARGIN = 10; // 영상 가장자리와의 여백
 const FLASH_MS = 1200; // 스크린샷 결과(체크·X)를 버튼에 보여 주는 시간
 const NOTICE_MS = 1600; // 영상 구석 알림을 보여 주는 시간
 const NOTICE_GAP = 6; // 영상 구석 알림과 버튼 줄 자리 사이
-const BAR_SIZE = { w: 160, h: 32 }; // 버튼 줄을 아직 그린 적 없을 때 자리 계산에 쓰는 크기
+const BAR_SIZE = { w: 190, h: 32 }; // 버튼 줄을 아직 그린 적 없을 때 자리 계산에 쓰는 크기
 export const DEFAULT_POS = { x: 1, y: 0 }; // 오른쪽 위
 // 숨김 설정에서 버튼 줄을 불러내는 키. Alt는 놓을 때 브라우저 메뉴(Firefox 메뉴 막대, Chrome 메뉴 초점)가 잡히고,
 // Ctrl은 스크린샷 버튼의 Ctrl+클릭과 겹쳐서 Shift를 쓴다
@@ -43,6 +43,8 @@ const CSS = `
   button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
            color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 4px; cursor: pointer; }
   button.primary { background: #3a6ff7; }
+  button.rec { color: #f55; }
+  button.rec.on { color: #fff; background: #c63a3a; }
   button.done { background: #2a9d4b; }
   button.fail { background: #c63a3a; }
   button:disabled { opacity: .4; cursor: default; }
@@ -65,8 +67,12 @@ const NOTICE_CSS = `
 const ICONS = {
   // 끌기 손잡이: 점 여섯 개
   grip: [[2, 3], [8, 3], [2, 9], [8, 9], [2, 15], [8, 15]].map(([cx, cy]) => ['circle', { cx, cy, r: 1.6, fill: 'currentColor' }]),
-  // 녹화 저장: 원 안의 점 (녹화 버튼 모양)
+  // 녹화 시작: 원 안의 점 (녹화 버튼 모양)
   record: [['circle', { cx: 12, cy: 12, r: 8.5, fill: 'none', stroke: 'currentColor', 'stroke-width': 2 }], ['circle', { cx: 12, cy: 12, r: 4.5, fill: 'currentColor' }]],
+  // 녹화 중단: 네모
+  stop: [['rect', { x: 6.5, y: 6.5, width: 11, height: 11, rx: 1.5, fill: 'currentColor' }]],
+  // 녹화 저장: 아래 화살표와 받침
+  download: [['path', { d: 'M12 4v11M7 10.5l5 5 5-5M5 19.5h14', fill: 'none', stroke: 'currentColor', 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }]],
   // 스크린샷: 카메라
   camera: [
     ['path', { d: 'M4 8h3l1.6-2.4h6.8L17 8h3v11H4z', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linejoin': 'round' }],
@@ -102,14 +108,16 @@ const clamp01 = (v) => Math.min(1, Math.max(0, v));
 export class Overlay {
   /**
    * @param {{ getTarget: () => HTMLVideoElement | null, getBrief: () => object, getConfig: () => object,
-   *           onSave: () => void, onScreenshot: (video: HTMLVideoElement, opts: { invert: boolean }) => void, onSettings: () => void,
+   *           onToggle: (video: HTMLVideoElement) => void, onSave: () => void, onScreenshot: (video: HTMLVideoElement, opts: { invert: boolean }) => void, onSettings: () => void,
    *           getPosition?: () => ({ x: number, y: number } | null), setPosition?: (pos: { x: number, y: number } | null) => void }} deps
-   *   getTarget: 녹화 중인 영상. 이 영상 위에서만 녹화 상태와 저장 버튼이 쓰인다
+   *   getTarget: 녹화 대상 영상. 이 영상 위에서만 녹화 상태와 저장 버튼이 쓰인다
+   *   getBrief: 녹화 상태 (manager.brief()). armed: 녹화를 켰는지
+   *   onToggle: 녹화를 켜거나 끈다. 켤 때는 버튼을 누른 영상을 녹화한다
    *   getPosition/setPosition: 이 사이트에 저장된 버튼 줄 위치 (null이면 기본 위치)
    *   isBlocked: true인 동안(설정 창이 떠 있음) 버튼 줄을 띄우지 않는다. 설정 창은 화면 전체를 덮지만
    *     pointermove는 문서에서 잡으므로 그대로 두면 창 뒤 영상 자리에서 버튼 줄이 설정 창 위로 뜬다
    */
-  constructor({ getTarget, getBrief, getConfig, onSave, onScreenshot, onSettings, getPosition = () => null, setPosition = () => {}, isBlocked = () => false }) {
+  constructor({ getTarget, getBrief, getConfig, onToggle, onSave, onScreenshot, onSettings, getPosition = () => null, setPosition = () => {}, isBlocked = () => false }) {
     this.getTarget = getTarget;
     this.isBlocked = isBlocked;
     this.getPosition = getPosition;
@@ -135,7 +143,9 @@ export class Overlay {
     this.dot = el('span', { className: 'dot' });
     this.label = el('span', { className: 'label' });
     this.grip = el('span', { className: 'grip', title: '끌어서 위치 옮기기 (이 사이트에 저장)\n두 번 누르면 기본 위치', ariaLabel: '위치 옮기기' }, icon('grip'));
-    this.saveBtn = el('button', { className: 'primary', onclick: () => onSave() }, icon('record'));
+    this.recBtn = el('button', { className: 'rec', onclick: () => this.video && onToggle(this.video) }, icon('record'));
+    this.recOn = false; // 시작/중단 버튼이 지금 중단 모양인지
+    this.saveBtn = el('button', { className: 'primary', onclick: () => onSave() }, icon('download'));
     // Ctrl+클릭(맥은 Cmd+클릭)이면 설정과 반대 동작 (클립보드 ↔ 파일)
     // 클립보드 쓰기는 사용자 동작 직후여야 하므로 onScreenshot은 기다림 없이 바로 부른다. 결과는 버튼 모양으로 알린다
     this.shotBtn = el('button', {
@@ -147,7 +157,7 @@ export class Overlay {
     }, icon('camera'));
     this.shotFlash = null; // 버튼 모양을 되돌릴 타이머
     this.setBtn = el('button', { title: '설정', ariaLabel: '설정', onclick: () => onSettings() }, icon('gear'));
-    this.bar = el('div', { className: 'bar' }, this.grip, this.dot, this.label, this.saveBtn, this.shotBtn, this.setBtn);
+    this.bar = el('div', { className: 'bar' }, this.grip, this.dot, this.label, this.recBtn, this.saveBtn, this.shotBtn, this.setBtn);
     this.layer.root.append(this.bar);
     // 버튼 줄 위에 마우스가 있는 동안은 사라지지 않게. 벗어나면 그 자리가 영상 위인지 다시 본다
     this.bar.addEventListener('pointerenter', () => (this.hovered = true));
@@ -429,10 +439,14 @@ export class Overlay {
     if (!rect || idle || away || !this.enabled || this.isBlocked()) return this.#hide();
 
     const isTarget = video === this.getTarget();
-    const b = isTarget ? this.getBrief() : { state: 'none' };
+    const brief = this.getBrief();
+    // 대상이 아닌 영상: 녹화가 꺼져 있으면 그 영상으로 녹화를 시작할 수 있고, 켜져 있으면 녹화하지 않는 영상
+    const b = isTarget ? brief : { state: brief.armed ? 'none' : 'idle', armed: brief.armed };
     const cfg = this.getConfig();
     const hk = hotkeyLabel(cfg.hotkey);
+    const rhk = hotkeyLabel(cfg.recordHotkey);
     const shk = hotkeyLabel(cfg.screenshotHotkey);
+    const held = b.state === 'stopped' && b.bufferedSec > 0;
     let text;
     let mode = '';
     let tip;
@@ -447,8 +461,15 @@ export class Overlay {
       [text, tip] = ['준비 중', '녹화를 준비하는 중'];
     } else if (b.state === 'unavailable') {
       [text, mode, tip] = ['녹화 불가', 'unavailable', `이 영상은 녹화할 수 없음\n${b.reason}`];
+    } else if (b.state === 'finishing') {
+      [text, tip] = ['중단 중…', '녹화를 중단하는 중: 소리가 영상 끝까지 들어오길 잠깐 기다림'];
+    } else if (held) {
+      const sec = Math.floor(Math.min(b.bufferedSec, b.targetSec));
+      [text, tip] = [`중단 · ${sec}초`, `녹화를 중단함: 남은 ${sec}초를 저장할 수 있음\n저장하거나 녹화를 다시 시작하면 비워짐`];
     } else if (b.state === 'waiting') {
       [text, tip] = ['새 영상 대기', '영상 소스가 바뀌어 새 영상이 재생되면 다시 녹화'];
+    } else if (!b.armed) {
+      [text, tip] = ['녹화 대기', '녹화 시작 버튼을 누르면 이 영상을 녹화'];
     } else {
       [text, tip] = ['녹화 안 함', '이 영상은 녹화하고 있지 않음 (스크린샷은 가능)'];
     }
@@ -460,8 +481,25 @@ export class Overlay {
     }
     this.label.title = tip;
     this.dot.title = tip;
-    this.saveBtn.disabled = this.saving || b.state !== 'recording';
-    this.saveBtn.title = `최근 ${cfg.bufferSeconds}초 녹화를 MP4로 저장${hk ? ` (${hk})` : ''}`;
+
+    // 시작/중단: 녹화를 켰으면 중단(어느 영상 위에서든), 껐으면 이 영상으로 시작 (녹화 불가 영상은 못 켬)
+    const on = !!b.armed;
+    if (on !== this.recOn) {
+      this.recOn = on;
+      this.recBtn.replaceChildren(icon(on ? 'stop' : 'record'));
+      this.recBtn.classList.toggle('on', on);
+    }
+    this.recBtn.disabled = !on && b.state === 'unavailable';
+    this.recBtn.title = on
+      ? `녹화 중단${rhk ? ` (${rhk})` : ''}\n중단한 뒤에도 남은 녹화를 저장할 수 있음`
+      : this.recBtn.disabled ? '이 영상은 녹화할 수 없음' : `녹화 시작${rhk ? ` (${rhk})` : ''}`;
+    this.recBtn.ariaLabel = this.recBtn.title;
+
+    // 저장: 녹화 중이거나, 중단하고 남긴 녹화가 있을 때 (단축키는 녹화 중일 때만)
+    this.saveBtn.disabled = this.saving || !isTarget || !(b.state === 'recording' || held);
+    this.saveBtn.title = held
+      ? '남은 녹화를 MP4로 저장 (저장하면 비워짐)'
+      : `최근 ${cfg.bufferSeconds}초 녹화를 MP4로 저장${hk ? ` (${hk})` : ''}`;
     this.saveBtn.ariaLabel = this.saveBtn.title;
     const shotOk = video.readyState >= 2 && video.videoWidth > 0 && b.state !== 'unavailable';
     this.shotBtn.disabled = !shotOk;

@@ -1,6 +1,6 @@
 # ReplayRecorder 작업 안내
 
-페이지의 `<video>`를 항상 녹화해 링 버퍼에 담아 두고, 요청하면 최근 N초를 MP4로 저장하는 유저스크립트.
+페이지의 `<video>`를 녹화해 링 버퍼에 담아 두고, 요청하면 최근 N초를 MP4로 저장하는 유저스크립트. 사이트별로 수동(시작 버튼으로 녹화, 기본)·자동(재생하면 바로 녹화)·사용 안 함을 고른다.
 순수 JS(UI 라이브러리 없음), Vite + vite-plugin-monkey, MP4 먹싱은 Mediabunny. 진행 상황과 남은 작업은 [PROGRESS.md](PROGRESS.md).
 
 ## 규칙
@@ -25,13 +25,13 @@
 ```
 src/
   main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. Tampermonkey 메뉴는 최상위에 "설정" 하나만, 사이트와 관계없이 모든 최상위에 등록 (사이트를 꺼도 설정 창을 열 수 있게). 설정 변경 반영, 프레임 사이 명령 채널(GM 저장소)
-  sites.js           기능을 켤 사이트 목록(SITES, 이름·호스트 묶음)과 호스트 판정 isSupportedHost. 설정 창에서 사이트별로 끌 수 있고, 끈 사이트 id는 GM 저장소 `disabledSites` (페이지를 새로 불러오면 반영)
+  sites.js           기능을 켤 사이트 목록(SITES, 이름·호스트 묶음)과 사이트별 동작 siteModeOf. 설정 창에서 사이트마다 사용 안 함(off)·수동(manual, 기본)·자동(auto)을 고르고 GM 저장소 `siteModes`에 둔다 (페이지를 새로 불러오면 반영)
   frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. 스크린샷 단축키는 키를 받은 최상위가 클립보드 쓰기를 시작하고 iframe에서 PNG를 받아 채운다(iframe에는 초점·사용자 활성화가 없음). iframe은 시작하자마자 최상위와 연결(키 확인)한다
-  app.js             사용자 기능 연결: 저장, 스크린샷, 단축키(마우스가 녹화 중인 영상 위일 때만. 저장 Ctrl+S, 스크린샷 Ctrl+C는 항상 클립보드·글자를 선택해 두었으면 가로채지 않음), 영상 위 버튼, 설정 창 (GM API는 넘겨받음)
+  app.js             사용자 기능 연결: 녹화 시작/중단, 저장, 스크린샷, 단축키(마우스가 영상 위일 때만. 저장 Ctrl+S는 녹화 중일 때만, 시작/중단은 기본 없음, 스크린샷 Ctrl+C는 항상 클립보드·글자를 선택해 두었으면 가로채지 않음), 영상 위 버튼, 설정 창 (GM API는 넘겨받음)
   defaults.js        설정 기본값, 해상도 선택지(480/720/1080), 저장 길이 상한(5분), 비트레이트 계산(설정 없이 해상도로 정함), 예전 설정 보정 (GM API 없음)
   config.js          GM_getValue/GM_setValue로 설정 읽기·저장 (main.js 말고 '$' 모듈을 쓰는 유일한 곳)
   detector.js        처음 녹화할 video 찾기 (재생 중인 것 중 가장 큰 것, 없으면 그냥 가장 큰 것)
-  manager.js         녹화 대상 video 선택, 소스 교체(loadstart) 시 버퍼 비우고 새 세션
+  manager.js         녹화 켜기·끄기(armed, 수동 사이트는 꺼진 채 시작), 녹화 대상 video 선택, 꺼져 있을 때 녹화 가능 여부 미리 확인(probe: DRM·프레임 한 장), 중단하면 버퍼를 남김(held, 저장처럼 소리가 영상 끝까지 들어오길 최대 1초 기다려 끝을 맞춤 `ReplaySession.finish`, 저장하거나 다시 켜면 비움), 소스 교체(loadstart) 시 버퍼 비우고 새 세션
   replay-session.js  video 하나에 대한 상시 녹화 세션: 시계·캡처·인코더·링 버퍼 연결, MP4 내보내기, 상태
   ring-buffer.js     GOP 단위로 인코딩된 패킷 보관, 최근 N초 꺼내기
   capture/
@@ -50,7 +50,7 @@ src/
   diagnose.js        패킷 분석, MP4 다시 읽어 검증 (진단용)
   ui/layer.js        Shadow DOM + popover 최상위 레이어 (전체 화면 대응, 입력이 페이지로 새지 않게)
   ui/toast.js        페이지를 멈추지 않는 알림
-  ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 설정에서 숨기면 Shift를 누른 채 올릴 때만 뜸 (메뉴가 없는 AdGuard 등에서도 설정 창을 열 수 있게). 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치. 버튼 줄이 안 보일 때 단축키 스크린샷 결과는 영상 오른쪽 아래에 짧게 띄우고, 버튼 줄 자리와 겹치면 다른 구석(왼쪽 아래 → 오른쪽 위 → 왼쪽 위)으로
+  ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 시작/중단·녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 설정에서 숨기면 Shift를 누른 채 올릴 때만 뜸 (메뉴가 없는 AdGuard 등에서도 설정 창을 열 수 있게). 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치. 버튼 줄이 안 보일 때 단축키 스크린샷 결과는 영상 오른쪽 아래에 짧게 띄우고, 버튼 줄 자리와 겹치면 다른 구석(왼쪽 아래 → 오른쪽 위 → 왼쪽 위)으로
   ui/settings.js     설정 창 (스크린샷: 파일 저장/클립보드, 버튼 Ctrl+클릭은 반대)
   ui/shutter.js      스크린샷 셔터음. 녹음(shutter-sound.js, Ogg Opus 32kbps 모노 base64 약 2.3KB)을 decodeAudioData로 풀어 냄 (<audio>+data URL은 페이지 CSP에 막힐 수 있음). 사용자 동작 안에서 AudioContext를 깨워 두고 성공하면 냄. iframe 영상의 단축키는 키를 받은 최상위가 냄. 설정 screenshotSound
   ui/hotkey.js       단축키 문자열('Ctrl+KeyS', e.code 기준)과 전역 단축키
@@ -71,6 +71,7 @@ test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 
 | `switchAt=20&switchRate=44100&switchCh=2` | 20초 시점에 소리 형식이 다른 영상으로 소스 교체                                                                                                                              |
 | `gapAt=20&gapSec=5`                       | 20초 시점에 소리만 5초 끊김                                                                                                                                                  |
 | `ui=1`                                    | 영상 위 버튼·단축키·설정 창까지 붙임 (`manager=1` 포함). 자동 저장하지 않으므로 버튼·단축키·`window.__app.save()`로 저장. 스크린샷은 내려받지 않고 `window.__shots`에 기록   |
+| `mode=manual`                             | (`manager=1`) 수동 사이트처럼 녹화 대기로 시작. 시작/중단은 버튼·`window.__app.toggle()`. 없으면 자동 (예전 시험 그대로)                                                       |
 | `audio=recorder`                          | Firefox 기본 소리 파이프라인(캡처 트랙 → MediaRecorder)을 Chromium에서 강제. Chromium에서 잰 싱크(40초 녹화 +8ms)는 Firefox 수치를 대신하지 못한다 (실제로는 쓰지 않는 조합) |
 | `muted=1`                                 | 요소를 음소거한 채 녹화 (음소거해도 원래 소리가 녹음되는지)                                                                                                                  |
 | `audio=element`                           | 폴백 소리 파이프라인(Web Audio → ScriptProcessor)를 강제. 녹화 초반 몇 초는 싱크가 흔들리므로 `record=40` 이상으로 잰다                                                      |
@@ -170,6 +171,7 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 
 - **Firefox `requestVideoFrameCallback`은 부하가 없어도 표시된 프레임의 약 23%에서 불리지 않는다** → 30fps 원본이 24fps로 담긴다. 페이지가 바쁘면 11fps까지 떨어진다.
 - **Firefox `new VideoFrame(video).timestamp`는 재생 위치와 무관한 값이다** (수 초씩 차이). 쓰지 않는다.
+- **교차 출처 영상은 `new VideoFrame(video)` 한 장만 만들어 봐도 `SecurityError`가 난다** (Chrome·Firefox 160). 녹화를 켜기 전 녹화 가능 여부 확인(`manager.js` `probe`)에 쓴다.
 - **1080p 하드웨어 H.264(`avc1.640033`)는 설정 비트레이트를 거의 그대로 따른다** (8Mbps 설정 → 실측 7.83Mbps).
 - **Firefox H.264 인코더는 B-프레임을 쓰고**, GOP 경계에서 시각이 어긋난다: 앞 GOP의 마지막 프레임이 다음 키프레임보다 늦거나(최대 49ms), 새 GOP의 프레임이 앞 GOP 끝보다 이르다(약 7ms). Mediabunny는 키 패킷이 지금까지의 최대 시각보다, 일반 패킷이 자기 GOP 이전의 최대 시각보다 작으면 저장을 거부한다 → `mux/mp4.js`의 `alignGops`가 해당 프레임만 1µs 간격으로 옮긴다 (뒤 영상 전체를 밀면 보정이 쌓인다).
 

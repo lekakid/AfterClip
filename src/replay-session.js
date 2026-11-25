@@ -183,21 +183,72 @@ export class ReplaySession {
 
   /**
    * @param {string} [reason] 멈춘 이유 (저장하는 동안 멈추면 저장 실패 알림에 쓴다). 예: '영상 소스가 바뀜'
+   * @param {{ keepBuffer?: boolean }} [opts] keepBuffer: 녹화만 멈추고 버퍼는 남긴다 (사용자가 녹화를 중단함).
+   *   남긴 버퍼는 exportMp4()로 저장할 수 있고, release()로 비운다
    */
-  stop(reason) {
+  stop(reason, { keepBuffer = false } = {}) {
     if (this.state === 'stopped') return;
     this.state = 'stopped';
     this.stopReason = reason ?? null;
+    this.kept = keepBuffer && this.buffer.videoEnd !== null;
     if (this.onEncrypted) this.video.removeEventListener('encrypted', this.onEncrypted);
     this.videoSource?.stop();
     this.audioSource?.stop();
     this.clock?.dispose();
     this.videoEncoder?.close();
     this.audioEncoder?.close();
+    if (!this.kept) this.buffer.clear();
+  }
+
+  /**
+   * 녹화를 끝내고 버퍼를 남긴다 (사용자가 녹화를 중단함). 저장과 같은 방식으로 끝을 맞춘다:
+   * 영상 입력을 먼저 멈추고 인코더에 남은 프레임을 받아 영상 끝을 정한 뒤, 소리가 그 끝까지 들어오길
+   * 최대 timeoutMs 기다리고 그 뒤의 소리를 잘라 낸다. 그동안 state는 'finishing'이다.
+   * @returns {Promise<void>} 끝나면 풀린다 (finished와 같음)
+   */
+  finish(reason, timeoutMs = 1000) {
+    if (this.finished) return this.finished;
+    if (this.state !== 'recording') {
+      this.stop(reason);
+      return (this.finished = Promise.resolve());
+    }
+    this.state = 'finishing';
+    const resets = this.resets;
+    this.finished = (async () => {
+      const t0 = performance.now();
+      this.videoSource?.stop();
+      await this.videoEncoder.flush().catch(() => {});
+      const until = this.buffer.videoEnd;
+      if (until !== null && this.state === 'finishing') {
+        this.finishWaitMs = await this.#waitAudio(until, Math.max(0, timeoutMs - (performance.now() - t0)), resets);
+        await this.audioEncoder?.flush?.().catch(() => {});
+        this.buffer.trimAudioAfter(until);
+      }
+      // 기다리는 동안 버퍼를 비웠으면(release, 인코더 회수 등) 남길 것이 없다
+      this.stop(reason, { keepBuffer: this.state === 'finishing' && this.resets === resets });
+      console.log(TAG, '녹화를 끝냄', { reason, keptSec: this.kept ? +this.buffer.duration.toFixed(2) : 0, waitMs: Math.round(performance.now() - t0) });
+    })();
+    return this.finished;
+  }
+
+  /** 멈춘 뒤 남겨 둔 버퍼가 있는지 (stop(reason, { keepBuffer: true }), finish()) */
+  get hasKept() {
+    return !!this.kept;
+  }
+
+  /** 남겨 둔 버퍼를 비운다. 끝내는 중(finish)이면 남기지 않고 바로 멈춘다 */
+  release() {
+    if (this.state === 'finishing') {
+      this.stop('남겨 둔 녹화를 비움');
+      return;
+    }
+    if (!this.kept) return;
+    this.kept = false;
+    this.#reset('남겨 둔 녹화를 비움');
     this.buffer.clear();
   }
 
-  /** 최근 seconds초를 MP4로 묶어 돌려준다 (녹화는 계속된다) */
+  /** 최근 seconds초를 MP4로 묶어 돌려준다 (녹화는 계속된다). 멈춘 뒤 남겨 둔 버퍼도 저장할 수 있다 */
   async exportMp4(seconds = this.cfg.bufferSeconds) {
     // 소리는 캡처·인코딩을 거치며 영상보다 늦게 들어오므로, 저장을 요청한 시점의 영상 끝까지
     // 소리가 들어오길 최대 1초 기다린 뒤 그 시점에서 자른다 (기다리는 동안 들어온 영상은 넣지 않는다)
@@ -281,9 +332,11 @@ export class ReplaySession {
   async #waitAudio(until, timeoutMs, resets) {
     const t0 = performance.now();
     // 소리를 녹화하지 않거나 아직 한 번도 안 들어왔으면 기다리지 않는다
-    if (this.audioError || !this.audioSource || this.buffer.audioEnd === null) return 0;
+    // 녹화를 멈춘 뒤(남겨 둔 버퍼)에는 더 들어올 소리가 없다
+    const live = () => this.state === 'recording' || this.state === 'finishing';
+    if (!live() || this.audioError || !this.audioSource || this.buffer.audioEnd === null) return 0;
     this.audioSource.flush?.(); // MediaRecorder 경로: 쌓인 소리를 바로 내보내게 한다
-    while (performance.now() - t0 < timeoutMs && this.state === 'recording' && this.resets === resets
+    while (performance.now() - t0 < timeoutMs && live() && this.resets === resets
       && this.buffer.audioEnd < until - 0.025) {
       await new Promise((r) => setTimeout(r, 50));
     }
@@ -298,7 +351,7 @@ export class ReplaySession {
 
   /** 저장을 시작한 뒤(resets) 버퍼가 비워졌으면, 그 이유로 저장을 실패시킨다 */
   #checkNotReset(resets) {
-    if (this.state === 'stopped') {
+    if (this.state === 'stopped' && !this.kept) {
       throw new Error(`저장하는 동안 녹화가 멈춤${this.stopReason ? ` (${this.stopReason})` : ''}`);
     }
     if (this.resets !== resets) {

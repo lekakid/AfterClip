@@ -175,7 +175,8 @@ $('start').onclick = async () => {
       params.set('manager', '1');
     }
     // ?manager=1 : 실제 스크립트처럼 ReplayManager가 대상 선택·소스 교체를 처리
-    const manager = params.has('manager') ? new ReplayManager({ getConfig: () => cfg }) : null;
+    //   &mode=manual : 수동 사이트처럼 녹화 대기로 시작 (영상 위 시작 버튼이나 window.__app.toggle()로 켬). 기본은 자동
+    const manager = params.has('manager') ? new ReplayManager({ getConfig: () => cfg, mode: params.get('mode') ?? 'auto' }) : null;
     let direct = null;
     let frameBridge = null;
     if (manager) {
@@ -202,9 +203,9 @@ $('start').onclick = async () => {
           // 버튼 줄 위치는 localStorage에 (실제 스크립트는 GM 저장소)
           loadPositions: () => JSON.parse(localStorage.getItem('rr-overlayPositions') ?? '{}'),
           savePositions: (map) => localStorage.setItem('rr-overlayPositions', JSON.stringify(map)),
-          // 끈 사이트 목록도 localStorage에 (실제 스크립트는 GM 저장소 disabledSites. 시험 페이지는 녹화를 끄지 않음)
-          loadDisabledSites: () => JSON.parse(localStorage.getItem('rr-disabledSites') ?? '[]'),
-          saveDisabledSites: (ids) => localStorage.setItem('rr-disabledSites', JSON.stringify(ids)),
+          // 사이트별 동작도 localStorage에 (실제 스크립트는 GM 저장소 siteModes. 시험 페이지는 mode 파라미터를 따름)
+          loadSiteModes: () => JSON.parse(localStorage.getItem('rr-siteModes') ?? '{}'),
+          saveSiteModes: (modes) => localStorage.setItem('rr-siteModes', JSON.stringify(modes)),
           onSaved: ({ info, snapshot, mp4 }) => {
             window.__result = { info, snapshot, mp4, sourceTime: video.currentTime };
             $('log').textContent = '';

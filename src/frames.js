@@ -65,7 +65,7 @@ function visibleArea(video) {
  *             settingsIn: (iframe: HTMLIFrameElement) => boolean, hovered: () => boolean,
  *             shotHovered: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
  *             shotCopied: (frameId: string) => boolean }}
- *   delegateHovered/hovered: 마우스가 영상 위에 있는 녹화 중인 iframe만 본다
+ *   delegateHovered/hovered: 마우스가 영상 위에 있는 iframe만 본다 ('save'는 녹화 중인 iframe만)
  *   settingsIn: 그 iframe의 스크립트에 설정 창을 띄우라고 한다. 연결된 적 없는 iframe이면 false
  */
 export function createTopBridge({ bus, download, onSettings, onConnect }) {
@@ -130,8 +130,11 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
     }
   });
 
-  /** @param {{ hovered?: boolean }} [opts] hovered: 마우스가 영상 위에 있는 iframe만 */
-  function pick({ hovered = false } = {}) {
+  /**
+   * @param {{ hovered?: boolean, recording?: boolean }} [opts]
+   *   hovered: 마우스가 영상 위에 있는 iframe만. recording: 녹화 중인 iframe만 (저장)
+   */
+  function pick({ hovered = false, recording = true } = {}) {
     const now = performance.now();
     let best = null;
     for (const [frameId, f] of frames) {
@@ -139,7 +142,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
         frames.delete(frameId);
         continue;
       }
-      if (f.brief?.state !== 'recording' || (hovered && !f.hover)) continue;
+      if ((recording && f.brief?.state !== 'recording') || (hovered && !f.hover)) continue;
       if (!best || f.area > best.area) best = { frameId, ...f };
     }
     return best;
@@ -153,12 +156,12 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
   }
 
   return {
-    hovered: () => !!pick({ hovered: true }),
+    hovered: (kind = 'save') => !!pick({ hovered: true, recording: kind === 'save' }),
     delegate: (kind) => send(kind, pick()),
-    delegateHovered: (kind) => send(kind, pick({ hovered: true })),
-    /** 마우스 아래 녹화 중인 iframe 영상의 지금 화면 PNG를 받는다. 그런 iframe이 없으면 null */
+    delegateHovered: (kind) => send(kind, pick({ hovered: true, recording: kind === 'save' })),
+    /** 마우스 아래 iframe 영상의 지금 화면 PNG를 받는다. 그런 iframe이 없으면 null */
     shotHovered() {
-      const f = pick({ hovered: true });
+      const f = pick({ hovered: true, recording: false });
       if (!f) return null;
       const n = randomId();
       const result = new Promise((resolve, reject) => {
@@ -193,7 +196,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
 /**
  * iframe 쪽. 녹화 대상이 생기면 최상위에 상태를 보고하고, 자기에게 온 명령을 처리한다.
  * @param {{ bus: Bus, manager: import('./manager.js').ReplayManager,
- *           app: { save: (opts?: object) => Promise<void>, showSettings: (opts?: object) => void,
+ *           app: { save: (opts?: object) => Promise<void>, toggle: () => void, showSettings: (opts?: object) => void,
  *                  capturePng: () => Promise<{ buffer: ArrayBuffer, width: number, height: number }>, shotCopied: () => void,
  *                  pointerOnTarget: () => boolean, onPointerTargetChange: (fn: (on: boolean) => void) => void } }} deps
  * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean, requestSettings: () => Promise<boolean> }}
@@ -250,6 +253,7 @@ export function createFrameBridge({ bus, manager, app }) {
     }
     if (!tabId || m?.tabId !== tabId || m.frameId !== frameId) return;
     if (m.kind === 'save') app.save({ title: typeof m.title === 'string' ? m.title : undefined });
+    else if (m.kind === 'toggle') app.toggle();
     else if (m.kind === 'settingsLocal') app.showSettings({ local: true });
     else if (m.kind === 'shot' && typeof m.n === 'string') sendShot(m.n);
     else if (m.kind === 'shotCopied') app.shotCopied();

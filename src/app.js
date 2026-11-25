@@ -4,6 +4,7 @@ import { inspectMp4 } from './diagnose.js';
 import { Overlay } from './ui/overlay.js';
 import { bindHotkey, hasTextSelection } from './ui/hotkey.js';
 import { isSettingsOpen, openSettings } from './ui/settings.js';
+import { currentEditor, isEditorOpen, openEditor } from './ui/editor.js';
 import { canHoldLayer, fullscreenTarget } from './ui/layer.js';
 import { toast } from './ui/toast.js';
 import { primeShutter } from './ui/shutter.js';
@@ -51,10 +52,10 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     getBrief: () => manager.brief(),
     getConfig: () => config,
     onToggle: (video) => toggle(video),
-    onSave: () => save(),
+    onSave: (opts) => save(opts),
     onScreenshot: (video, opts) => screenshot(video, opts),
     onSettings: () => showSettings(),
-    isBlocked: isSettingsOpen,
+    isBlocked: () => isSettingsOpen() || isEditorOpen(),
     // 사이트별 위치. 저장할 때 새로 읽어 다른 사이트의 위치(다른 탭에서 바꾼 것)를 덮어쓰지 않는다
     getPosition: () => positions[location.hostname] ?? null,
     setPosition: (pos) => {
@@ -69,15 +70,16 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   overlay.setEnabled(!passive);
   const pointer = trackPointer(() => (passive ? null : manager.target), !passive);
   // 녹화 저장: 마우스가 녹화 중인 이 프레임의 영상 위면 여기서 저장하고, 녹화 중인 iframe 영상 위면 그 iframe에 넘긴다.
-  // 녹화 중이 아니면 가로채지 않는다 (중단하고 남긴 녹화는 버튼으로만 저장)
+  // 녹화 중이 아니면 가로채지 않는다 (중단하고 남긴 녹화는 버튼으로만 저장). 바로 저장할지 편집 창을 열지는 설정 saveHotkeyAction.
+  // 이 프레임에 편집 창이 떠 있으면 고른 구간을 저장한다. 그동안 다른 단축키는 쉰다
   const saveHere = () => pointer.onTarget() && manager.recording;
   bindHotkey(
-    () => (saveHere() || hoveredFrame?.('save') ? config.hotkey : ''),
-    () => (saveHere() ? save() : delegateHovered?.('save')),
+    () => (isEditorOpen() || saveHere() || hoveredFrame?.('save') ? config.hotkey : ''),
+    () => (isEditorOpen() ? currentEditor().save() : saveHere() ? save() : delegateHovered?.('save')),
   );
   // 녹화 시작/중단: 마우스 아래 영상 (iframe 영상이면 그 iframe에 넘긴다)
   bindHotkey(
-    () => (pointer.videoUnder() || hoveredFrame?.('toggle') ? config.recordHotkey : ''),
+    () => (!isEditorOpen() && (pointer.videoUnder() || hoveredFrame?.('toggle')) ? config.recordHotkey : ''),
     () => {
       const v = pointer.videoUnder();
       if (v) toggle(v);
@@ -86,7 +88,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   );
   // 스크린샷 단축키는 설정(screenshotTarget)과 관계없이 항상 클립보드에 넣는다. 글자를 선택해 두었으면 원래 복사
   bindHotkey(
-    () => (pointer.onTarget() || hoveredFrame?.('shot') ? config.screenshotHotkey : ''),
+    () => (!isEditorOpen() && (pointer.onTarget() || hoveredFrame?.('shot')) ? config.screenshotHotkey : ''),
     () => (pointer.onTarget() ? hotkeyShot() : frameShot()),
     { passIf: hasTextSelection },
   );
@@ -145,30 +147,68 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     }
   }
 
-  /** @param {{ title?: string }} [opts] title: 파일 이름에 쓸 제목 (iframe에서는 최상위 페이지 제목을 받는다) */
-  async function save({ title } = {}) {
+  /**
+   * 녹화를 저장한다: 바로 저장(최근 저장 길이만큼)하거나 편집 창을 열어 고른 구간을 저장한다.
+   * @param {{ title?: string, edit?: boolean }} [opts]
+   *   title: 파일 이름에 쓸 제목 (iframe에서는 최상위 페이지 제목을 받는다)
+   *   edit: 편집 창을 열지. 없으면 단축키 설정(saveHotkeyAction)을 따른다 (단축키·최상위가 넘긴 저장)
+   */
+  async function save({ title, edit = config.saveHotkeyAction === 'edit' } = {}) {
+    if (isEditorOpen()) return currentEditor().focus();
     if (saving) return;
     if (!manager.canSave && delegate?.('save')) return; // 녹화 중인 iframe이 없으면 아래에서 이유를 알린다
     saving = true;
     overlay.setSaving(true);
     try {
-      const result = await manager.exportMp4();
-      const { buffer, info } = result;
-      download(buffer, makeFileName('mp4', title));
-      const summary = `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioNote ? `\n⚠ ${info.audioNote}` : ''}`;
-      // 디버그 모드(디버그 빌드에만 있음)가 아니면 MP4를 다시 읽지 않고 짧게 알린다.
-      // onSaved가 있는 시험 페이지(개발 서버 = 디버그 빌드)는 분석 결과가 필요하다
-      if (__DEBUG_BUILD__ && (config.debug || onSaved)) await debugReport(result, summary);
-      else {
-        console.log(TAG, '저장', { version, ...info });
-        toast(summary, { error: !!info.audioNote, duration: info.audioNote ? 8000 : undefined });
+      if (edit) {
+        await openClipEditor(title);
+        return;
       }
+      await finishSave(await manager.exportMp4(), title);
     } catch (e) {
       console.error(TAG, '저장 실패', e);
       toast(`저장 실패: ${e.message}`, { error: true });
     } finally {
       saving = false;
       overlay.setSaving(false);
+    }
+  }
+
+  /**
+   * 녹화 전체를 잡아 편집 창을 연다 (녹화는 계속된다). 창은 녹화한 이 프레임에 띄운다.
+   * 전체 화면 요소가 <video> 자체처럼 안에 창을 넣을 수 없으면 전체 화면을 빠져나온 뒤 연다 (설정 창과 같음).
+   */
+  async function openClipEditor(title) {
+    const clip = await manager.captureClip();
+    const fs = fullscreenTarget();
+    if (fs && !canHoldLayer(fs)) await document.exitFullscreen().catch(() => {});
+    console.log(TAG, '편집 창', { durationSec: +clip.duration.toFixed(2), packets: clip.video.length, keys: clip.video.filter((p) => p.type === 'key').length });
+    openEditor({
+      clip,
+      onSave: async (from, to) => {
+        try {
+          await finishSave(await clip.export(from, to), title);
+          return true;
+        } catch (e) {
+          console.error(TAG, '구간 저장 실패', e);
+          toast(`저장 실패: ${e.message}`, { error: true });
+          return false;
+        }
+      },
+    });
+  }
+
+  /** 묶은 MP4를 내려받고 결과를 알린다 */
+  async function finishSave(result, title) {
+    const { buffer, info } = result;
+    download(buffer, makeFileName('mp4', title));
+    const summary = `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioNote ? `\n⚠ ${info.audioNote}` : ''}`;
+    // 디버그 모드(디버그 빌드에만 있음)가 아니면 MP4를 다시 읽지 않고 짧게 알린다.
+    // onSaved가 있는 시험 페이지(개발 서버 = 디버그 빌드)는 분석 결과가 필요하다
+    if (__DEBUG_BUILD__ && (config.debug || onSaved)) await debugReport(result, summary);
+    else {
+      console.log(TAG, '저장', { version, ...info });
+      toast(summary, { error: !!info.audioNote, duration: info.audioNote ? 8000 : undefined });
     }
   }
 
@@ -332,6 +372,12 @@ ${e.message}`, { error: true });
 
   return {
     save,
+    /** 편집 창을 연다 (시험·외부 호출용, 저장 버튼과 같음) */
+    edit: (opts = {}) => save({ ...opts, edit: true }),
+    /** 열린 편집 창 조작 (시험용). 없으면 null */
+    get editor() {
+      return currentEditor();
+    },
     toggle,
     /** 마우스가 녹화 대상 영상 위에 있는지와 그 변화 (iframe이 최상위에 알린다) */
     pointerOnTarget: () => pointer.onTarget(),

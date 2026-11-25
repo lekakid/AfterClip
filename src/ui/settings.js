@@ -73,6 +73,10 @@ export function openSettings({ config, siteModes = {}, onSave }) {
     el('option', { value: 'file', textContent: 'PNG 파일로 저장' }),
     el('option', { value: 'clipboard', textContent: '클립보드에 복사' }));
   shotTarget.value = config.screenshotTarget;
+  const saveAction = el('select', {},
+    el('option', { value: 'save', textContent: '바로 저장 (최근 저장 길이만큼)' }),
+    el('option', { value: 'edit', textContent: '편집 창 열기' }));
+  saveAction.value = config.saveHotkeyAction;
 
   // 사이트별 동작 (사용 안 함·수동·자동). 이 창을 띄운 페이지의 사이트는 굵게 표시한다
   const here = siteOf(location.hostname)?.id;
@@ -119,6 +123,7 @@ export function openSettings({ config, siteModes = {}, onSave }) {
       bufferSeconds: Math.round(clamp(Number(seconds.value), MIN_BUFFER_SECONDS, MAX_BUFFER_SECONDS, config.bufferSeconds)),
       outputShortSide: Number(side.value),
       hotkey: saveKey.value,
+      saveHotkeyAction: saveAction.value,
       recordHotkey: recKey.value,
       screenshotHotkey: shotKey.value,
       audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
@@ -135,6 +140,7 @@ export function openSettings({ config, siteModes = {}, onSave }) {
     seconds.value = DEFAULTS.bufferSeconds;
     side.value = String(DEFAULTS.outputShortSide);
     saveKey.set(DEFAULTS.hotkey);
+    saveAction.value = DEFAULTS.saveHotkeyAction;
     recKey.set(DEFAULTS.recordHotkey);
     shotKey.set(DEFAULTS.screenshotHotkey);
     offset.value = DEFAULTS.audioOffsetMs;
@@ -154,6 +160,7 @@ export function openSettings({ config, siteModes = {}, onSave }) {
     row('저장 길이 (초)', seconds, el('div', { className: 'hint', textContent: `${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)` })),
     row('출력 해상도', side, sizeHint),
     row('녹화 저장 단축키', saveKey.box, saveKey.hint, el('div', { className: 'hint', textContent: '녹화 중인 영상 위에서만' })),
+    row('저장 단축키 동작', saveAction, el('div', { className: 'hint', textContent: '저장 버튼은 편집 창, Ctrl+클릭은 바로 저장' })),
     row('시작/중단 단축키', recKey.box, recKey.hint, el('div', { className: 'hint', textContent: '마우스 아래 영상. 중단해도 남은 녹화는 버튼으로 저장' })),
     row('소리 싱크 보정 (ms)', offset, el('div', { className: 'hint', textContent: '+면 소리를 늦게, -면 빠르게' })),
     row('스크린샷', shotTarget, el('div', { className: 'hint', textContent: '버튼을 Ctrl+클릭하면 반대로 동작' })),

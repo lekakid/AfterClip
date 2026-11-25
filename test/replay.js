@@ -40,6 +40,9 @@ async function beepStarts() {
   return { ab, on, peak };
 }
 
+/** 저장된 MP4의 삐 소리 시작 시각(초) 목록 (편집 창 미리보기 소리와 비교용) */
+window.__beepTimes = async () => (await beepStarts()).on;
+
 /** 저장된 MP4의 소리를 디코딩해 삐 소리 개수와 간격을 돌려준다 */
 window.__beeps = async () => {
   const { ab, on, peak } = await beepStarts();
@@ -73,6 +76,35 @@ window.__sync = async (maxSec = 10) => {
     return Math.round((near - f) * 1000);
   });
   return { flips, offsetsMs: offsets, offsetMs: offsets.length ? Math.round(offsets.reduce((a, b) => a + b, 0) / offsets.length) : null };
+};
+
+/** 배경색 픽셀 → 'r'(#321, 짝수 초) | 'b'(#123, 홀수 초) */
+const colorOf = ([r, , b]) => (r > b ? 'r' : 'b');
+
+/** 저장된 MP4의 times(초)마다 배경색 (편집 창 미리보기와 비교용). 그 시각에 프레임이 없으면 null */
+window.__mp4Colors = async (times) => {
+  const blob = await (await fetch($('out').src)).blob();
+  const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+  const sink = new VideoSampleSink(await input.getPrimaryVideoTrack());
+  const ctx = new OffscreenCanvas(8, 8).getContext('2d', { willReadFrequently: true });
+  const out = [];
+  for (const t of times) {
+    const s = await sink.getSample(t);
+    if (!s) {
+      out.push(null);
+      continue;
+    }
+    s.draw(ctx, 0, 0, 8, 8);
+    out.push(colorOf(ctx.getImageData(0, 0, 1, 1).data));
+    s.close();
+  }
+  return out;
+};
+
+/** 편집 창 미리보기 캔버스의 지금 배경색. 편집 창이 없으면 null */
+window.__previewColor = () => {
+  const c = document.querySelector('replay-recorder-editor')?.shadowRoot.querySelector('canvas.view');
+  return c ? colorOf(c.getContext('2d').getImageData(2, 2, 1, 1).data) : null;
 };
 
 /** 화면에 시간 표시 + 1초마다 0.1초 삐 소리(초마다 음 높이 다름)가 들어간 MP4 */

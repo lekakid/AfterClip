@@ -8,6 +8,7 @@ export const DEFAULTS = {
   audioBitrate: 128_000, // 소리 비트레이트(bps)
   audioOffsetMs: 0, // 소리 싱크 보정(ms). +면 소리가 늦게, -면 빠르게
   hotkey: 'Ctrl+KeyS', // 녹화 저장 단축키 (ui/hotkey.js 형식). 녹화 중인 영상 위에서만 브라우저의 '페이지 저장'을 가로챔. 빈 문자열이면 끔
+  saveHotkeyAction: 'save', // 녹화 저장 단축키 동작: 'save'(최근 N초 바로 저장) 또는 'edit'(편집 창). 저장 버튼은 늘 편집 창, Ctrl+클릭은 바로 저장
   recordHotkey: '', // 녹화 시작/중단 단축키. 마우스 아래 영상. 빈 문자열이면 끔 (기본)
   screenshotSound: true, // 스크린샷을 찍으면 셔터음 (ui/shutter.js)
   screenshotHotkey: 'Ctrl+KeyC', // 스크린샷 단축키. screenshotTarget과 관계없이 항상 클립보드에 복사. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
@@ -40,6 +41,7 @@ export function normalizeConfig(cfg) {
       : SHORT_SIDES.at(-1);
   }
   if (!['file', 'clipboard'].includes(out.screenshotTarget)) out.screenshotTarget = DEFAULTS.screenshotTarget;
+  if (!['save', 'edit'].includes(out.saveHotkeyAction)) out.saveHotkeyAction = DEFAULTS.saveHotkeyAction;
   out.bufferSeconds = num(out.bufferSeconds, 'bufferSeconds', { min: MIN_BUFFER_SECONDS, max: MAX_BUFFER_SECONDS, int: true });
 
   // 설정 창에 없는 항목도 저장소를 직접 고치거나 값이 깨지면 이상한 값이 올 수 있다.

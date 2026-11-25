@@ -265,13 +265,36 @@ export class ReplayManager {
   /** 녹화 중이면 최근 seconds초를 저장한다. 중단하고 남긴 버퍼면 저장한 뒤 비운다 */
   async exportMp4(seconds) {
     if (this.recording) return this.session.exportMp4(seconds);
+    const held = await this.#heldToSave();
+    const result = await held.exportMp4(seconds);
+    if (this.held === held) this.#dropHeld();
+    return result;
+  }
+
+  /**
+   * 편집 창: 지금 저장할 수 있는 녹화 전체를 잡아 둔다 (ReplaySession.capture). 녹화 중이면 녹화는 계속된다.
+   * 중단하고 남긴 버퍼면 잡은 구간을 저장할 때 비운다 (편집 창을 그냥 닫으면 남겨 둔다).
+   */
+  async captureClip() {
+    if (this.recording) return this.session.capture();
+    const held = await this.#heldToSave();
+    const clip = await held.capture();
+    const exportRange = clip.export;
+    clip.export = async (from, to) => {
+      const result = await exportRange(from, to);
+      if (this.held === held) this.#dropHeld();
+      return result;
+    };
+    return clip;
+  }
+
+  /** 중단하고 남긴 세션. 없으면 저장할 수 없는 이유로 실패한다 */
+  async #heldToSave() {
     const held = this.held;
     if (held) {
       await held.finished; // 중단 직후면 끝을 맞출 때까지 기다린다
       if (!held.hasKept) throw new Error('남은 녹화가 없음');
-      const result = await held.exportMp4(seconds);
-      if (this.held === held) this.#dropHeld();
-      return result;
+      return held;
     }
     if (this.unavailableReason) throw new Error(`이 영상은 녹화할 수 없음 - ${this.unavailableReason}`);
     if (!this.armed) throw new Error('녹화하고 있지 않음');

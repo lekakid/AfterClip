@@ -82,6 +82,8 @@ export class ReplayBuffer {
     return {
       video: stop < 0 ? all : all.slice(0, stop),
       audio: this.audio.filter((p) => p.timestamp >= start && p.timestamp < end),
+      start,
+      end,
       duration: end - start,
     };
   }
@@ -151,4 +153,26 @@ export class ReplayBuffer {
     const gop = this.gops.shift();
     this.videoBytes -= gop.bytes;
   }
+}
+
+/**
+ * 꺼낸 구간(ReplayBuffer.snapshot)에서 from~to초(절대 시각)만 다시 자른다 (편집 창의 구간 저장).
+ * 시작은 from 이전(같은 시각 포함)의 마지막 키프레임이라 from보다 이를 수 있다. 끝은 snapshot()처럼
+ * 디코딩 순서로 to 이후 패킷이 처음 나오는 곳에서 자른다 (B-프레임이 참조하는 프레임이 빠지지 않게).
+ */
+export function sliceSnapshot(snap, from, to) {
+  const v = snap.video;
+  let k = 0;
+  for (let i = 0; i < v.length; i++) if (v[i].type === 'key' && v[i].timestamp <= from + 1e-6) k = i;
+  const start = v[k].timestamp;
+  const end = Math.min(snap.end, Math.max(to, start));
+  let stop = v.findIndex((p, i) => i > k && p.timestamp >= end);
+  if (stop < 0) stop = v.length;
+  return {
+    video: v.slice(k, stop),
+    audio: snap.audio.filter((p) => p.timestamp >= start && p.timestamp < end),
+    start,
+    end,
+    duration: end - start,
+  };
 }

@@ -5,7 +5,7 @@ import { ElementAudioSource } from './capture/element-audio-source.js';
 import { RecorderAudioSource } from './capture/recorder-audio-source.js';
 import { AvcEncoder, pickAvcConfig } from './encode/video-encoder.js';
 import { AudioEncoderWrapper } from './encode/audio-encoder.js';
-import { ReplayBuffer } from './ring-buffer.js';
+import { ReplayBuffer, sliceSnapshot } from './ring-buffer.js';
 import { muxMp4 } from './mux/mp4.js';
 import { analyzePackets } from './diagnose.js';
 import { autoBitrate } from './defaults.js';
@@ -250,8 +250,44 @@ export class ReplaySession {
 
   /** 최근 seconds초를 MP4로 묶어 돌려준다 (녹화는 계속된다). 멈춘 뒤 남겨 둔 버퍼도 저장할 수 있다 */
   async exportMp4(seconds = this.cfg.bufferSeconds) {
-    // 소리는 캡처·인코딩을 거치며 영상보다 늦게 들어오므로, 저장을 요청한 시점의 영상 끝까지
-    // 소리가 들어오길 최대 1초 기다린 뒤 그 시점에서 자른다 (기다리는 동안 들어온 영상은 넣지 않는다)
+    const { snap, waitedMs, tracks } = await this.#take(seconds);
+    return this.#pack(snap, tracks, { requestedSec: seconds, audioWaitMs: waitedMs });
+  }
+
+  /**
+   * 편집 창: 지금 버퍼에 담긴 것 전체를 잡아 둔다 (녹화는 계속된다). 잡은 뒤 버퍼가 비워지거나
+   * 세션이 멈춰도 잡아 둔 패킷은 그대로라 나중에 일부만 저장할 수 있다.
+   * @returns {Promise<Clip>}
+   *
+   * @typedef {{ video: import('mediabunny').EncodedPacket[], audio: import('mediabunny').EncodedPacket[],
+   *   start: number, end: number, duration: number, width: number, height: number,
+   *   decoderConfig: VideoDecoderConfig, audioConfig: AudioDecoderConfig | null, audioWaitMs: number,
+   *   export: (from: number, to: number) => Promise<{ buffer: ArrayBuffer, info: object, snapshot: object | null }> }} Clip
+   *   video는 디코딩 순서, start·end·from·to는 절대 시각(초). export는 from 이전의 마지막 키프레임부터 to까지 MP4로 묶는다
+   */
+  async capture() {
+    const { snap, waitedMs, tracks } = await this.#take(Infinity);
+    return {
+      ...snap,
+      width: this.width,
+      height: this.height,
+      decoderConfig: tracks.video,
+      audioConfig: tracks.audio, // 소리 디코더 설정 (소리가 없으면 null). 편집 창 미리보기 소리에 쓴다
+      audioWaitMs: waitedMs,
+      export: async (from, to) => this.#pack(sliceSnapshot(snap, from, to), tracks, {
+        requestedSec: +(to - from).toFixed(3),
+        edited: { fromSec: +(from - snap.start).toFixed(3), toSec: +(to - snap.start).toFixed(3) },
+        audioWaitMs: waitedMs,
+      }),
+    };
+  }
+
+  /**
+   * 저장할 구간을 꺼낸다. 소리는 캡처·인코딩을 거치며 영상보다 늦게 들어오므로, 저장을 요청한 시점의 영상 끝까지
+   * 소리가 들어오길 최대 1초 기다린 뒤 그 시점에서 자른다 (기다리는 동안 들어온 영상은 넣지 않는다).
+   * tracks: 그때의 디코더 설정 (나중에 인코더를 새로 만들어도 꺼낸 패킷과 맞는 설정)
+   */
+  async #take(seconds) {
     const until = this.buffer.videoEnd;
     if (until === null) throw new Error('아직 녹화된 영상이 없음');
     // 기다리는 동안 버퍼가 비워지면(세션이 멈춤, 인코더를 새로 만듦) 잡아 둔 구간이 없어진다
@@ -260,12 +296,20 @@ export class ReplaySession {
     this.#checkNotReset(resets);
     const snap = this.buffer.snapshot(seconds, until);
     if (!snap || !snap.video.length) throw new Error('아직 녹화된 영상이 없음');
-
     const audioConfig = this.audioEncoder?.decoderConfig ?? null;
+    const tracks = {
+      video: this.videoEncoder.decoderConfig,
+      audio: audioConfig,
+      audioCodec: this.audioEncoder?.codec ?? null,
+    };
+    return { snap, waitedMs, tracks };
+  }
+
+  async #pack(snap, tracks, extra) {
     const { buffer, gopFix } = await muxMp4({
-      video: { packets: snap.video, decoderConfig: this.videoEncoder.decoderConfig },
-      audio: audioConfig && snap.audio.length
-        ? { packets: snap.audio, decoderConfig: audioConfig, codec: this.audioEncoder.codec }
+      video: { packets: snap.video, decoderConfig: tracks.video },
+      audio: tracks.audio && snap.audio.length
+        ? { packets: snap.audio, decoderConfig: tracks.audio, codec: tracks.audioCodec }
         : null,
     });
     const base = snap.video[0].timestamp;
@@ -276,12 +320,11 @@ export class ReplaySession {
         ? { video: analyzePackets(snap.video, base), audio: analyzePackets(snap.audio, base) }
         : null,
       info: {
-        requestedSec: seconds,
-        audioWaitMs: waitedMs, // 저장 시 소리가 따라오길 기다린 시간
+        ...extra, // requestedSec, audioWaitMs(저장 시 소리가 따라오길 기다린 시간), edited(편집 창에서 고른 구간)
         gopFix, // GOP 경계에서 순서가 어긋난 프레임을 옮긴 통계 (Firefox B-프레임)
         durationSec: +snap.duration.toFixed(2),
-        hasAudio: !!audioConfig && snap.audio.length > 0,
-        audioNote: this.#audioNote(snap, audioConfig),
+        hasAudio: !!tracks.audio && snap.audio.length > 0,
+        audioNote: this.#audioNote(snap, tracks.audio),
         mp4MB: +(buffer.byteLength / 1048576).toFixed(1),
         ...this.status(),
       },

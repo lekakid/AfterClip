@@ -97,9 +97,12 @@ export class Overlay {
    *           getPosition?: () => ({ x: number, y: number } | null), setPosition?: (pos: { x: number, y: number } | null) => void }} deps
    *   getTarget: 녹화 중인 영상. 이 영상 위에서만 녹화 상태와 저장 버튼이 쓰인다
    *   getPosition/setPosition: 이 사이트에 저장된 버튼 줄 위치 (null이면 기본 위치)
+   *   isBlocked: true인 동안(설정 창이 떠 있음) 버튼 줄을 띄우지 않는다. 설정 창은 화면 전체를 덮지만
+   *     pointermove는 문서에서 잡으므로 그대로 두면 창 뒤 영상 자리에서 버튼 줄이 설정 창 위로 뜬다
    */
-  constructor({ getTarget, getBrief, getConfig, onSave, onScreenshot, onSettings, getPosition = () => null, setPosition = () => {} }) {
+  constructor({ getTarget, getBrief, getConfig, onSave, onScreenshot, onSettings, getPosition = () => null, setPosition = () => {}, isBlocked = () => false }) {
     this.getTarget = getTarget;
+    this.isBlocked = isBlocked;
     this.getPosition = getPosition;
     this.setPosition = setPosition;
     this.drag = null; // 끄는 중: { pos, startX, startY, startLeft, startTop }
@@ -203,7 +206,7 @@ export class Overlay {
   setSaving(saving) {
     this.saving = saving;
     // 숨김 설정이면 단축키로 저장해도 새로 띄우지 않는다 (저장 결과는 알림으로)
-    if (saving && this.enabled && (!this.revealOnly || this.layer.shown)) {
+    if (saving && this.enabled && !this.isBlocked() && (!this.revealOnly || this.layer.shown)) {
       // 단축키·메뉴로 저장하면 마우스가 영상 위에 없을 수 있다 → 녹화 중인 영상에 띄운다
       if (!this.video) this.video = this.getTarget();
       if (this.#rectOf(this.video)) this.#ensureShown();
@@ -321,7 +324,7 @@ export class Overlay {
 
   #check(x, y) {
     this.lastCheck = performance.now();
-    const v = this.#videoAt(x, y);
+    const v = this.isBlocked() ? null : this.#videoAt(x, y);
     if (v) {
       this.lastMove = this.lastCheck;
       this.video = v;
@@ -355,7 +358,7 @@ export class Overlay {
     const idle = !keep && performance.now() - this.lastMove > HIDE_MS;
     // 스크롤 등으로 영상이 마우스 아래에서 빠진 경우도 숨긴다
     const away = !keep && (!this.pointer || !rect || !inside(rect, this.pointer.x, this.pointer.y));
-    if (!rect || idle || away || !this.enabled) return this.#hide();
+    if (!rect || idle || away || !this.enabled || this.isBlocked()) return this.#hide();
 
     const isTarget = video === this.getTarget();
     const b = isTarget ? this.getBrief() : { state: 'none' };

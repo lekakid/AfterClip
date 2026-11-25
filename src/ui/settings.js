@@ -44,6 +44,9 @@ const mbps = (bps) => `${+(bps / 1e6).toFixed(1)}Mbps`;
 
 let open = null; // 이미 열린 창이 있으면 다시 열지 않는다
 
+/** 이 프레임에 설정 창이 떠 있는지 (떠 있는 동안 영상 위 버튼을 띄우지 않는다) */
+export const isSettingsOpen = () => !!open;
+
 /**
  * @param {{ config: object, disabledSites?: string[], onSave: (next: object, disabledSites: string[]) => void }} opts
  *   disabledSites: 끈 사이트 id 목록 (sites.js). onSave에 새 목록을 SITES 순서로 넘긴다

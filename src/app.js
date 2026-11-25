@@ -3,7 +3,7 @@ import { failureReason } from './manager.js';
 import { inspectMp4 } from './diagnose.js';
 import { Overlay } from './ui/overlay.js';
 import { bindHotkey } from './ui/hotkey.js';
-import { openSettings } from './ui/settings.js';
+import { isSettingsOpen, openSettings } from './ui/settings.js';
 import { canHoldLayer, fullscreenTarget } from './ui/layer.js';
 import { toast } from './ui/toast.js';
 
@@ -45,6 +45,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     onSave: () => save(),
     onScreenshot: (video, opts) => screenshot(video, opts),
     onSettings: () => showSettings(),
+    isBlocked: isSettingsOpen,
     // 사이트별 위치. 저장할 때 새로 읽어 다른 사이트의 위치(다른 탭에서 바꾼 것)를 덮어쓰지 않는다
     getPosition: () => positions[location.hostname] ?? null,
     setPosition: (pos) => {

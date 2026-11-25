@@ -26,7 +26,7 @@
 src/
   main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. Tampermonkey 메뉴는 최상위에 "설정" 하나만, 사이트와 관계없이 모든 최상위에 등록 (사이트를 꺼도 설정 창을 열 수 있게). 설정 변경 반영, 프레임 사이 명령 채널(GM 저장소)
   sites.js           기능을 켤 사이트 목록(SITES, 이름·호스트 묶음)과 사이트별 동작 siteModeOf. 설정 창에서 사이트마다 사용 안 함(off)·수동(manual, 기본)·자동(auto)을 고르고 GM 저장소 `siteModes`에 둔다 (페이지를 새로 불러오면 반영)
-  frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. 스크린샷 단축키는 키를 받은 최상위가 클립보드 쓰기를 시작하고 iframe에서 PNG를 받아 채운다(iframe에는 초점·사용자 활성화가 없음). iframe은 시작하자마자 최상위와 연결(키 확인)한다
+  frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. 스크린샷 단축키는 키를 받은 최상위가 클립보드 쓰기를 시작하고 iframe에서 PNG를 받아 채운다(iframe에는 초점·사용자 활성화가 없음). iframe은 시작하자마자 최상위와 연결(키 확인)한다. 편집 창은 iframe이 잡은 녹화를 복사해 최상위에 띄우고 구간 저장은 iframe이 한다 (iframe이 전체 화면이면 iframe 안)
   app.js             사용자 기능 연결: 녹화 시작/중단, 저장(저장 버튼 클릭은 바로 저장·오른쪽 클릭은 편집 창, 설정 saveButtonSwap이면 서로 바꿈, 저장 단축키는 설정 saveHotkeyAction으로 바로 저장(기본)·편집 창, 편집 창이 떠 있으면 저장 단축키는 고른 구간 저장이고 다른 단축키는 쉰다), 스크린샷(버튼 클릭은 클립보드·오른쪽 클릭은 PNG 파일, 설정 screenshotButtonSwap이면 서로 바꿈), 단축키(마우스가 영상 위일 때만. 저장 Ctrl+S는 녹화 중일 때만, 시작/중단은 기본 없음, 스크린샷 Ctrl+C는 항상 클립보드·글자를 선택해 두었으면 가로채지 않음), 영상 위 버튼, 설정 창 (GM API는 넘겨받음)
   defaults.js        설정 기본값, 해상도 선택지(480/720/1080), 저장 길이 상한(5분), 비트레이트 계산(설정 없이 해상도로 정함), 예전 설정 보정 (GM API 없음)
   config.js          GM_getValue/GM_setValue로 설정 읽기·저장 (main.js 말고 '$' 모듈을 쓰는 유일한 곳)
@@ -52,7 +52,7 @@ src/
   ui/toast.js        페이지를 멈추지 않는 알림
   ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 시작/중단·녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 설정에서 숨기면 Shift를 누른 채 올릴 때만 뜸 (메뉴가 없는 AdGuard 등에서도 설정 창을 열 수 있게). 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치. 버튼 줄이 안 보일 때 단축키 스크린샷 결과는 영상 오른쪽 아래에 짧게 띄우고, 버튼 줄 자리와 겹치면 다른 구석(왼쪽 아래 → 오른쪽 위 → 왼쪽 위)으로
   ui/settings.js     설정 창 (저장 버튼·스크린샷 버튼의 클릭·오른쪽 클릭 동작 바꾸기)
-  ui/editor.js       녹화 편집 창: 미리보기, 썸네일 타임라인, 시작·끝 손잡이(시작은 키프레임에 맞춤, 끝은 프레임 단위), 시간 입력, 구간 재생(소리 포함, 음소거 버튼), 예상 크기. 녹화한 프레임에 띄움 (iframe이면 iframe 안, 낮은 창은 안내를 빼고 줄임). 키: Space·←/→(Shift 1초)·I/O·M·Enter·Esc
+  ui/editor.js       녹화 편집 창: 미리보기, 썸네일 타임라인, 시작·끝 손잡이(시작은 키프레임에 맞춤, 끝은 프레임 단위), 시간 입력, 구간 재생(소리 포함, 음소거 버튼), 예상 크기. 최상위에 띄움 (iframe 영상이면 frames.js로 녹화를 받아서, iframe이 전체 화면이거나 최상위와 연결되지 않았으면 iframe 안. 낮은 창은 안내를 빼고 줄임). 키: Space·←/→(Shift 1초)·I/O·M·Enter·Esc
   ui/preview.js      편집 창 미리보기 ClipPlayer: 잡아 둔 H.264 패킷을 VideoDecoder로 캔버스에 (blob URL·MP4 사본 없음). 옮기기는 그 GOP 키프레임부터 그 프레임까지 디코딩, 재생은 이어서 디코딩하며 소리 시각(없으면 실제 시간)에 맞춰 그림, 썸네일은 키프레임만
   ui/preview-audio.js 편집 창 미리보기 소리 ClipAudio: 소리 패킷(AAC·Opus)을 AudioDecoder로 재생 위치 앞 1.5초씩만 풀어 0.25초씩 모아 AudioContext에 패킷 시각대로 예약. now()는 getOutputTimestamp로 지금 들리는 소리의 시각. AudioContext는 재생 버튼·Space 안에서 깨움. 디코딩할 수 없으면 소리 없이 재생
   ui/shutter.js      스크린샷 셔터음. 녹음(shutter-sound.js, Ogg Opus 32kbps 모노 base64 약 2.3KB)을 decodeAudioData로 풀어 냄 (<audio>+data URL은 페이지 CSP에 막힐 수 있음). 사용자 동작 안에서 AudioContext를 깨워 두고 성공하면 냄. iframe 영상의 단축키는 키를 받은 최상위가 냄. 설정 screenshotSound
@@ -88,7 +88,7 @@ test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 
 편집 창 미리보기는 `window.__previewColor()`(미리보기 배경색)와 `await window.__mp4Colors(초 목록)`(저장본 배경색)를 같은 프레임끼리 비교해 확인한다 (미리보기 시각 − 구간 시작 = 저장본 시각).
 미리보기 소리는 `editor.player.audio.out`(GainNode) 뒤에 AudioWorklet을 붙여 삐 소리 시작을 `run.from + (currentTime − run.startAt)`으로 클립 시각에 옮기고, 구간 전체를 저장한 뒤 `await window.__beepTimes()`(저장본 삐 소리 시각)와 비교한다. ScriptProcessor로 엿들으면 Chromium에서 `playbackTime`이 약 65ms 어긋나 쓸 수 없다. 영상이 소리 시계를 따라가는지는 `editor.player.stats.lagMs`(그린 프레임이 재생 시각보다 늦은 정도)로 본다.
 결과는 `window.__result`(저장 정보, 편집 창에서 저장하면 `info.edited`, 패킷 분석, MP4 재분석)와 `await window.__beeps()`(디코딩한 소리의 삐 소리 개수와 간격. `oddIntervals`가 비어 있으면 정상), `await window.__sync()`(배경색이 바뀌는 시각과 삐 소리 시작의 차이, +면 소리가 늦음)로 확인한다.
-iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누르고, 최상위에 포커스를 두고 마우스는 iframe 영상 위에서 Ctrl+S → iframe의 `__result` 확인. iframe 영상 위 설정 버튼은 최상위에 창을 띄운다 (`window.__topSettingsOpened`), iframe이 보낸 파일은 최상위 `window.__topDownloads`.
+iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누르고, 최상위에 포커스를 두고 마우스는 iframe 영상 위에서 Ctrl+S → iframe의 `__result` 확인. iframe 영상 위 설정 버튼은 최상위에 창을 띄운다 (`window.__topSettingsOpened`). iframe의 `window.__app.edit()`은 최상위에 편집 창을 띄우고(`window.__topEditorOpened`, 조작은 최상위 `window.__top.editor`), 저장 결과는 iframe의 `__result`, iframe이 보낸 파일은 최상위 `window.__topDownloads`.
 테스트 페이지에는 GM API가 없으므로 `app.js`에는 GM API 대용을, `ReplayManager`에는 `getConfig`를 넣어 준다.
 시험 영상의 소리는 AAC로 만들고, 인코딩할 수 없으면(Firefox) Opus로 만든다.
 MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 따로 시험한다 (Firefox B-프레임 시뮬레이션).

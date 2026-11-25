@@ -29,6 +29,11 @@ const bridge = createTopBridge({
     window.__topSettingsOpened = (window.__topSettingsOpened ?? 0) + 1;
     window.__top.showSettings();
   },
+  canEdit: () => window.__top.frameEditorAnswer(),
+  onEdit: (clip) => {
+    window.__topEditorOpened = (window.__topEditorOpened ?? 0) + 1;
+    window.__top.openFrameEditor(clip);
+  },
 });
 window.__bridge = bridge;
 window.__topSelfSaves = 0;

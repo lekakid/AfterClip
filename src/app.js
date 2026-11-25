@@ -24,6 +24,7 @@ const TAG = '[ReplayRecorder]';
  *           hoveredFrame?: (kind: 'save' | 'toggle' | 'shot') => boolean, delegateHovered?: (kind: 'save' | 'toggle') => boolean,
            shotHovered?: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
            shotCopied?: (frameId: string) => boolean,
+           remoteEditor?: (clip: object, exportRange: (from: number, to: number, title?: string) => Promise<void>) => Promise<boolean>,
  *           loadPositions?: () => object, savePositions?: (map: object) => void,
  *           loadSiteModes?: () => object, saveSiteModes?: (modes: object) => void }} deps
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
@@ -35,10 +36,11 @@ const TAG = '[ReplayRecorder]';
  *     단축키는 마우스가 녹화 대상 영상(이 프레임의 것이나 iframe의 것) 위에 있을 때만 가로챈다 (그 밖에는 브라우저의 Ctrl+S 그대로)
  *   shotHovered: (최상위) 마우스 아래 iframe 영상의 PNG를 받는다. 그런 iframe이 없으면 null
  *   shotCopied: (최상위) 그 iframe에 복사했다고 알려 iframe 영상 구석에 알림을 띄우게 한다. 못 알렸으면 false
+ *   remoteEditor: (iframe) 편집 창을 최상위에 띄워 달라고 하고 녹화를 보낸다. 최상위가 맡았으면 true, 아니면 이 프레임에 띄운다
  *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
  *   loadSiteModes/saveSiteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). 바꾸면 페이지를 새로 불러올 때 반영
  */
-export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied,
+export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied, remoteEditor,
   loadPositions = () => ({}), savePositions = () => {}, loadSiteModes = () => ({}), saveSiteModes = () => {} }) {
   let config = loadConfig();
   let saving = false;
@@ -175,19 +177,37 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   }
 
   /**
-   * 녹화 전체를 잡아 편집 창을 연다 (녹화는 계속된다). 창은 녹화한 이 프레임에 띄운다.
-   * 전체 화면 요소가 <video> 자체처럼 안에 창을 넣을 수 없으면 전체 화면을 빠져나온 뒤 연다 (설정 창과 같음).
+   * 녹화 전체를 잡아 편집 창을 연다 (녹화는 계속된다). iframe이면 최상위에 띄우고, 최상위가 맡지 못하면
+   * (연결 안 됨, iframe이 전체 화면) 이 프레임에 띄운다. 구간 저장은 어느 쪽이든 녹화한 이 프레임이 한다.
    */
   async function openClipEditor(title) {
     const clip = await manager.captureClip();
+    // iframe: 최상위에 띄운다 (frames.js). 이 iframe 안이 전체 화면이면 최상위 창은 보이지 않으므로 여기에 띄운다
+    if (remoteEditor && !fullscreenTarget()) {
+      const exportRange = async (from, to, topTitle) => finishSave(await clip.export(from, to), topTitle ?? title);
+      if (await remoteEditor(clip, exportRange)) {
+        console.log(TAG, '편집 창을 최상위에 띄움', clipSummary(clip));
+        return;
+      }
+    }
+    showEditor(clip, async (from, to) => finishSave(await clip.export(from, to), title));
+  }
+
+  /**
+   * 편집 창을 이 프레임에 띄운다. 전체 화면 요소가 <video> 자체처럼 안에 창을 넣을 수 없으면 전체 화면을 빠져나온 뒤 연다.
+   * @param {object} clip
+   * @param {(from: number, to: number) => Promise<void>} saveRange 실패하면 던진다 (알림은 여기서)
+   * @param {() => void} [onClose]
+   */
+  async function showEditor(clip, saveRange, onClose) {
     const fs = fullscreenTarget();
     if (fs && !canHoldLayer(fs)) await document.exitFullscreen().catch(() => {});
-    console.log(TAG, '편집 창', { durationSec: +clip.duration.toFixed(2), packets: clip.video.length, keys: clip.video.filter((p) => p.type === 'key').length });
+    console.log(TAG, '편집 창', clipSummary(clip));
     openEditor({
       clip,
       onSave: async (from, to) => {
         try {
-          await finishSave(await clip.export(from, to), title);
+          await saveRange(from, to);
           return true;
         } catch (e) {
           console.error(TAG, '구간 저장 실패', e);
@@ -195,7 +215,30 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
           return false;
         }
       },
+      onClose,
     });
+  }
+
+  /**
+   * (최상위) iframe이 편집 창을 띄워 달라고 할 때 띄울 수 있는지 (frames.js canEdit).
+   * iframe이 전체 화면이면 최상위 창은 보이지 않거나 눌리지 않으므로 iframe이 스스로 띄운다.
+   */
+  function frameEditorAnswer() {
+    if (isEditorOpen()) {
+      currentEditor().focus();
+      return 'busy';
+    }
+    return fullscreenTarget() instanceof HTMLIFrameElement ? 'local' : 'ok';
+  }
+
+  /** (최상위) iframe이 보낸 녹화로 편집 창을 띄운다. 구간 저장은 iframe이 한다 (clip.export) */
+  function openFrameEditor(clip) {
+    if (isEditorOpen()) {
+      clip.release();
+      currentEditor().focus();
+      return;
+    }
+    showEditor(clip, (from, to) => clip.export(from, to), () => clip.release());
   }
 
   /** 묶은 MP4를 내려받고 결과를 알린다 */
@@ -378,6 +421,8 @@ ${e.message}`, { error: true });
       return currentEditor();
     },
     toggle,
+    frameEditorAnswer,
+    openFrameEditor,
     /** 마우스가 녹화 대상 영상 위에 있는지와 그 변화 (iframe이 최상위에 알린다) */
     pointerOnTarget: () => pointer.onTarget(),
     onPointerTargetChange: (fn) => pointer.onChange(fn),
@@ -453,6 +498,7 @@ function trackPointer(getVideo, anyVideo) {
   };
 }
 
+const clipSummary = (clip) => ({ durationSec: +clip.duration.toFixed(2), packets: clip.video.length, keys: clip.video.filter((p) => p.type === 'key').length });
 const SHOT_COPIED = '스크린샷을 클립보드에 복사함';
 const MIN_VIDEO_W = 240; // 영상 위 버튼을 띄우는 가장 작은 폭 (ui/overlay.js)과 같게
 const shotError = (e) => (e.name === 'SecurityError' ? failureReason(e) : e.message);

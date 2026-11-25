@@ -43,6 +43,8 @@ function start() {
       bus,
       download: downloadBuffer,
       onSettings: () => app.showSettings(),
+      canEdit: () => app.frameEditorAnswer(),
+      onEdit: (clip) => app.openFrameEditor(clip),
       onConnect: () => {
         if (connected) return;
         connected = true;
@@ -62,6 +64,7 @@ function start() {
     download: IS_TOP ? downloadBuffer : frameDownload,
     delegate: topBridge?.delegate,
     remoteSettings: IS_TOP ? undefined : async () => !!(await frameBridge?.requestSettings()),
+    remoteEditor: IS_TOP ? undefined : async (clip, exportRange) => !!(await frameBridge?.requestEditor(clip, exportRange)),
     settingsInFrame: topBridge?.settingsIn,
     passive,
     hoveredFrame: topBridge?.hovered,

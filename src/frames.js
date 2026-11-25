@@ -8,6 +8,11 @@
  *   녹화 중인 iframe 영상 위에 있으면 그 iframe에 넘긴다 (iframe이 마우스가 영상 위에 있는지를 바로 알린다).
  * - 스크린샷 단축키도 같은 경우에 iframe의 이미지를 받아 최상위가 클립보드에 넣는다. 키를 받은 최상위에만
  *   초점과 사용자 활성화가 있어 iframe은 클립보드에 쓰지 못한다 (이미지는 포트로, 요청 번호는 bus로).
+ * - 편집 창도 iframe에서 열면 최상위에 띄운다 (작은 iframe 대신 큰 창, 초점이 있는 최상위에서 키 입력).
+ *   iframe이 잡은 녹화(패킷)를 버퍼 하나에 복사해 포트로 넘기고(transfer), 최상위는 그것으로 미리보기만 한다.
+ *   구간 저장은 iframe에 맡긴다 (iframe이 잡아 둔 녹화로 MP4를 묶어 파일 저장처럼 최상위에 보낸다).
+ *   최상위에서 iframe이 전체 화면이면 최상위 창은 보이지 않으므로 iframe이 스스로 띄운다.
+ *   복사본이라 편집 창이 떠 있는 동안 녹화 버퍼만큼 메모리를 더 쓴다 (iframe 녹화 버퍼는 계속 쓰이므로 넘길 수 없음).
  *
  * 통신
  * - 상태 보고(iframe → 최상위)와 탭 id 알림(최상위 → iframe)은 postMessage. 페이지가 흉내 내도
@@ -23,6 +28,8 @@
  *   - 포트는 iframe 페이지도 가로챌 수 있으므로, 파일 번호(n)와 파일 이름은 bus로 보내고
  *     둘이 맞을 때만 저장한다. 페이지가 최상위를 시켜 아무 파일이나 내려받게 할 수 없다.
  */
+import { EncodedPacket } from 'mediabunny';
+
 const KEY = '__replayRecorder';
 const STATUS_MS = 1000;
 const STALE_MS = 3500; // 이보다 오래 보고가 없는 iframe은 없는 것으로 본다
@@ -31,8 +38,77 @@ const HELLO_TRIES = 20;
 const FILE_WAIT_MS = 30_000; // 포트와 bus 중 한쪽만 도착한 파일을 기다리는 시간
 const SHOT_WAIT_MS = 5000; // 스크린샷 단축키: iframe의 이미지를 기다리는 시간
 const CONNECT_WAIT_MS = 1500; // 설정 창 요청 때 최상위와 연결되기를 기다리는 시간 (넘으면 이 프레임에 띄움)
+const EDIT_REPLY_MS = 1500; // 편집 창: 최상위가 띄울 수 있는지 답하기를 기다리는 시간 (넘으면 이 프레임에 띄움)
+const CLIP_WAIT_MS = 30_000; // 편집 창: 띄우겠다고 답한 뒤 녹화 데이터를 기다리는 시간
+const EXPORT_WAIT_MS = 180_000; // 편집 창 구간 저장: iframe이 MP4를 묶어 보내기를 기다리는 시간
 
 const randomId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+
+/** 디코더 설정을 프레임 사이로 보낼 수 있는 평범한 객체로 (description은 복사, colorSpace는 값만) */
+function plainConfig(c) {
+  if (!c) return null;
+  const out = { ...c };
+  if (c.description) {
+    const d = c.description;
+    out.description = (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d)).slice().buffer;
+  } else delete out.description;
+  if (c.colorSpace) {
+    const { primaries, transfer, matrix, fullRange } = c.colorSpace;
+    out.colorSpace = { primaries, transfer, matrix, fullRange };
+  } else delete out.colorSpace;
+  return out;
+}
+
+/**
+ * (iframe) 편집 창용 녹화(Clip)를 최상위로 보낼 형태로: 패킷 바이트는 버퍼 하나에 복사하고 시각 등은 배열로.
+ * 녹화 버퍼의 패킷은 녹화가 이어지는 동안 계속 쓰이므로 넘길(transfer) 수 없어 복사한다.
+ */
+function packClip(clip) {
+  const packets = [...clip.video, ...clip.audio];
+  const buffer = new ArrayBuffer(packets.reduce((n, p) => n + p.data.byteLength, 0));
+  const bytes = new Uint8Array(buffer);
+  let offset = 0;
+  const list = (ps) => ps.map((p) => {
+    bytes.set(p.data, offset);
+    const entry = [offset, p.data.byteLength, p.type === 'key' ? 1 : 0, p.timestamp, p.duration, p.sequenceNumber];
+    offset += p.data.byteLength;
+    return entry;
+  });
+  const meta = {
+    video: list(clip.video),
+    audio: list(clip.audio),
+    start: clip.start,
+    end: clip.end,
+    duration: clip.duration,
+    width: clip.width,
+    height: clip.height,
+    decoderConfig: plainConfig(clip.decoderConfig),
+    audioConfig: plainConfig(clip.audioConfig),
+    audioWaitMs: clip.audioWaitMs,
+  };
+  return { meta, buffer };
+}
+
+/** (최상위) packClip으로 받은 것을 편집 창이 쓰는 Clip 모양으로 (export·release는 부르는 쪽이 붙인다) */
+function unpackClip(meta, buffer) {
+  const num = (v) => (Number.isFinite(v) ? v : 0);
+  const list = (entries) => entries.map(([offset, length, key, timestamp, duration, seq]) =>
+    new EncodedPacket(new Uint8Array(buffer, offset, length), key ? 'key' : 'delta', num(timestamp), num(duration), Number.isInteger(seq) ? seq : -1));
+  const video = list(meta.video);
+  if (!video.length || video[0].type !== 'key') throw new Error('받은 녹화가 키프레임으로 시작하지 않음');
+  return {
+    video,
+    audio: list(meta.audio ?? []),
+    start: num(meta.start),
+    end: num(meta.end),
+    duration: num(meta.duration),
+    width: num(meta.width),
+    height: num(meta.height),
+    decoderConfig: meta.decoderConfig,
+    audioConfig: meta.audioConfig ?? null,
+    audioWaitMs: num(meta.audioWaitMs),
+  };
+}
 
 /** 파일 이름 보정: 경로 문자를 지우고 확장자는 .mp4(녹화)나 .png(스크린샷)만 둔다 */
 function safeFileName(name) {
@@ -58,9 +134,13 @@ function visibleArea(video) {
 
 /**
  * 최상위 프레임 쪽. iframe의 상태를 모으고, 명령을 넘길 대상을 고르고, iframe이 보낸 파일을 저장한다.
- * @param {{ bus: Bus, download: (buffer: ArrayBuffer, name: string) => void, onSettings?: () => void, onConnect?: () => void }} deps
+ * @param {{ bus: Bus, download: (buffer: ArrayBuffer, name: string) => void, onSettings?: () => void, onConnect?: () => void,
+ *           canEdit?: () => 'ok' | 'local' | 'busy', onEdit?: (clip: object) => void }} deps
  *   onSettings: iframe이 설정 창을 띄워 달라고 할 때
  *   onConnect: 처음으로 iframe이 연결을 청할 때 (지원 사이트가 아닌 최상위는 이때 버전을 로그에 남긴다)
+ *   canEdit: iframe이 편집 창을 띄워 달라고 할 때 띄울 수 있는지. 'local': iframe이 스스로 띄움 (iframe이 전체 화면 등),
+ *     'busy': 이미 편집 창이 떠 있음 (그 창에 초점을 주고, iframe은 아무것도 하지 않음). 없으면 'local'
+ *   onEdit: 녹화를 받았을 때. clip은 Clip 모양이고 export(from, to)는 iframe에 저장을 맡긴다. 창을 닫으면 clip.release()
  * @returns {{ delegate: (kind: string) => boolean, delegateHovered: (kind: string) => boolean, frames: () => object[],
  *             settingsIn: (iframe: HTMLIFrameElement) => boolean, hovered: () => boolean,
  *             shotHovered: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
@@ -68,7 +148,7 @@ function visibleArea(video) {
  *   delegateHovered/hovered: 마우스가 영상 위에 있는 iframe만 본다 ('save'는 녹화 중인 iframe만)
  *   settingsIn: 그 iframe의 스크립트에 설정 창을 띄우라고 한다. 연결된 적 없는 iframe이면 false
  */
-export function createTopBridge({ bus, download, onSettings, onConnect }) {
+export function createTopBridge({ bus, download, onSettings, onConnect, canEdit, onEdit }) {
   let connected = false;
   const tabId = randomId();
   const frames = new Map(); // frameId → { brief, area, host, hover, at }  hover: 마우스가 그 iframe의 녹화 대상 영상 위
@@ -99,10 +179,73 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
     else s.reject(new Error(String(fm.error ?? '이미지를 받지 못함')));
   }
 
+  // 편집 창: 띄우겠다고 답한 요청 번호 n → { frameId, timer }. 녹화 데이터는 포트로, n은 bus로만 오가므로
+  // 그 iframe 스크립트만 데이터를 보낼 수 있다
+  const edits = new Map();
+  // 구간 저장 요청 번호 req → { resolve, reject, timer }
+  const exports = new Map();
+
+  function askEdit(m) {
+    if (typeof m.n !== 'string' || typeof m.frameId !== 'string') return;
+    let answer = 'local';
+    try {
+      answer = canEdit?.() ?? 'local';
+    } catch (e) {
+      console.warn('[ReplayRecorder]', '편집 창을 띄울 수 있는지 확인하지 못함', e);
+    }
+    if (answer === 'ok') edits.set(m.n, { frameId: m.frameId, timer: setTimeout(() => edits.delete(m.n), CLIP_WAIT_MS) });
+    bus.send({ tabId, frameId: m.frameId, kind: 'editReply', n: m.n, answer });
+  }
+
+  function takeClip(fm) {
+    const e = typeof fm.n === 'string' && edits.get(fm.n);
+    if (!e || !(fm.buffer instanceof ArrayBuffer)) return;
+    edits.delete(fm.n);
+    clearTimeout(e.timer);
+    const n = fm.n;
+    let clip;
+    try {
+      clip = unpackClip(fm.meta, fm.buffer);
+    } catch (err) {
+      console.warn('[ReplayRecorder]', 'iframe이 보낸 녹화를 읽지 못함', err);
+      bus.send({ tabId, frameId: e.frameId, kind: 'editClose', n });
+      return;
+    }
+    const host = frames.get(e.frameId)?.host ?? '';
+    let released = false;
+    clip.export = (from, to) => new Promise((resolve, reject) => {
+      const req = randomId();
+      const timer = setTimeout(() => {
+        exports.delete(req);
+        reject(new Error('iframe이 저장을 마치지 못함'));
+      }, EXPORT_WAIT_MS);
+      exports.set(req, { resolve, reject, timer });
+      bus.send({ tabId, frameId: e.frameId, kind: 'editExport', n, req, from, to, title: document.title });
+    });
+    clip.release = () => {
+      if (released) return;
+      released = true;
+      bus.send({ tabId, frameId: e.frameId, kind: 'editClose', n });
+    };
+    console.log('[ReplayRecorder]', `iframe(${host})의 녹화를 받음: ${(fm.buffer.byteLength / 1048576).toFixed(1)}MB`);
+    onEdit?.(clip);
+  }
+
+  function exportDone(m) {
+    const x = typeof m.req === 'string' && exports.get(m.req);
+    if (!x) return;
+    exports.delete(m.req);
+    clearTimeout(x.timer);
+    if (m.ok === true) x.resolve();
+    else x.reject(new Error(String(m.error ?? '저장하지 못함')));
+  }
+
   bus.listen((m) => {
     if (m?.tabId !== tabId) return;
     if (m.kind === 'file') takeFile(m.n, { name: safeFileName(m.name) });
     else if (m.kind === 'settings') onSettings?.();
+    else if (m.kind === 'edit') askEdit(m);
+    else if (m.kind === 'editSaved') exportDone(m);
   });
 
   window.addEventListener('message', (e) => {
@@ -119,6 +262,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
         const fm = pe.data;
         if (fm?.type === 'file' && fm.buffer instanceof ArrayBuffer) takeFile(fm.n, { buffer: fm.buffer });
         else if (fm?.type === 'shot') takeShot(fm);
+        else if (fm?.type === 'clip') takeClip(fm);
       };
       const key = randomId();
       port1.postMessage({ type: 'key', key });
@@ -199,9 +343,12 @@ export function createTopBridge({ bus, download, onSettings, onConnect }) {
  *           app: { save: (opts?: object) => Promise<void>, toggle: () => void, showSettings: (opts?: object) => void,
  *                  capturePng: () => Promise<{ buffer: ArrayBuffer, width: number, height: number }>, shotCopied: () => void,
  *                  pointerOnTarget: () => boolean, onPointerTargetChange: (fn: (on: boolean) => void) => void } }} deps
- * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean, requestSettings: () => Promise<boolean> }}
+ * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean, requestSettings: () => Promise<boolean>,
+ *             requestEditor: (clip: object, exportRange: (from: number, to: number, title?: string) => Promise<void>) => Promise<boolean> }}
  *   sendFile: 최상위에 저장을 맡긴다. 최상위와 아직 연결되지 않았으면 false (직접 저장해야 함)
  *   requestSettings: 최상위에 설정 창을 띄워 달라고 한다. 연결 중이면 잠깐 기다린다. 연결되지 않으면 false (직접 띄워야 함)
+ *   requestEditor: 최상위에 편집 창을 띄워 달라고 하고 녹화를 보낸다. 최상위에서 고른 구간은 exportRange로 저장한다.
+ *     최상위가 맡았으면(이미 떠 있는 창에 초점을 준 경우 포함) true, 아니면 false (이 프레임에 띄워야 함)
  */
 export function createFrameBridge({ bus, manager, app }) {
   const frameId = randomId();
@@ -213,6 +360,8 @@ export function createFrameBridge({ bus, manager, app }) {
   let helloTimer = null;
   let reported = false;
   const waiters = new Set(); // 연결되면 부를 함수 (requestSettings가 기다림)
+  const editReplies = new Map(); // 편집 창 요청 번호 n → 최상위의 답을 받을 함수
+  let editing = null; // 최상위에 띄운 편집 창의 { n, exportRange }
 
   window.addEventListener('message', (e) => {
     const m = e.data?.[KEY];
@@ -257,7 +406,26 @@ export function createFrameBridge({ bus, manager, app }) {
     else if (m.kind === 'settingsLocal') app.showSettings({ local: true });
     else if (m.kind === 'shot' && typeof m.n === 'string') sendShot(m.n);
     else if (m.kind === 'shotCopied') app.shotCopied();
+    else if (m.kind === 'editReply') editReplies.get(m.n)?.(m.answer);
+    else if (m.kind === 'editExport' && typeof m.req === 'string') exportForTop(m);
+    else if (m.kind === 'editClose' && editing?.n === m.n) editing = null;
   });
+
+  /** 최상위 편집 창에서 고른 구간을 저장한다 (파일은 sendFile로 최상위에 간다). 결과는 bus로 알린다 */
+  async function exportForTop(m) {
+    const reply = (ok, error) => bus.send({ tabId, kind: 'editSaved', req: m.req, ok, error });
+    if (editing?.n !== m.n) return reply(false, '녹화를 찾을 수 없음 (iframe이 새로 열렸을 수 있음)');
+    const from = Number(m.from);
+    const to = Number(m.to);
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return reply(false, '구간이 올바르지 않음');
+    try {
+      await editing.exportRange(from, to, typeof m.title === 'string' ? m.title : undefined);
+      reply(true);
+    } catch (e) {
+      console.error('[ReplayRecorder]', '구간 저장 실패 (최상위 편집 창)', e);
+      reply(false, e.message);
+    }
+  }
 
   /** 최상위가 클립보드에 넣을 스크린샷을 포트로 보낸다 (실패하면 알릴 문구를 보낸다) */
   async function sendShot(n) {
@@ -300,6 +468,22 @@ export function createFrameBridge({ bus, manager, app }) {
     post({ type: 'status', frameId, brief: manager.brief(), area: visibleArea(manager.target), host: location.host, hover: app.pointerOnTarget() });
   };
   setInterval(report, STATUS_MS);
+
+  /** 최상위와 연결됐는지. 연결 중이면 잠깐 기다린다 (묻기를 그만둔 뒤라면 다시 묻는다: 최상위 스크립트가 늦게 뜬 경우) */
+  async function connected() {
+    if (tabId) return true;
+    startHello();
+    await new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        waiters.delete(done);
+        resolve();
+      };
+      const timer = setTimeout(done, CONNECT_WAIT_MS);
+      waiters.add(done);
+    });
+    return !!tabId;
+  }
   // 마우스가 영상 위로 오가면 바로 알린다 (최상위의 단축키가 1초 늦게 반응하지 않게)
   app.onPointerTargetChange(report);
 
@@ -314,20 +498,33 @@ export function createFrameBridge({ bus, manager, app }) {
       bus.send({ tabId, kind: 'file', n, name });
       return true;
     },
-    async requestSettings() {
-      if (!tabId) {
-        startHello(); // 묻기를 그만둔 뒤라면 다시 묻는다 (최상위 스크립트가 늦게 뜬 경우)
-        await new Promise((resolve) => {
-          const done = () => {
-            clearTimeout(timer);
-            waiters.delete(done);
-            resolve();
-          };
-          const timer = setTimeout(done, CONNECT_WAIT_MS);
-          waiters.add(done);
+    async requestEditor(clip, exportRange) {
+      if (!(await connected())) return false;
+      const n = randomId();
+      const answer = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(null), EDIT_REPLY_MS);
+        editReplies.set(n, (a) => {
+          clearTimeout(timer);
+          resolve(a);
         });
-        if (!tabId) return false; // 최상위에 스크립트가 없음 (지원 사이트가 아닌 페이지에 박힌 iframe 등)
+        bus.send({ tabId, frameId, kind: 'edit', n });
+      });
+      editReplies.delete(n);
+      if (answer === 'busy') return true;
+      if (answer !== 'ok' || !port) return false;
+      let packed;
+      try {
+        packed = packClip(clip);
+      } catch (e) {
+        console.warn('[ReplayRecorder]', '녹화를 최상위로 보낼 수 없음 → 이 프레임에 편집 창을 띄움', e);
+        return false;
       }
+      editing = { n, exportRange };
+      port.postMessage({ type: 'clip', n, meta: packed.meta, buffer: packed.buffer }, [packed.buffer]);
+      return true;
+    },
+    async requestSettings() {
+      if (!(await connected())) return false; // 최상위에 스크립트가 없음 (지원 사이트가 아닌 페이지에 박힌 iframe 등)
       // 같은 값이면 저장소 변경으로 알려지지 않으므로 매번 다른 번호를 붙인다
       bus.send({ tabId, kind: 'settings', n: randomId() });
       return true;

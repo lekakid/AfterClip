@@ -10,7 +10,7 @@ import { toast } from './ui/toast.js';
 import { normalizeSiteModes } from './sites.js';
 import { primeShutter } from './ui/shutter.js';
 
-const TAG = '[ReplayRecorder]';
+const TAG = '[AfterClip]';
 
 /** 이 문서가 권한 정책상 클립보드에 쓸 수 있는지. 알 수 없으면(Firefox) true */
 function clipboardAllowed() {

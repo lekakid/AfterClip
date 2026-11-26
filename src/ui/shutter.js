@@ -57,7 +57,7 @@ export function primeShutter() {
         src.start();
         setTimeout(close, buffer.duration * 1000 + 1000); // onended가 오지 않을 때를 대비
       }, (e) => {
-        console.warn('[ReplayRecorder] 셔터음을 풀지 못함', e);
+        console.warn('[AfterClip] 셔터음을 풀지 못함', e);
         close();
       });
     },

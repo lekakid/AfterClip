@@ -10,7 +10,7 @@ import { muxMp4 } from './mux/mp4.js';
 import { analyzePackets } from './diagnose.js';
 import { autoBitrate } from './defaults.js';
 
-const TAG = '[ReplayRecorder]';
+const TAG = '[AfterClip]';
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
 // 소리가 영상보다 이만큼(초) 넘게 늦게 시작하면 영상을 잘라 맞추지 않는다 (소리가 원래 늦게 붙는 영상)
 const MAX_ALIGN_SEC = 2;

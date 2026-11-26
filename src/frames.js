@@ -40,7 +40,7 @@ import { packSnapshot } from './replay-session.js';
 import { sliceSnapshot } from './ring-buffer.js';
 import { makeFileName } from './exporter.js';
 
-const KEY = '__replayRecorder';
+const KEY = '__afterclip';
 const STATUS_MS = 1000;
 const STALE_MS = 3500; // 이보다 오래 보고가 없는 iframe은 없는 것으로 본다
 const HELLO_MS = 1500;
@@ -187,7 +187,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     if (f.name === undefined || !f.data) return;
     clearTimeout(f.timer);
     files.delete(n);
-    console.log('[ReplayRecorder]', `iframe이 보낸 파일 저장: ${f.name} (${(fileBytes(f.data) / 1048576).toFixed(1)}MB)`);
+    console.log('[AfterClip]', `iframe이 보낸 파일 저장: ${f.name} (${(fileBytes(f.data) / 1048576).toFixed(1)}MB)`);
     download(f.data, f.name);
   }
 
@@ -250,11 +250,11 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': image })]);
     })().then(
       () => {
-        console.log('[ReplayRecorder]', `iframe(${host})의 스크린샷을 클립보드에 넣음`);
+        console.log('[AfterClip]', `iframe(${host})의 스크린샷을 클립보드에 넣음`);
         reply(true);
       },
       (e) => {
-        console.warn('[ReplayRecorder]', `iframe(${host})의 스크린샷을 클립보드에 넣지 못함`, e);
+        console.warn('[AfterClip]', `iframe(${host})의 스크린샷을 클립보드에 넣지 못함`, e);
         reply(false, `${e.name}: ${e.message}`);
       },
     );
@@ -270,7 +270,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     try {
       answer = canEdit?.() ?? 'local';
     } catch (e) {
-      console.warn('[ReplayRecorder]', '편집 창을 띄울 수 있는지 확인하지 못함', e);
+      console.warn('[AfterClip]', '편집 창을 띄울 수 있는지 확인하지 못함', e);
     }
     if (answer === 'ok') edits.set(m.n, { frameId: m.frameId, timer: setTimeout(() => edits.delete(m.n), CLIP_WAIT_MS) });
     bus.send({ tabId, frameId: m.frameId, kind: 'editReply', n: m.n, answer });
@@ -286,7 +286,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     try {
       clip = unpackClip(fm.meta, fm.buffer);
     } catch (err) {
-      console.warn('[ReplayRecorder]', 'iframe이 보낸 녹화를 읽지 못함', err);
+      console.warn('[AfterClip]', 'iframe이 보낸 녹화를 읽지 못함', err);
       bus.send({ tabId, frameId: e.frameId, kind: 'editClose', n });
       return;
     }
@@ -313,7 +313,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
       try {
         bus.send({ tabId, frameId: e.frameId, kind: 'editSaved', n, saved: JSON.parse(JSON.stringify(payload)), at: randomId() });
       } catch (err) {
-        console.warn('[ReplayRecorder]', 'iframe에 저장을 알리지 못함', err);
+        console.warn('[AfterClip]', 'iframe에 저장을 알리지 못함', err);
       }
     };
     clip.release = () => {
@@ -321,7 +321,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
       released = true;
       bus.send({ tabId, frameId: e.frameId, kind: 'editClose', n });
     };
-    console.log('[ReplayRecorder]', `iframe(${host})의 녹화를 받음: ${(fm.buffer.byteLength / 1048576).toFixed(1)}MB`);
+    console.log('[AfterClip]', `iframe(${host})의 녹화를 받음: ${(fm.buffer.byteLength / 1048576).toFixed(1)}MB`);
     onEdit?.(clip);
   }
 
@@ -397,7 +397,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
 
   function send(kind, f) {
     if (!f) return false;
-    console.log('[ReplayRecorder]', `iframe(${f.host})에 ${kind} 명령을 넘김`);
+    console.log('[AfterClip]', `iframe(${f.host})에 ${kind} 명령을 넘김`);
     bus.send({ tabId, frameId: f.frameId, kind, title: document.title, n: randomId() });
     return true;
   }
@@ -418,7 +418,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
         }, SHOT_WAIT_MS);
         shots.set(n, { resolve, reject, timer });
       });
-      console.log('[ReplayRecorder]', `iframe(${f.host})에 스크린샷을 요청함`);
+      console.log('[AfterClip]', `iframe(${f.host})에 스크린샷을 요청함`);
       bus.send({ tabId, frameId: f.frameId, kind: 'shot', n });
       return Object.assign(result, { frameId: f.frameId });
     },
@@ -526,7 +526,7 @@ export function createFrameBridge({ bus, manager, app }) {
     try {
       editing.onSaved({ info: saved.info, snapshot: saved.snapshot ?? null, mp4: saved.mp4 });
     } catch (e) {
-      console.error('[ReplayRecorder]', '최상위 편집 창의 저장 알림을 처리하지 못함', e);
+      console.error('[AfterClip]', '최상위 편집 창의 저장 알림을 처리하지 못함', e);
     }
   }
 
@@ -653,7 +653,7 @@ export function createFrameBridge({ bus, manager, app }) {
       try {
         packed = packClip(clip);
       } catch (e) {
-        console.warn('[ReplayRecorder]', '녹화를 최상위로 보낼 수 없음 → 이 프레임에 편집 창을 띄움', e);
+        console.warn('[AfterClip]', '녹화를 최상위로 보낼 수 없음 → 이 프레임에 편집 창을 띄움', e);
         return false;
       }
       editing = { n, onSaved };

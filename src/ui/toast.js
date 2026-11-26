@@ -21,7 +21,7 @@ let wrap = null;
 
 function container() {
   if (!layer) {
-    layer = createLayer('replay-recorder-toast', { hostCss: 'inset:auto 16px 16px auto;pointer-events:none;', css: CSS, isolate: true });
+    layer = createLayer('afterclip-toast', { hostCss: 'inset:auto 16px 16px auto;pointer-events:none;', css: CSS, isolate: true });
     wrap = document.createElement('div');
     wrap.className = 'wrap';
     layer.root.append(wrap);
@@ -73,7 +73,7 @@ export function toast(message, { error = false, duration = 4000, actions = [] } 
     if (duration > 0) setTimeout(close, duration);
   } catch (e) {
     // 알림 실패가 다른 동작을 막지 않게 한다
-    console.warn('[ReplayRecorder] 알림 표시 실패', e, message);
+    console.warn('[AfterClip] 알림 표시 실패', e, message);
   }
   return { close, update: (m) => (text.textContent = m) };
 }

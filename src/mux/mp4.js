@@ -158,7 +158,7 @@ function alignGops(packets, base) {
   }
   stats.maxMs = +stats.maxMs.toFixed(3);
   if (stats.gops) {
-    console.warn('[ReplayRecorder]', `GOP 경계 프레임 보정: GOP ${stats.gops}개, 당김 ${stats.pulled}장, 밂 ${stats.pushed}장, 최대 ${stats.maxMs}ms`);
+    console.warn('[AfterClip]', `GOP 경계 프레임 보정: GOP ${stats.gops}개, 당김 ${stats.pulled}장, 밂 ${stats.pushed}장, 최대 ${stats.maxMs}ms`);
   }
   return { times, stats };
 }

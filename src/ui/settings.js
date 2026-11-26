@@ -91,7 +91,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, draft:
   const draft = cleanDraft(rawDraft);
   const config = draft ? { ...saved, ...draft.values } : saved; // 칸의 처음 값
   const siteModes = draft?.siteModes ?? savedModes;
-  const layer = createLayer('replay-recorder-settings', { hostCss: 'inset:0;', css: CSS, isolate: true });
+  const layer = createLayer('afterclip-settings', { hostCss: 'inset:0;', css: CSS, isolate: true });
 
   const seconds = el('input', { type: 'number', min: MIN_BUFFER_SECONDS, max: MAX_BUFFER_SECONDS, step: 5, value: config.bufferSeconds });
   const side = el('select', {}, ...SHORT_SIDES.map((s) => el('option', { value: s, textContent: sideLabel(s) })));
@@ -284,8 +284,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, draft:
   };
   select(draft && draft.tab >= 0 && draft.tab < tabs.length ? draft.tab : 0);
 
-  const box = el('div', { className: 'box', role: 'dialog', ariaLabel: 'ReplayRecorder 설정' },
-    el('h2', { textContent: 'ReplayRecorder 설정' }),
+  const box = el('div', { className: 'box', role: 'dialog', ariaLabel: 'AfterClip 설정' },
+    el('h2', { textContent: 'AfterClip 설정' }),
     el('div', { className: 'tabs', role: 'tablist' }, ...tabs.map((t) => t.button)),
     el('div', { className: 'panels' }, ...tabs.map((t) => t.panel)),
     el('div', { className: 'buttons' },

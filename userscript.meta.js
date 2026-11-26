@@ -6,7 +6,7 @@
 export default function userscriptMeta({ version, debug }) {
   return {
     // 이름·namespace는 두 빌드가 같다: 설치하면 서로 덮어써 함께 돌지 않는다
-    name: 'ReplayRecorder',
+    name: 'AfterClip',
     namespace: 'LeKAKiD',
     author: 'LeKAKiD',
     version,

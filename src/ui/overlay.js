@@ -145,7 +145,7 @@ export class Overlay {
     this.noticeLayer = null;
     this.noticeTimer = null;
 
-    this.layer = createLayer('replay-recorder-overlay', { hostCss: 'inset:auto;', css: CSS, isolate: true });
+    this.layer = createLayer('afterclip-overlay', { hostCss: 'inset:auto;', css: CSS, isolate: true });
     this.dot = el('span', { className: 'dot' });
     this.label = el('span', { className: 'label' });
     this.grip = el('span', { className: 'grip', title: '끌어서 위치 옮기기 (이 사이트에 저장)\n두 번 누르면 기본 위치', ariaLabel: '위치 옮기기' }, icon('grip'));
@@ -268,7 +268,7 @@ export class Overlay {
     const rect = this.#rectOf(video);
     if (!rect) return false;
     if (!this.noticeLayer) {
-      this.noticeLayer = createLayer('replay-recorder-notice', { hostCss: 'inset:auto;pointer-events:none;', css: NOTICE_CSS });
+      this.noticeLayer = createLayer('afterclip-notice', { hostCss: 'inset:auto;pointer-events:none;', css: NOTICE_CSS });
       this.noticeEl = el('div', { className: 'n' });
       this.noticeLayer.root.append(this.noticeEl);
     }

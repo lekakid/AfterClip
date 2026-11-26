@@ -1,4 +1,4 @@
-const TAG = '[ReplayRecorder]';
+const TAG = '[AfterClip]';
 const PLAY_AHEAD = 6; // 재생 중 디코딩해 들고 있을 프레임 수 (하드웨어 디코더는 닫지 않은 프레임이 많으면 멈춘다)
 const DECODE_AHEAD = 3; // 디코더 대기열에 넣어 둘 패킷 수
 

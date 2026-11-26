@@ -106,7 +106,7 @@ window.__mp4Colors = async (times) => {
 
 /** 편집 창 미리보기 캔버스의 지금 배경색. 편집 창이 없으면 null */
 window.__previewColor = () => {
-  const c = document.querySelector('replay-recorder-editor')?.shadowRoot.querySelector('canvas.view');
+  const c = document.querySelector('afterclip-editor')?.shadowRoot.querySelector('canvas.view');
   return c ? colorOf(c.getContext('2d').getImageData(2, 2, 1, 1).data) : null;
 };
 
@@ -257,7 +257,7 @@ $('start').onclick = async () => {
         });
         if (params.has('child')) {
           // 실제 스크립트는 GM 저장소를 쓰지만, 시험 페이지에서는 같은 출처 BroadcastChannel로 흉내 낸다
-          const bc = new BroadcastChannel('replay-recorder-bus');
+          const bc = new BroadcastChannel('afterclip-bus');
           const bus = { send: (m) => bc.postMessage(m), listen: (fn) => bc.addEventListener('message', (e) => fn(e.data)) };
           frameBridge = createFrameBridge({ bus, manager, app: window.__app });
         }

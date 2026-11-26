@@ -1,4 +1,4 @@
-# ReplayRecorder 작업 안내
+# AfterClip 작업 안내
 
 페이지의 `<video>`를 녹화해 링 버퍼에 담아 두고, 요청하면 최근 N초를 MP4로 저장하는 유저스크립트. 저장 버튼은 편집 창(미리보기, 구간을 골라 저장)을 연다. 사이트별로 수동(시작 버튼으로 녹화, 기본)·자동(재생하면 바로 녹화)·사용 안 함을 고른다.
 순수 JS(UI 라이브러리 없음), Vite + vite-plugin-monkey, MP4 먹싱은 Mediabunny. 진행 상황과 남은 작업은 [PROGRESS.md](PROGRESS.md), 시험 수치는 [TESTLOG.md](TESTLOG.md).
@@ -22,12 +22,12 @@
   - 개발 서버 설치본: `http://127.0.0.1:3100/__vite-plugin-monkey.install.user.js`(`install-script.mjs --dev`). Tampermonkey의 스크립트가 페이지에 `<script type=module>`로 개발 서버의 `src/main.js`를 끼워 넣어, 한 번 설치하면 빌드·재설치 없이 고친 코드가 돈다. `src`를 고치면 **페이지를 새로 고친다** (`main.js`의 `import.meta.hot.decline()`. 녹화 중인 인코더·캡처 트랙·Web Audio 그래프(`createMediaElementSource`는 요소마다 한 번)를 새 코드로 옮길 수 없어 모듈만 바꿔 끼우지 않음). 이름·namespace가 같아(`server.prefix: false`) 설치한 빌드를 덮어쓴다. 시험이 끝나면 `install-script.mjs`로 디버그 빌드를 다시 설치해 둔다 (다른 시험이 YouTube 등에서 스크립트를 기대함)
   - 코드가 Tampermonkey 샌드박스가 아니라 **페이지 문맥**에서 돈다. GM API는 설치본이 `document['__monkeyWindow-<머리글 해시>']`에 넘긴 샌드박스 창에서 `$` 모듈이 꺼내 쓴다 (Chrome·Firefox 모두 저장소 읽기·쓰기·변경 알림·메뉴·클립보드 확인). 그래서 개발 서버는 머리글 버전을 `<package.json 버전>.0`으로 고정한다 (서버를 켤 때마다 버전이 바뀌면 설치본과 해시가 어긋나 `GM_*`가 `undefined`). 같은 이유로 `noCacheMonkeyClient`가 `$` 모듈을 `no-cache`로 내보낸다 (Vite 기본 `immutable`이면 옛 해시의 모듈이 캐시에 남음). `userscript.meta.js`를 바꾸면 다시 설치한다
   - **페이지 CSP가 있는 사이트(YouTube·임베드 포함)에서는 Tampermonkey 상급자 설정 "사이트에 만약 콘텐츠 보안 정책(CSP)가 있다면 거기에 Tampermonkey 추가"가 "Remove entirely"여야 개발 서버 설치본이 돈다** (Chrome·Firefox. "자동"이면 CSP가 `127.0.0.1:3100` 모듈을 막는다). 두 시험 프로필은 지금 "Remove entirely"다. 예전에 스크립트로 바꿨을 때는 나중에 "자동"으로 돌아가 있었으므로, 막히면 먼저 이 값을 확인한다. Chrome 콘솔에 모듈마다 "Unsafe attempt to load URL … Domains, protocols and ports must match" 오류가 찍혀도 모듈은 불러와 돈다
-- `npm run build`: 배포 빌드 `dist/ReplayRecorder.user.js` 생성. 빌드마다 `@version`이 `package.json 버전.YYYYMMDDHHmm`으로 올라간다 (Tampermonkey가 같은 버전이면 업데이트로 인식하지 않기 때문).
-- 배포: `main`에 푸시하면 GitHub Actions(`.github/workflows/release.yml`)가 배포 빌드를 만들어 release `v버전`으로 올린다 (`ReplayRecorder.user.js`·`.meta.js`). Actions에서 빌드할 때만 `@updateURL`(`.meta.js`)·`@downloadURL`이 `https://github.com/<저장소>/releases/latest/download/…`로 들어가고, 로컬·디버그 빌드에는 없다. 같은 분에 두 번 푸시하면 버전(태그)이 겹쳐 두 번째 release가 실패한다.
-- `npm run build:debug`: 디버그 빌드 `dist/ReplayRecorder.debug.user.js` 생성. 스크립트 이름·namespace가 같아 설치하면 배포 빌드를 덮어쓴다 (둘이 함께 돌지 않음).
+- `npm run build`: 배포 빌드 `dist/AfterClip.user.js` 생성. 빌드마다 `@version`이 `package.json 버전.YYYYMMDDHHmm`으로 올라간다 (Tampermonkey가 같은 버전이면 업데이트로 인식하지 않기 때문).
+- 배포: `main`에 푸시하면 GitHub Actions(`.github/workflows/release.yml`)가 배포 빌드를 만들어 release `v버전`으로 올린다 (`AfterClip.user.js`·`.meta.js`). Actions에서 빌드할 때만 `@updateURL`(`.meta.js`)·`@downloadURL`이 `https://github.com/<저장소>/releases/latest/download/…`로 들어가고, 로컬·디버그 빌드에는 없다. 같은 분에 두 번 푸시하면 버전(태그)이 겹쳐 두 번째 release가 실패한다.
+- `npm run build:debug`: 디버그 빌드 `dist/AfterClip.debug.user.js` 생성. 스크립트 이름·namespace가 같아 설치하면 배포 빌드를 덮어쓴다 (둘이 함께 돌지 않음).
   - 코드에서는 `__DEBUG_BUILD__`(vite.config.js `define`)로 나눈다. 개발 서버(시험 페이지)와 디버그 빌드는 `true`, 배포 빌드는 `false`라 그 분기 코드가 빠진다.
   - 디버그 빌드에만 있는 것: 설정 창 "디버그 모드"(저장 뒤 MP4 재분석·진단 로그 복사), `diagnose.js`(Mediabunny 읽기 기능), 저장 정보의 패킷 분석(`snapshot`). 스크린샷 PNG(ArrayBuffer)는 배포 빌드만 iframe에서 최상위로 transfer한다 (MP4는 Blob이라 두 빌드 모두 복사 없이 보냄).
-- 콘솔의 `[ReplayRecorder] 버전 …` 줄과 상태·저장 로그의 `version`으로 어느 빌드가 돌고 있는지 확인한다.
+- 콘솔의 `[AfterClip] 버전 …` 줄과 상태·저장 로그의 `version`으로 어느 빌드가 돌고 있는지 확인한다.
 
 ## 구조
 
@@ -133,9 +133,9 @@ MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 
 - `tools\`: `puppeteer-core`와 스크립트. `tools` 폴더에서 실행한다
   - `node chrome.mjs start [url...]` / `status` / `stop`: chrome.exe를 직접 띄우고 디버그 포트 9333으로 연결한다 (puppeteer.launch의 기본 옵션 `--disable-extensions`가 확장을 끄기 때문)
   - `node firefox.mjs start [url...]` / `status` / `stop` / `restart`: firefox.exe(`-no-remote -profile`)를 직접 띄우고 WebDriver BiDi 포트 9334로 연결한다. `stop`은 명령줄에 이 프로필 경로가 있는 프로세스만 끝낸다
-  - `node install-script.mjs [--firefox] [--dev] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼까지 누름, 사용자 확인 불필요). 기본은 디버그 빌드. 빌드한 뒤 다시 실행한다. 배포 빌드는 `http://localhost:3100/dist/ReplayRecorder.user.js`, `--dev`는 개발 서버 설치본(버전 `….0`이라 버튼이 "다운그레이드")
+  - `node install-script.mjs [--firefox] [--dev] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼까지 누름, 사용자 확인 불필요). 기본은 디버그 빌드. 빌드한 뒤 다시 실행한다. 배포 빌드는 `http://localhost:3100/dist/AfterClip.user.js`, `--dev`는 개발 서버 설치본(버전 `….0`이라 버튼이 "다운그레이드")
   - 개발 서버 설치본이 https 사이트에서 `127.0.0.1`을 부르므로 시험 프로필은 로컬 네트워크 접근 검사를 끈다 (`chrome.mjs` `--disable-features=LocalNetworkAccessChecks`, `firefox.mjs` `network.lna.*`)
-  - `node check-site.mjs [--firefox] [--keep] [url] [초]`: 지원 사이트를 열어 `[ReplayRecorder]` 콘솔 로그와 video 상태를 출력한다. 끝나면 탭을 닫는다 (`--keep`이면 남김)
+  - `node check-site.mjs [--firefox] [--keep] [url] [초]`: 지원 사이트를 열어 `[AfterClip]` 콘솔 로그와 video 상태를 출력한다. 끝나면 탭을 닫는다 (`--keep`이면 남김)
   - `node check-embed-shot.mjs`: `test/embed.html`(Chrome)에서 YouTube iframe 영상 위 스크린샷 버튼과 iframe 초점 Ctrl+C가 클립보드에 이미지를 넣는지 본다 (iframe은 `clipboard-write`가 막혀 최상위가 대신 씀)
   - `node check-embed.mjs [--firefox] [녹화초]`: `test/embed.html`(지원 사이트가 아닌 최상위 localhost + YouTube iframe)을 열고, 최상위에 포커스를 두고 마우스는 iframe 위에서 Ctrl+S → iframe 녹화본이 최상위로 넘어와 내려받아지는지 본다. 파일은 `downloads\chrome\`·`downloads\firefox\`에 생긴다 (Chrome은 CDP로, Firefox는 프로필 설정으로 폴더를 정함). 녹화가 이미 돌고 있어야 한다: 프로필의 YouTube 동작이 수동이면 영상 위 녹화 시작 버튼을 먼저 누른다
 - 시험 스크립트는 `connect()`로 연결하고, **오류가 나도 `browser.disconnect()`를 부르도록 try/finally**로 감싼다 (`firefox.mjs`에는 `withBrowser(fn)`). 출력을 `| head`로 자르면 쓰기 오류로 죽어 끊지 못하므로 `process.stdout.on('error', () => {})`를 둔다. Firefox BiDi는 세션을 하나만 열고, 끊지 않고 죽은 스크립트의 세션은 Firefox를 다시 띄울 때까지 남아 다음 연결이 "Maximum number of active sessions"로 막힌다 → `node firefox.mjs restart`

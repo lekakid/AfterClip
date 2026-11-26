@@ -35,7 +35,7 @@ jobs:
       - name: 버전 읽기
         id: version
         run: |
-          VERSION=$(sed -n 's|^// @version *||p' dist/ReplayRecorder.meta.js)
+          VERSION=$(sed -n 's|^// @version *||p' dist/AfterClip.meta.js)
           test -n "$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -45,8 +45,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           gh release create "v$VERSION" \
-            dist/ReplayRecorder.user.js \
-            dist/ReplayRecorder.meta.js \
+            dist/AfterClip.user.js \
+            dist/AfterClip.meta.js \
             --target "$GITHUB_SHA" \
             --title "v$VERSION" \
             --generate-notes \

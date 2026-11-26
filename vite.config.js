@@ -6,7 +6,7 @@ import pkg from './package.json' with { type: 'json' };
 import userscriptMeta from './userscript.meta.js';
 
 // 빌드마다 버전이 올라가야 Tampermonkey가 새 파일을 업데이트로 인식한다.
-// 예) 0.1.0.202611221930 (package.json 버전 + 빌드 시각)
+// 예) 1.0.0.202611271200 (package.json 버전 + 빌드 시각)
 const pad = (n) => String(n).padStart(2, '0');
 const d = new Date();
 const BUILD_VERSION = `${pkg.version}.${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`;
@@ -14,7 +14,7 @@ const BUILD_VERSION = `${pkg.version}.${d.getFullYear()}${pad(d.getMonth() + 1)}
 /**
  * 개발 서버 전용: 빌드한 유저스크립트(dist/*.user.js)를 손대지 않고 내준다.
  * Vite가 코드에서 요청한 .js에 소스맵을 덧붙이므로(Tampermonkey는 스크립트를 코드로 받아 감) 그 전에 가로챈다.
- * 시험용 Chrome 프로필에서 http://localhost:3100/dist/ReplayRecorder.debug.user.js 를 열어 설치한다.
+ * 시험용 Chrome 프로필에서 http://localhost:3100/dist/AfterClip.debug.user.js 를 열어 설치한다.
  */
 function distUserScripts() {
   return {
@@ -143,13 +143,13 @@ export default defineConfig(({ command, mode }) => {
           ...userscriptMeta({ version: command === 'serve' ? `${pkg.version}.0` : BUILD_VERSION, debug }),
           ...(releaseUrl && {
             // 업데이트 확인은 머리말만 담은 .meta.js로 가볍게 하고, 새 버전이면 .user.js를 받는다
-            updateURL: `${releaseUrl}/ReplayRecorder.meta.js`,
-            downloadURL: `${releaseUrl}/ReplayRecorder.user.js`,
+            updateURL: `${releaseUrl}/AfterClip.meta.js`,
+            downloadURL: `${releaseUrl}/AfterClip.user.js`,
           }),
         },
         build: {
-          fileName: debug ? 'ReplayRecorder.debug.user.js' : 'ReplayRecorder.user.js',
-          // release에 함께 올릴 머리말 파일 ReplayRecorder.meta.js
+          fileName: debug ? 'AfterClip.debug.user.js' : 'AfterClip.user.js',
+          // release에 함께 올릴 머리말 파일 AfterClip.meta.js
           metaFileName: Boolean(releaseUrl),
         },
       }),

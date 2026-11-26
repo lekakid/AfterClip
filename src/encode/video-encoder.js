@@ -97,7 +97,7 @@ export class AvcEncoder {
           // 다음 프레임 때 같은 설정으로 새로 만든다
           this.reclaimed = true;
           this.stats.reclaims++;
-          console.log('[ReplayRecorder] 영상 인코더가 회수됨, 다음 프레임 때 새로 만듦');
+          console.log('[AfterClip] 영상 인코더가 회수됨, 다음 프레임 때 새로 만듦');
           return;
         }
         this.onError?.(e);

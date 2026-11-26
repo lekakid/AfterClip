@@ -108,12 +108,12 @@ export class AudioEncoderWrapper {
           // 오래 입력이 없어 회수됨 (일시정지·탭 숨김). 고장이 아니므로 재시작 횟수에 세지 않는다
           this.reclaimed = true;
           this.stats.reclaims++;
-          console.log('[ReplayRecorder] 소리 인코더가 회수됨, 다음 입력 때 새로 만듦');
+          console.log('[AfterClip] 소리 인코더가 회수됨, 다음 입력 때 새로 만듦');
           return;
         }
         this.stats.errors++;
         this.lastError = e;
-        console.warn('[ReplayRecorder] 소리 인코더 오류', e);
+        console.warn('[AfterClip] 소리 인코더 오류', e);
         if (this.stats.errors <= MAX_AUTO_RESTARTS) {
           this.restart();
         } else {

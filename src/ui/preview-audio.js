@@ -1,4 +1,4 @@
-const TAG = '[ReplayRecorder]';
+const TAG = '[AfterClip]';
 const LEAD = 0.12; // 재생을 누른 뒤 첫 소리까지 (그동안 디코딩해 예약한다)
 const AHEAD = 1.5; // 지금 들리는 곳보다 이만큼 앞까지 디코딩해 예약해 둔다 (5분 녹화를 한꺼번에 풀면 약 115MB)
 const BATCH = 0.25; // 디코딩한 조각(AAC 21ms)을 이만큼 모아 한 번에 예약한다 (조각마다 예약하면 이음매가 많다)

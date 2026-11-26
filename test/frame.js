@@ -12,7 +12,7 @@ if (params.has('noclip')) document.getElementById('child').allow += "; clipboard
 document.getElementById('child').src = `./replay.html?${params}`;
 
 // 실제 스크립트는 GM 저장소를 쓰지만, 시험 페이지에서는 같은 출처 BroadcastChannel로 흉내 낸다
-const bc = new BroadcastChannel('replay-recorder-bus');
+const bc = new BroadcastChannel('afterclip-bus');
 const bus = { send: (m) => bc.postMessage(m), listen: (fn) => bc.addEventListener('message', (e) => fn(e.data)) };
 
 const cfg = { ...DEFAULTS };

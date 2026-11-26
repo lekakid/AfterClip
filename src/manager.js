@@ -2,7 +2,7 @@ import { loadConfig } from './config.js';
 import { findTargetVideo } from './detector.js';
 import { ReplaySession, precheck } from './replay-session.js';
 
-const TAG = '[ReplayRecorder]';
+const TAG = '[AfterClip]';
 const MIN_SIZE = 160; // 이보다 작은 영상(미리보기, 광고 썸네일 등)은 무시
 
 // 바뀌면 세션을 다시 시작해야 하는 설정 (인코더·캡처를 만들 때 쓰는 값)

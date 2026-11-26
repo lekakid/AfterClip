@@ -102,7 +102,7 @@ export function openEditor({ clip, onSave, onClose }) {
     open.focus();
     return open;
   }
-  const layer = createLayer('replay-recorder-editor', { hostCss: 'inset:0;', css: CSS, isolate: true });
+  const layer = createLayer('afterclip-editor', { hostCss: 'inset:0;', css: CSS, isolate: true });
   const duration = clip.duration;
 
   const view = el('canvas', { className: 'view' });
@@ -413,7 +413,7 @@ export function openEditor({ clip, onSave, onClose }) {
         for (const s of slots) ctx.drawImage(frame, s * tw, 0, tw, h);
       });
     } catch (e) {
-      console.warn('[ReplayRecorder] 썸네일 실패', e);
+      console.warn('[AfterClip] 썸네일 실패', e);
     }
   }
 

@@ -48,7 +48,8 @@ AfterClip: 페이지의 `<video>`를 녹화해 두고, 요청하면 최근 N초�
 
 ### 빌드
 - 배포 빌드(`npm run build`)와 디버그 빌드(`npm run build:debug`, 진단 기능 포함)
-- 메타데이터는 `userscript.meta.js`, 빌드마다 `@version`이 올라감. MIT 라이선스
+- 메타데이터는 `userscript.meta.js`, `@version`은 `package.json` 버전. MIT 라이선스, 사용자 안내는 README.md
+- 배포: `main` 푸시 → GitHub Actions가 버전이 바뀌었을 때만 release로 올림, 설치본은 최신 release로 자동 업데이트
 
 실제 환경(Tampermonkey, YouTube, YouTube embed, 교차 출처 iframe, Firefox 5분 저장)에서 확인했다.
 
@@ -80,7 +81,6 @@ AfterClip: 페이지의 `<video>`를 녹화해 두고, 요청하면 최근 N초�
 
 ### 배포
 - [ ] 빌드 압축(minify)
-- [ ] `@updateURL` / `@downloadURL`, README
 
 ## 알려진 한계
 - 영상 기본 컨트롤 등으로 `<video>` 자체가 전체 화면일 때 영상 위 버튼·알림은 popover로 보이기만 하고, Firefox에서는 눌리지 않는다 (설정 창은 전체 화면을 빠져나와 연다).

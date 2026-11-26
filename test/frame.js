@@ -27,9 +27,10 @@ const bridge = createTopBridge({
   bus,
   download: (buffer, name) => window.__topDownloads.push({ name, bytes: buffer.byteLength }),
   onConnect: () => window.__topConnects++,
-  onSettings: () => {
+  onSettings: (draft) => {
     window.__topSettingsOpened = (window.__topSettingsOpened ?? 0) + 1;
-    window.__top.showSettings();
+    window.__topSettingsDraft = draft ?? null;
+    window.__top.showSettings({ draft });
   },
   canEdit: () => window.__top.frameEditorAnswer(),
   onEdit: (clip) => {

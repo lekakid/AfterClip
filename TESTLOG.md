@@ -2,6 +2,11 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-26 전체 화면 iframe의 설정 창 옮기기 (설치된 Chrome·Firefox, `test/frame.html`)
+- iframe 안 요소 전체 화면 + iframe 설정 버튼, 같은 상태 + 최상위 메뉴(settingsLocal), `<iframe>` 요소 자체 전체 화면 + 최상위 메뉴: 셋 다 iframe에 뜬 창에서 녹화 탭·저장 길이 123을 고친 뒤 전체 화면을 풀면 iframe 창이 닫히고 최상위 창이 녹화 탭·123으로 뜸
+- 해제는 `exitFullscreen()`으로 재현 (CDP Escape 입력은 전체 화면을 풀지 못하고 설정 창의 Esc 닫기로 감)
+- Firefox(`tools\firefox.mjs` 전용 프로필)도 세 경우 같은 결과
+
 ## 2026-11-26 소리 싱크 (설치된 Chrome·Firefox, 시험 페이지 40초 녹화)
 - 측정 보정: `decodeAudioData`가 소리 트랙 시작 시각(첫 소리 패킷, Chrome AAC 약 10ms·MediaRecorder Opus 약 54ms)을 무시해 삐 소리가 그만큼 이르게 잡혔다 → `test/replay.js`에서 트랙 시작 시각을 더함. 이전 싱크 수치와 편집 창 미리보기 소리 비교(+7~14ms)는 이만큼 소리가 빠른 쪽으로 치우친 값. Mediabunny `AudioSampleSink`(패킷 시각 반영)로 잰 값과 맞춰 확인
 - 아래는 보정한 측정. 원본 시험 영상 자체: Chrome 0ms, Firefox -13ms (측정 기준)

@@ -42,7 +42,7 @@ function start() {
     ? createTopBridge({
       bus,
       download: downloadBuffer,
-      onSettings: () => app.showSettings(),
+      onSettings: (draft) => app.showSettings({ draft }),
       canEdit: () => app.frameEditorAnswer(),
       onEdit: (clip) => app.openFrameEditor(clip),
       onConnect: () => {
@@ -63,7 +63,7 @@ function start() {
     copyText: (text) => GM_setClipboard(text, 'text'),
     download: IS_TOP ? downloadBuffer : frameDownload,
     delegate: topBridge?.delegate,
-    remoteSettings: IS_TOP ? undefined : async () => !!(await frameBridge?.requestSettings()),
+    remoteSettings: IS_TOP ? undefined : async (draft) => !!(await frameBridge?.requestSettings(draft)),
     remoteEditor: IS_TOP ? undefined : async (clip, exportRange) => !!(await frameBridge?.requestEditor(clip, exportRange)),
     remoteCopy: IS_TOP ? undefined : (blob) => frameBridge?.copyViaTop(blob) ?? null,
     settingsInFrame: topBridge?.settingsIn,

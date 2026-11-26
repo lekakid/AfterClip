@@ -3,7 +3,7 @@ import { failureReason } from './manager.js';
 import { inspectMp4 } from './diagnose.js';
 import { Overlay } from './ui/overlay.js';
 import { bindHotkey, hasTextSelection } from './ui/hotkey.js';
-import { isSettingsOpen, openSettings } from './ui/settings.js';
+import { closeSettings, isSettingsOpen, openSettings, settingsDraft } from './ui/settings.js';
 import { currentEditor, isEditorOpen, openEditor } from './ui/editor.js';
 import { canHoldLayer, fullscreenTarget } from './ui/layer.js';
 import { toast } from './ui/toast.js';
@@ -29,8 +29,8 @@ function clipboardAllowed() {
  *           loadConfig: () => object, saveConfig: (next: object) => object,
  *           copyText: (text: string) => void, download?: (buffer: ArrayBuffer, name: string) => void,
  *           onConfigApplied?: (cfg: object) => void, onSaved?: (result: object) => void,
- *           delegate?: (kind: 'save') => boolean, remoteSettings?: () => Promise<boolean>,
- *           settingsInFrame?: (iframe: HTMLIFrameElement) => boolean, passive?: boolean,
+ *           delegate?: (kind: 'save') => boolean, remoteSettings?: (draft?: object) => Promise<boolean>,
+ *           settingsInFrame?: (iframe: HTMLIFrameElement, draft?: object) => boolean, passive?: boolean,
  *           hoveredFrame?: (kind: 'save' | 'toggle' | 'shot') => boolean, delegateHovered?: (kind: 'save' | 'toggle') => boolean,
            shotHovered?: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
            shotCopied?: (frameId: string) => boolean,
@@ -39,7 +39,7 @@ function clipboardAllowed() {
  *           loadPositions?: () => object, savePositions?: (map: object) => void,
  *           loadSiteModes?: () => object, saveSiteModes?: (modes: object) => void }} deps
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
- *   remoteSettings: (iframe) 설정 창을 최상위 프레임에 띄워 달라고 한다. 넘겼으면 true, 못 넘겼으면 이 프레임에 띄운다
+ *   remoteSettings: (iframe) 설정 창을 최상위 프레임에 띄워 달라고 한다 (draft: 입력 중이던 값). 넘겼으면 true, 못 넘겼으면 이 프레임에 띄운다
  *   settingsInFrame: (최상위) 전체 화면인 iframe에 설정 창을 띄우라고 한다. 그 iframe에 스크립트가 있어 넘겼으면 true
  *   passive: 지원 사이트가 아닌 최상위 (녹화하지 않고 iframe만 돕는다). 영상 위 버튼을 띄우지 않는다
  *   hoveredFrame/delegateHovered: (최상위) 마우스가 iframe의 녹화 대상 영상 위에 있는지, 그 iframe에 일을 넘긴다.
@@ -418,20 +418,27 @@ ${e.message}`, { error: true });
    * - iframe에서 부르면 작은 영역 대신 최상위에 띄우게 넘긴다. 이 iframe 안이 전체 화면이면 여기서 띄운다.
    * - 최상위에서 iframe이 전체 화면이면 (iframe 안 영상 전체 화면, 페이지가 iframe을 통째로 전체 화면) 그 iframe에 넘긴다.
    * - 전체 화면 요소가 <video> 자체처럼 안에 창을 넣을 수 없는 요소면 전체 화면을 빠져나온 뒤 연다.
-   * @param {{ local?: boolean }} [opts] local: 최상위가 이 프레임에 띄우라고 보낸 요청 (다시 넘기지 않는다)
+   * - iframe이 전체 화면이라 이 iframe에 띄운 창은, 전체 화면이 풀리면(최상위가 알림) 입력 중이던 값째 최상위로 옮긴다
+   *   (settingsFullscreenExit).
+   * @param {{ local?: boolean, draft?: object }} [opts] local: 최상위가 이 프레임에 띄우라고 보낸 요청 (다시 넘기지 않는다).
+   *   draft: 다른 프레임에서 입력 중이던 값 (settings.js settingsDraft)
    */
-  async function showSettings({ local = false } = {}) {
+  async function showSettings({ local = false, draft } = {}) {
     let fs = fullscreenTarget();
-    if (fs instanceof HTMLIFrameElement && settingsInFrame?.(fs)) return;
+    if (fs instanceof HTMLIFrameElement && settingsInFrame?.(fs, draft)) return;
     if (fs && !canHoldLayer(fs)) {
       await document.exitFullscreen().catch(() => {});
       fs = null;
     }
-    if (!fs && !local && (await remoteSettings?.())) return;
+    if (!fs && !local && (await remoteSettings?.(draft))) return;
+    if (isSettingsOpen()) return openSettings({}); // 이미 떠 있는 창에 초점만
+    // 전체 화면이라 최상위 대신 이 iframe에 띄우는 창
+    settingsMovable = !!remoteSettings && (!!fs || local);
     const modesBefore = loadSiteModes();
     openSettings({
       config,
       siteModes: modesBefore,
+      draft,
       onSave: (next, siteModes) => {
         const saved = saveConfig(next);
         const restarted = applyConfig(saved);
@@ -441,6 +448,26 @@ ${e.message}`, { error: true });
         toast(`${restarted ? '설정을 저장함. 녹화를 다시 시작함' : '설정을 저장함'}${sitesChanged ? '\n사이트별 동작은 페이지를 새로 불러오면 반영됨' : ''}`);
       },
     });
+  }
+
+  let settingsMovable = false;
+  /** (iframe) 최상위가 이 iframe의 전체 화면이 풀렸다고 알렸다. 이 iframe에 띄운 설정 창을 최상위로 옮긴다 */
+  async function settingsFullscreenExit() {
+    if (!settingsMovable || !isSettingsOpen()) return;
+    // 이 문서의 전체 화면 해제가 최상위보다 늦게 알려질 수 있다 (다른 프로세스의 iframe)
+    if (fullscreenTarget()) {
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 500);
+        document.addEventListener('fullscreenchange', () => (clearTimeout(timer), resolve()), { once: true });
+      });
+      if (fullscreenTarget() || !isSettingsOpen()) return;
+    }
+    const draft = settingsDraft();
+    settingsMovable = false;
+    if (await remoteSettings(draft)) {
+      closeSettings();
+      console.log(TAG, '전체 화면이 풀려 설정 창을 최상위로 옮김');
+    }
   }
 
   return {
@@ -462,6 +489,7 @@ ${e.message}`, { error: true });
     /** (iframe) 최상위가 이 프레임 영상의 스크린샷을 클립보드에 넣었다 */
     shotCopied: () => shotFeedback('clipboard'),
     showSettings,
+    settingsFullscreenExit,
     applyConfig,
     /** 다른 탭에서 바꾼 버튼 위치를 받는다 */
     setPositions(map) {

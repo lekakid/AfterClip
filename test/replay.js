@@ -234,7 +234,7 @@ $('start').onclick = async () => {
             // iframe 시험: 실제 스크립트처럼 최상위에 저장을 맡긴다 (최상위의 window.__topDownloads에 남음)
             window.__sentToTop = frameBridge?.sendFile(buffer, name) ?? null;
           },
-          remoteSettings: async () => !!(await frameBridge?.requestSettings()),
+          remoteSettings: async (draft) => !!(await frameBridge?.requestSettings(draft)),
           remoteEditor: async (clip, exportRange) => !!(await frameBridge?.requestEditor(clip, exportRange)),
           remoteCopy: (blob) => frameBridge?.copyViaTop(blob) ?? null,
           // 버튼 줄 위치는 localStorage에 (실제 스크립트는 GM 저장소)

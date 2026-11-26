@@ -4,6 +4,9 @@
  * - 녹화, 영상 위 버튼, 설정 창, 그 프레임에 초점이 있을 때의 단축키는 각 프레임이 스스로 처리한다.
  * - 설정 창은 iframe에서 열어도 최상위에 띄운다. 단 그 iframe(이나 그 안)이 전체 화면이면 최상위 창은 보이지 않거나
  *   눌리지 않으므로 그 iframe에 띄운다 (최상위가 전체 화면인 iframe을 찾아 settingsLocal 명령을 보냄).
+ *   그 iframe의 전체 화면이 풀리면 최상위가 fullscreenExit로 알리고, iframe은 입력 중이던 값째 창을 최상위로 옮긴다.
+ *   iframe 문서는 바깥의 <iframe> 요소 자체가 전체 화면일 때 fullscreenchange를 받지 못하고, 받더라도 최상위가 아직
+ *   전체 화면으로 알고 있을 수 있으므로 최상위의 fullscreenchange를 기준으로 한다.
  * - 저장 단축키는 마우스가 녹화 대상 영상 위에 있을 때만 쓴다. 최상위에 초점이 있고 마우스가
  *   녹화 중인 iframe 영상 위에 있으면 그 iframe에 넘긴다 (iframe이 마우스가 영상 위에 있는지를 바로 알린다).
  * - 스크린샷 단축키도 같은 경우에 iframe의 이미지를 받아 최상위가 클립보드에 넣는다. 키를 받은 최상위에만
@@ -32,6 +35,7 @@
  *     둘이 맞을 때만 저장한다. 페이지가 최상위를 시켜 아무 파일이나 내려받게 할 수 없다.
  */
 import { EncodedPacket } from 'mediabunny';
+import { fullscreenTarget } from './ui/layer.js';
 
 const KEY = '__replayRecorder';
 const STATUS_MS = 1000;
@@ -137,15 +141,15 @@ function visibleArea(video) {
 
 /**
  * 최상위 프레임 쪽. iframe의 상태를 모으고, 명령을 넘길 대상을 고르고, iframe이 보낸 파일을 저장한다.
- * @param {{ bus: Bus, download: (buffer: ArrayBuffer, name: string) => void, onSettings?: () => void, onConnect?: () => void,
+ * @param {{ bus: Bus, download: (buffer: ArrayBuffer, name: string) => void, onSettings?: (draft?: object) => void, onConnect?: () => void,
  *           canEdit?: () => 'ok' | 'local' | 'busy', onEdit?: (clip: object) => void }} deps
- *   onSettings: iframe이 설정 창을 띄워 달라고 할 때
+ *   onSettings: iframe이 설정 창을 띄워 달라고 할 때 (draft: iframe 창에 입력 중이던 값)
  *   onConnect: 처음으로 iframe이 연결을 청할 때 (지원 사이트가 아닌 최상위는 이때 버전을 로그에 남긴다)
  *   canEdit: iframe이 편집 창을 띄워 달라고 할 때 띄울 수 있는지. 'local': iframe이 스스로 띄움 (iframe이 전체 화면 등),
  *     'busy': 이미 편집 창이 떠 있음 (그 창에 초점을 주고, iframe은 아무것도 하지 않음). 없으면 'local'
  *   onEdit: 녹화를 받았을 때. clip은 Clip 모양이고 export(from, to)는 iframe에 저장을 맡긴다. 창을 닫으면 clip.release()
  * @returns {{ delegate: (kind: string) => boolean, delegateHovered: (kind: string) => boolean, frames: () => object[],
- *             settingsIn: (iframe: HTMLIFrameElement) => boolean, hovered: () => boolean,
+ *             settingsIn: (iframe: HTMLIFrameElement, draft?: object) => boolean, hovered: () => boolean,
  *             shotHovered: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
  *             shotCopied: (frameId: string) => boolean }}
  *   delegateHovered/hovered: 마우스가 영상 위에 있는 iframe만 본다 ('save'는 녹화 중인 iframe만)
@@ -304,7 +308,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
   bus.listen((m) => {
     if (m?.tabId !== tabId) return;
     if (m.kind === 'file') takeFile(m.n, { name: safeFileName(m.name) });
-    else if (m.kind === 'settings') onSettings?.();
+    else if (m.kind === 'settings') onSettings?.(m.draft);
     else if (m.kind === 'edit') askEdit(m);
     else if (m.kind === 'editSaved') exportDone(m);
     else if (m.kind === 'copy') startCopy(m);
@@ -335,6 +339,23 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
       if (m.brief?.state === 'none') frames.delete(m.frameId);
       else frames.set(m.frameId, { brief: m.brief, area: Number(m.area) || 0, host: String(m.host ?? ''), hover: m.hover === true, at: performance.now() });
     }
+  });
+
+  const frameIdOf = (iframe) => {
+    for (const [frameId, win] of windows) if (win === iframe.contentWindow) return frameId;
+    return null;
+  };
+
+  // 전체 화면이던 iframe. 풀리면 그 iframe에 알린다 (그 iframe에 띄운 설정 창을 최상위로 옮기게)
+  let fullscreenFrame = null;
+  document.addEventListener('fullscreenchange', () => {
+    const fs = fullscreenTarget();
+    if (fs instanceof HTMLIFrameElement) {
+      fullscreenFrame = frameIdOf(fs);
+      return;
+    }
+    if (!fs && fullscreenFrame) bus.send({ tabId, frameId: fullscreenFrame, kind: 'fullscreenExit', n: randomId() });
+    fullscreenFrame = null;
   });
 
   /**
@@ -389,13 +410,12 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
       return true;
     },
     frames: () => [...frames.entries()].map(([frameId, f]) => ({ frameId, ...f })),
-    settingsIn(iframe) {
-      for (const [frameId, win] of windows) {
-        if (win !== iframe.contentWindow) continue;
-        bus.send({ tabId, frameId, kind: 'settingsLocal', n: randomId() });
-        return true;
-      }
-      return false;
+    settingsIn(iframe, draft) {
+      const frameId = frameIdOf(iframe);
+      if (!frameId) return false;
+      fullscreenFrame = frameId; // 창을 띄운 뒤에 전체 화면이 풀리면 알리도록
+      bus.send({ tabId, frameId, kind: 'settingsLocal', draft, n: randomId() });
+      return true;
     },
   };
 }
@@ -404,14 +424,15 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
  * iframe 쪽. 녹화 대상이 생기면 최상위에 상태를 보고하고, 자기에게 온 명령을 처리한다.
  * @param {{ bus: Bus, manager: import('./manager.js').ReplayManager,
  *           app: { save: (opts?: object) => Promise<void>, toggle: () => void, showSettings: (opts?: object) => void,
+ *                  settingsFullscreenExit: () => void,
  *                  capturePng: () => Promise<{ buffer: ArrayBuffer, width: number, height: number }>, shotCopied: () => void,
  *                  pointerOnTarget: () => boolean, onPointerTargetChange: (fn: (on: boolean) => void) => void } }} deps
- * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean, requestSettings: () => Promise<boolean>,
+ * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean, requestSettings: (draft?: object) => Promise<boolean>,
  *             requestEditor: (clip: object, exportRange: (from: number, to: number, title?: string) => Promise<void>) => Promise<boolean>,
  *             copyViaTop: (blob: Blob | Promise<Blob>) => Promise<void> | null }}
  *   copyViaTop: 최상위에 스크린샷을 클립보드에 넣어 달라고 한다. 연결되지 않았으면 null
  *   sendFile: 최상위에 저장을 맡긴다. 최상위와 아직 연결되지 않았으면 false (직접 저장해야 함)
- *   requestSettings: 최상위에 설정 창을 띄워 달라고 한다. 연결 중이면 잠깐 기다린다. 연결되지 않으면 false (직접 띄워야 함)
+ *   requestSettings: 최상위에 설정 창을 띄워 달라고 한다 (draft: 입력 중이던 값). 연결 중이면 잠깐 기다린다. 연결되지 않으면 false (직접 띄워야 함)
  *   requestEditor: 최상위에 편집 창을 띄워 달라고 하고 녹화를 보낸다. 최상위에서 고른 구간은 exportRange로 저장한다.
  *     최상위가 맡았으면(이미 떠 있는 창에 초점을 준 경우 포함) true, 아니면 false (이 프레임에 띄워야 함)
  */
@@ -469,7 +490,8 @@ export function createFrameBridge({ bus, manager, app }) {
     if (!tabId || m?.tabId !== tabId || m.frameId !== frameId) return;
     if (m.kind === 'save') app.save({ title: typeof m.title === 'string' ? m.title : undefined });
     else if (m.kind === 'toggle') app.toggle();
-    else if (m.kind === 'settingsLocal') app.showSettings({ local: true });
+    else if (m.kind === 'settingsLocal') app.showSettings({ local: true, draft: m.draft });
+    else if (m.kind === 'fullscreenExit') app.settingsFullscreenExit();
     else if (m.kind === 'shot' && typeof m.n === 'string') sendShot(m.n);
     else if (m.kind === 'shotCopied') app.shotCopied();
     else if (m.kind === 'editReply') editReplies.get(m.n)?.(m.answer);
@@ -624,10 +646,10 @@ export function createFrameBridge({ bus, manager, app }) {
       port.postMessage({ type: 'clip', n, meta: packed.meta, buffer: packed.buffer }, [packed.buffer]);
       return true;
     },
-    async requestSettings() {
+    async requestSettings(draft) {
       if (!(await connected())) return false; // 최상위에 스크립트가 없음 (지원 사이트가 아닌 페이지에 박힌 iframe 등)
       // 같은 값이면 저장소 변경으로 알려지지 않으므로 매번 다른 번호를 붙인다
-      bus.send({ tabId, kind: 'settings', n: randomId() });
+      bus.send({ tabId, kind: 'settings', draft, n: randomId() });
       return true;
     },
   };

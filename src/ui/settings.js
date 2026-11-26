@@ -59,11 +59,37 @@ let open = null; // 이미 열린 창이 있으면 다시 열지 않는다
 export const isSettingsOpen = () => !!open;
 
 /**
- * @param {{ config: object, siteModes?: object, onSave: (next: object, siteModes: object) => void }} opts
- *   siteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). onSave에 모든 사이트의 새 동작을 넘긴다
+ * 떠 있는 창에 입력 중인 값 (저장하지 않은 것 포함). 다른 프레임에 창을 옮겨 띄울 때 openSettings의 draft로 넘긴다.
+ * @returns {{ values: object, siteModes: object, tab: number } | null}
  */
-export function openSettings({ config, siteModes = {}, onSave }) {
+export const settingsDraft = () => open?.draft() ?? null;
+
+/** 떠 있는 창을 저장하지 않고 닫는다 */
+export const closeSettings = () => open?.close();
+
+/** 다른 프레임에서 받은 초안을 믿을 수 있는 모양으로: 설정 항목은 기본값과 같은 형식인 것만, 탭은 범위 안만 */
+function cleanDraft(draft) {
+  if (!draft || typeof draft !== 'object') return null;
+  const values = {};
+  for (const [k, v] of Object.entries(draft.values ?? {})) {
+    if (Object.hasOwn(DEFAULTS, k) && typeof v === typeof DEFAULTS[k]) values[k] = v;
+  }
+  if (!SHORT_SIDES.includes(values.outputShortSide)) delete values.outputShortSide;
+  if (!['save', 'edit'].includes(values.saveHotkeyAction)) delete values.saveHotkeyAction;
+  const tab = Number.isInteger(draft.tab) ? draft.tab : 0;
+  return { values, siteModes: draft.siteModes && typeof draft.siteModes === 'object' ? draft.siteModes : null, tab };
+}
+
+/**
+ * @param {{ config: object, siteModes?: object, draft?: object, onSave: (next: object, siteModes: object) => void }} opts
+ *   siteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). onSave에 모든 사이트의 새 동작을 넘긴다
+ *   draft: settingsDraft()로 받은 입력 중인 값. 있으면 그 값과 탭으로 연다 (저장은 여전히 눌러야 한다)
+ */
+export function openSettings({ config: saved, siteModes: savedModes = {}, draft: rawDraft, onSave }) {
   if (open) return open.focus();
+  const draft = cleanDraft(rawDraft);
+  const config = draft ? { ...saved, ...draft.values } : saved; // 칸의 처음 값
+  const siteModes = draft?.siteModes ?? savedModes;
   const layer = createLayer('replay-recorder-settings', { hostCss: 'inset:0;', css: CSS, isolate: true });
 
   const seconds = el('input', { type: 'number', min: MIN_BUFFER_SECONDS, max: MAX_BUFFER_SECONDS, step: 5, value: config.bufferSeconds });
@@ -136,26 +162,28 @@ export function openSettings({ config, siteModes = {}, onSave }) {
     open = null;
   };
   const onFullscreen = () => layer.show();
+  const clamp = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
+  const collect = () => ({
+    ...saved,
+    bufferSeconds: Math.round(clamp(Number(seconds.value), MIN_BUFFER_SECONDS, MAX_BUFFER_SECONDS, saved.bufferSeconds)),
+    outputShortSide: Number(side.value),
+    hotkey: saveKey.value,
+    saveHotkeyAction: saveAction.value,
+    saveButtonSwap: saveSwap.checked,
+    recordHotkey: recKey.value,
+    screenshotHotkey: shotKey.value,
+    audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
+    showOverlay: overlay.checked,
+    screenshotButtonSwap: shotSwap.checked,
+    screenshotSound: shotSound.checked,
+    // 배포 빌드에는 칸이 없으므로 저장된 값을 그대로 둔다
+    debug: __DEBUG_BUILD__ ? debug.checked : saved.debug,
+  });
+  const collectSites = () => Object.fromEntries(siteBoxes.map((s) => [s.site.id, s.box.value]));
   const save = () => {
-    const clamp = (v, lo, hi, d) => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
-    const next = {
-      ...config,
-      bufferSeconds: Math.round(clamp(Number(seconds.value), MIN_BUFFER_SECONDS, MAX_BUFFER_SECONDS, config.bufferSeconds)),
-      outputShortSide: Number(side.value),
-      hotkey: saveKey.value,
-      saveHotkeyAction: saveAction.value,
-      saveButtonSwap: saveSwap.checked,
-      recordHotkey: recKey.value,
-      screenshotHotkey: shotKey.value,
-      audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
-      showOverlay: overlay.checked,
-      screenshotButtonSwap: shotSwap.checked,
-      screenshotSound: shotSound.checked,
-      // 배포 빌드에는 칸이 없으므로 저장된 값을 그대로 둔다
-      debug: __DEBUG_BUILD__ ? debug.checked : config.debug,
-    };
+    const next = collect();
     close();
-    onSave(next, Object.fromEntries(siteBoxes.map((s) => [s.site.id, s.box.value])));
+    onSave(next, collectSites());
   };
   const hint = (text) => el('div', { className: 'hint', textContent: text });
   const note = (text) => el('p', { className: 'note', textContent: text });
@@ -253,7 +281,7 @@ export function openSettings({ config, siteModes = {}, onSave }) {
       t.panel.classList.toggle('hidden', i !== j);
     }
   };
-  select(0);
+  select(draft && draft.tab >= 0 && draft.tab < tabs.length ? draft.tab : 0);
 
   const box = el('div', { className: 'box', role: 'dialog', ariaLabel: 'ReplayRecorder 설정' },
     el('h2', { textContent: 'ReplayRecorder 설정' }),
@@ -274,7 +302,11 @@ export function openSettings({ config, siteModes = {}, onSave }) {
   layer.show();
   document.addEventListener('fullscreenchange', onFullscreen);
   tabs[current].button.focus();
-  open = { focus: () => tabs[current].button.focus() };
+  open = {
+    focus: () => tabs[current].button.focus(),
+    close,
+    draft: () => ({ values: collect(), siteModes: collectSites(), tab: current }),
+  };
 }
 
 /**

@@ -4,14 +4,14 @@
  * 타임스탬프는 PlaybackClock 기준이다 (소리와 같은 시계 → 싱크 유지).
  * 시계가 멈춰 있을 때(일시정지 중 탐색 등) 나온 프레임은 버린다.
  *
- * 출력 크기는 생성 시 고정한다. 소스 해상도가 바뀌면 캔버스에 비율을 유지해 맞춰 그린다.
+ * 프레임은 원본 크기 그대로 넘기고, 출력 크기로 줄이거나 키우는 것은 인코더가 한다 (WebCodecs 명세: 설정과
+ * 크기가 다른 프레임은 인코더가 맞춘다. 캔버스에 그려 줄이면 Firefox에서 프레임당 약 16ms가 메인 스레드에 든다).
+ * 인코더는 비율을 지키지 않고 늘리므로, 녹화 중에 원본 비율이 바뀌면 화면이 늘어난다.
  */
 export class VideoFrameSource {
-  constructor(video, clock, { width, height }, { onFrame, onError }) {
+  constructor(video, clock, { onFrame, onError }) {
     this.video = video;
     this.clock = clock;
-    this.width = width;
-    this.height = height;
     this.onFrame = onFrame;
     this.onError = onError;
 
@@ -19,8 +19,6 @@ export class VideoFrameSource {
     this.handle = null;
     this.lastTs = -1;
     this.frameDur = 33_333; // µs, 프레임 간격 추정치
-    this.canvas = null;
-    this.ctx = null;
   }
 
   start() {
@@ -51,7 +49,7 @@ export class VideoFrameSource {
 
     let frame;
     try {
-      frame = this.#grab(ts, this.frameDur);
+      frame = new VideoFrame(this.video, { timestamp: ts, duration: this.frameDur });
     } catch (e) {
       this.stop();
       this.onError?.(e); // 교차 출처 영상이면 SecurityError
@@ -63,30 +61,4 @@ export class VideoFrameSource {
       frame.close();
     }
   };
-
-  #grab(timestamp, duration) {
-    const { video, width, height } = this;
-    if (video.videoWidth === width && video.videoHeight === height) {
-      return new VideoFrame(video, { timestamp, duration });
-    }
-    // 원본과 출력 크기가 다르면(확대·축소, 녹화 중 화질 변경) 고정 크기 캔버스에 맞춰 그린다.
-    // 비율이 같으면 꽉 차게, 다르면(세로 ↔ 가로 전환 등) 남는 곳을 검게 둔다.
-    if (!this.canvas) {
-      this.canvas = new OffscreenCanvas(width, height);
-      this.ctx = this.canvas.getContext('2d', { alpha: false });
-      this.ctx.imageSmoothingEnabled = true;
-      this.ctx.imageSmoothingQuality = 'high';
-    }
-    const scale = Math.min(width / video.videoWidth, height / video.videoHeight);
-    const w = Math.round(video.videoWidth * scale);
-    const h = Math.round(video.videoHeight * scale);
-    const x = Math.floor((width - w) / 2);
-    const y = Math.floor((height - h) / 2);
-    if (w < width || h < height) {
-      this.ctx.fillStyle = '#000';
-      this.ctx.fillRect(0, 0, width, height);
-    }
-    this.ctx.drawImage(video, x, y, w, h);
-    return new VideoFrame(this.canvas, { timestamp, duration });
-  }
 }

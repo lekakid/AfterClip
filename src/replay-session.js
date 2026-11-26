@@ -131,7 +131,7 @@ export class ReplaySession {
     video.addEventListener('encrypted', this.onEncrypted);
 
     // 출력 크기: 원본 비율을 유지하며 짧은 변을 outputShortSide에 맞춘다 (작으면 확대, 크면 축소).
-    // 녹화 중에 원본 화질이 바뀌어도 출력 크기는 그대로이고, 프레임만 이 크기로 맞춰 그린다.
+    // 줄이거나 키우는 것은 인코더가 한다. 녹화 중에 원본 해상도가 바뀌어도 출력 크기는 그대로다 (비율이 바뀌면 늘어남).
     ({ width: this.width, height: this.height } = outputSize(video.videoWidth, video.videoHeight, cfg.outputShortSide));
     this.sourceSize = `${video.videoWidth}x${video.videoHeight}`;
     // 하드웨어 인코더는 framerate로 프레임당 비트를 정하므로 실제와 다르면 비트레이트가 그 비율만큼 어긋난다.
@@ -163,7 +163,7 @@ export class ReplaySession {
       onError: (e) => this.#fatal(e),
     });
 
-    this.videoSource = new VideoFrameSource(video, this.clock, { width: this.width, height: this.height }, {
+    this.videoSource = new VideoFrameSource(video, this.clock, {
       onFrame: (f) => {
         this.videoEncoder.encode(f);
         this.#watchFps(f.timestamp);

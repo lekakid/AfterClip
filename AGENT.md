@@ -41,7 +41,7 @@ src/
   ring-buffer.js     GOP 단위로 인코딩된 패킷 보관, 최근 N초 꺼내기, 꺼낸 것에서 구간 다시 자르기(sliceSnapshot: 시작은 그 이전 키프레임, 끝은 디코딩 순서로)
   capture/
     clock.js         영상·소리 공통 재생 시계 `PlaybackClock` (동작은 "설계 요점")
-    video-source.js  requestVideoFrameCallback → VideoFrame, 출력 크기로 확대·축소
+    video-source.js  requestVideoFrameCallback → VideoFrame (원본 크기 그대로, 출력 크기로 맞추는 것은 인코더)
     audio-source.js  captureStream + MediaStreamTrackProcessor → AudioData, 트랙 전환·형식 변환·공백 채우기 (Chrome)
     recorder-audio-source.js  Firefox 기본: 캡처 스트림 소리 트랙 → MediaRecorder(Opus), 폴백은 Web Audio 그래프. 인코딩된 패킷을 바로 내놓아 세션의 소리 인코더 자리도 맡음
     webm-opus.js     MediaRecorder WebM 조각에서 Opus 패킷·OpusHead를 꺼내는 스트리밍 파서
@@ -178,6 +178,7 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 ### 영상 캡처·인코딩·먹싱
 
 - **Firefox `requestVideoFrameCallback`은 부하가 없어도 표시된 프레임의 약 23%에서 불리지 않는다** → 30fps 원본이 24fps로 담긴다. 페이지가 바쁘면 11fps까지 떨어진다.
+- **Firefox에서 1080p 영상을 720p 캔버스(`OffscreenCanvas` 2D)에 그려 `VideoFrame`을 만들면 프레임당 약 16ms가 메인 스레드에 든다** (Chrome 0.3ms. `imageSmoothingQuality`는 두 브라우저 모두 속도·화질 차이 없음). 원본 프레임을 설정 크기가 다른 인코더에 그대로 넣으면 인코더가 맞춰 주고 0.1ms 아래다 (Chrome·Firefox 160 하드웨어·소프트웨어 H.264).
 - **Firefox `new VideoFrame(video).timestamp`는 재생 위치와 무관한 값이다** (수 초씩 차이). 쓰지 않는다.
 - **교차 출처 영상은 `new VideoFrame(video)` 한 장만 만들어 봐도 `SecurityError`가 난다** (Chrome·Firefox 160). 녹화를 켜기 전 녹화 가능 여부 확인(`manager.js` `probe`)에 쓴다.
 - **1080p 하드웨어 H.264(`avc1.640033`)는 설정 비트레이트를 거의 그대로 따른다** (8Mbps 설정 → 실측 7.83Mbps).
@@ -194,7 +195,7 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 
 - 영상과 소리는 같은 `PlaybackClock`을 쓴다. 이 시계는 일시정지·버퍼링·탐색·탭 숨김 중에는 멈춘다. 100ms마다 스스로 확인해서, 300ms 넘게 확인하지 못했으면 그 구간을 잘라낸다. 소리는 잘라낸 길이만큼 뒤이어 들어오는 소리를 버린다.
 - 링 버퍼는 키프레임 단위(GOP)로 버리므로 꺼낸 데이터는 항상 키프레임으로 시작한다. 키프레임은 1초마다 강제한다.
-- 출력 해상도는 세션 시작 때 정한다 (짧은 변 `outputShortSide`). MP4 영상 트랙 하나에서 해상도를 바꾸기 어려우므로, 원본 해상도가 바뀌어도 프레임을 그 크기로 맞춰 그린다.
+- 출력 해상도는 세션 시작 때 정한다 (짧은 변 `outputShortSide`). MP4 영상 트랙 하나에서 해상도를 바꾸기 어려우므로, 원본 해상도가 바뀌어도 출력 크기는 그대로다. 프레임은 원본 크기로 인코더에 넣고 인코더가 출력 크기로 맞춘다 (WebCodecs 명세가 요구하는 동작. 비율을 지키지 않으므로 녹화 중 원본 비율이 바뀌면 화면이 늘어난다).
 - 소리 형식(샘플레이트·채널)은 세션의 첫 소리로 고정하고, 다른 형식은 `FormatConverter`로 변환한다.
 - 재생 시계는 흐른 구간을 기록해 두어, 늦게 도착한 소리(MediaRecorder)의 실제 경과 시간 기준 시각도 녹화 시간으로 바꾼다 (`clock.mapWall`). 시계가 멈춰 있던 때의 소리는 버린다.
 - 편집 창은 연 순간의 버퍼 전체를 패킷 참조로 잡는다 (복사 없음). 녹화는 그대로 이어지고, 창이 떠 있는 동안 링 버퍼에서 밀려난 패킷만큼 메모리를 더 쓴다 (최대 버퍼 2배). iframe 영상은 최상위에 사본을 넘긴 뒤 iframe이 잡은 것을 놓으므로 iframe 버퍼 1배 + 최상위 사본 1배다 (`savedByTop`·`markSaved`는 잡은 녹화를 참조하지 않게 따로 만든다). 구간 저장은 다시 인코딩하지 않으므로 시작이 키프레임(1초 간격)에 맞춰진다.

@@ -2,6 +2,16 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-26 영상 크기 맞추기를 인코더에 맡김 (설치된 Chrome 158·Firefox 160)
+- 따로 짠 측정 페이지: 1080p 30fps 영상을 재생하며 8초씩, 720p 인코더(`avc1.640033`, Chrome prefer-hardware·Firefox no-preference)에 넣음. 프레임 하나 만드는 메인 스레드 시간 평균(p95)
+  - 캔버스 `'high'`로 줄여 그림(바꾸기 전): Chrome 0.31ms(0.4), Firefox 15.8~16.4ms(18~19)
+  - 캔버스 `'low'`: Chrome 0.31ms, Firefox 16.6ms (속도·PSNR 모두 `'high'`와 같음)
+  - 원본 프레임을 720p 인코더에 그대로(바꾼 뒤): Chrome 0.03~0.04ms, Firefox 0.08ms. 결과는 두 브라우저 모두 1280x720
+  - 16ms 간격 타이머 지연 평균(최대): Firefox 캔버스 5ms(28) → 그대로 0.7ms(2). 담긴 fps는 같음(Chrome 29.6, Firefox 24.6)
+  - 화질(멈춘 프레임 20Mbps, 기준은 캔버스 `'high'` 축소라 캔버스 쪽에 유리): Chrome 그대로 45.5dB / 캔버스 45.2dB, Firefox 그대로 36.0dB / 캔버스 36.8dB (가는 선 33.6 / 35.1dB)
+- 회귀 `test/replay.html?record=20` (640x360 원본 → 1280x720, 인코더가 키움): Chrome 19.99초·29.7fps·삐 소리 `oddIntervals` 없음·싱크 −76ms(기준 −75~−80ms). Firefox 19.46초·24.5fps·`oddIntervals` 없음·싱크 −19ms(기준 −25~−30ms), 영상 `gaps`는 전과 같은 `requestVideoFrameCallback` 누락
+- 배포 빌드 427.32kB (gzip 103.45kB)
+
 ## 2026-11-26 MP4 저장을 Blob으로 바로 모음 (설치된 Chrome·Firefox)
 - 저장 한 번의 피크 메모리: 시험 Chrome 프로세스 전체 private bytes 합을 100ms마다 (`test/replay.html?ui=1&record=130&buffer=120&short=1080&loop=1&noise=1`, 1080p·120초 버퍼 약 199MB, `--expose-gc`로 GC 뒤 기준, 시험 페이지 `#out` 재생은 빼고 Blob URL만)
   - 바꾸기 전(BufferTarget, fastStart in-memory, 내려받기 때 Blob 사본): +455MB = 버퍼의 2.29배, 저장 497ms

@@ -5,7 +5,7 @@
   "explorer.fileNesting.patterns": {
     "package.json": "package-lock.json",
     "vite.config.js": "userscript.meta.js",
-    "AGENT.md": "CLAUDE.md, PROGRESS.md",
+    "AGENT.md": "CLAUDE.md, PROGRESS.md, TESTLOG.md",
     ".gitignore": ".gitattributes"
   }
 }

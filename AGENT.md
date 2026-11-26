@@ -1,7 +1,7 @@
 # ReplayRecorder 작업 안내
 
 페이지의 `<video>`를 녹화해 링 버퍼에 담아 두고, 요청하면 최근 N초를 MP4로 저장하는 유저스크립트. 저장 버튼은 편집 창(미리보기, 구간을 골라 저장)을 연다. 사이트별로 수동(시작 버튼으로 녹화, 기본)·자동(재생하면 바로 녹화)·사용 안 함을 고른다.
-순수 JS(UI 라이브러리 없음), Vite + vite-plugin-monkey, MP4 먹싱은 Mediabunny. 진행 상황과 남은 작업은 [PROGRESS.md](PROGRESS.md).
+순수 JS(UI 라이브러리 없음), Vite + vite-plugin-monkey, MP4 먹싱은 Mediabunny. 진행 상황과 남은 작업은 [PROGRESS.md](PROGRESS.md), 시험 수치는 [TESTLOG.md](TESTLOG.md).
 
 ## 규칙
 
@@ -10,6 +10,10 @@
 - 기능을 고친 뒤에는 `test/replay.html`로 재현·검증하고, 수치(길이, 빈 구간, 삐 소리 간격)로 확인한다.
 - **Claude 앱(데스크톱)의 브라우저 창에서는 시험하지 않는다.** 시험은 모두 설치된 Chrome·Firefox를 `puppeteer-core`로 띄워 직접 잰다 띄우는 방법은 아래 "실제 브라우저 시험 (Firefox·Chrome)" 절과 "Tampermonkey 실제 환경 시험" 절에 있다.
 - 커밋과 푸시는 요청받았을 때만 한다.
+- PROGRESS.md 갱신
+  - "지금 되는 것"은 기능 영역별로 지금 동작을 한 줄씩만 적는다. 기능을 바꾸면 그 영역의 줄을 고치고, 새 줄은 새 기능일 때만 붙인다.
+  - 예전 동작이나 바뀐 경위("~에서 ~로 바꿈")는 적지 않는다 (git에 있다). 어떻게 동작하는지는 이 문서의 구조·설계 절에 적는다.
+  - 시험 수치·날짜·빌드 크기는 TESTLOG.md 맨 위에 `## 날짜 기능` 제목으로 붙인다.
 
 ## 명령
 

@@ -11,9 +11,19 @@ import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, normalizeSiteMo
 const CSS = `
   .back { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center;
           justify-content: center; font: 13px/1.5 system-ui, sans-serif; color: #eee; }
-  .box { background: #1e1f22; border-radius: 10px; padding: 18px 20px 16px; width: min(440px, calc(100vw - 32px));
-         max-height: calc(100vh - 32px); overflow: auto; box-shadow: 0 8px 32px rgba(0,0,0,.5); box-sizing: border-box; }
-  h2 { font-size: 16px; margin: 0 0 12px; font-weight: 600; }
+  .box { background: #1e1f22; border-radius: 10px; width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column;
+         max-height: calc(100vh - 32px); overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,.5); box-sizing: border-box; }
+  h2 { font-size: 16px; margin: 0; padding: 16px 20px 10px; font-weight: 600; }
+  .tabs { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid #444; flex: none; }
+  .tabs button { color: #999; background: none; border-radius: 4px 4px 0 0; padding: 6px 12px 7px;
+                 border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tabs button:hover { color: #eee; background: rgba(255,255,255,.06); }
+  .tabs button[aria-selected=true] { color: #eee; border-bottom-color: #3a6ff7; font-weight: 600; }
+  .tabs button:focus-visible { outline: 2px solid #3a6ff7; outline-offset: -2px; }
+  /* 탭 내용을 한 칸에 겹쳐 두어 창 높이를 가장 긴 탭에 맞춘다 (탭을 바꿔도 창 크기가 그대로). 창이 낮으면 이 부분만 스크롤 */
+  .panels { display: grid; overflow: auto; min-height: 0; padding: 2px 20px 0; }
+  .panel { grid-area: 1 / 1; min-width: 0; }
+  .panel.hidden { visibility: hidden; }
   .row { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; align-items: center; margin: 10px 0; }
   .row > label { color: #ccc; }
   .hint { grid-column: 2; font-size: 12px; color: #999; }
@@ -25,12 +35,12 @@ const CSS = `
   .hk { display: flex; gap: 6px; }
   .hk input { width: 150px; cursor: pointer; }
   .hk input.listening { outline: 2px solid #fc3; }
-  .note { font-size: 12px; color: #999; margin: 14px 0 0; }
-  .buttons { display: flex; gap: 6px; margin-top: 14px; }
+  .note { font-size: 12px; color: #999; margin: 14px 0 12px; }
+  .buttons { display: flex; gap: 6px; padding: 12px 20px 16px; border-top: 1px solid #444; flex: none; }
   .buttons .space { flex: 1; }
   button { font: inherit; color: #fff; background: #3a6ff7; border: 0; border-radius: 4px; padding: 5px 14px; cursor: pointer; }
   button.secondary { background: rgba(255,255,255,.14); }
-  h3 { font-size: 13px; font-weight: 600; color: #ccc; margin: 16px 0 6px; display: flex; gap: 8px; align-items: baseline; }
+  h3 { font-size: 13px; font-weight: 600; color: #ccc; margin: 16px 0 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   h3 .hint { font-weight: 400; }
   .sites { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
   .sites label { display: flex; gap: 6px; align-items: center; justify-content: space-between; min-width: 0; color: #ddd; }
@@ -147,48 +157,110 @@ export function openSettings({ config, siteModes = {}, onSave }) {
     close();
     onSave(next, Object.fromEntries(siteBoxes.map((s) => [s.site.id, s.box.value])));
   };
-  const reset = () => {
-    seconds.value = DEFAULTS.bufferSeconds;
-    side.value = String(DEFAULTS.outputShortSide);
-    saveKey.set(DEFAULTS.hotkey);
-    saveAction.value = DEFAULTS.saveHotkeyAction;
-    saveSwap.checked = DEFAULTS.saveButtonSwap;
-    refreshSwap();
-    recKey.set(DEFAULTS.recordHotkey);
-    shotKey.set(DEFAULTS.screenshotHotkey);
-    offset.value = DEFAULTS.audioOffsetMs;
-    overlay.checked = DEFAULTS.showOverlay;
-    shotSwap.checked = DEFAULTS.screenshotButtonSwap;
-    refreshShotSwap();
-    shotSound.checked = DEFAULTS.screenshotSound;
-    debug.checked = DEFAULTS.debug;
-    for (const s of siteBoxes) {
-      s.box.value = DEFAULT_SITE_MODE;
-      s.paint();
+  const hint = (text) => el('div', { className: 'hint', textContent: text });
+  const note = (text) => el('p', { className: 'note', textContent: text });
+
+  // 탭: 공통·녹화·스크린샷·단축키. reset은 그 탭 항목만 기본값으로 되돌린다 (저장을 눌러야 반영)
+  const tabs = [
+    {
+      name: '공통',
+      content: [
+        row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 눌러야 보임`)),
+        el('h3', {}, '사이트별 동작', el('span', { className: 'hint', textContent: '수동: 시작 버튼으로 녹화 · 자동: 재생하면 바로 녹화' })),
+        el('div', { className: 'sites' }, ...siteBoxes.map((s) => s.label)),
+        note('사이트별 동작은 페이지를 새로 불러오면 반영됩니다. 사용 안 함으로 둔 사이트에서는 녹화·버튼·단축키가 동작하지 않습니다.'),
+      ],
+      reset() {
+        overlay.checked = DEFAULTS.showOverlay;
+        for (const s of siteBoxes) {
+          s.box.value = DEFAULT_SITE_MODE;
+          s.paint();
+        }
+      },
+    },
+    {
+      name: '녹화',
+      content: [
+        row('저장 길이 (초)', seconds, hint(`${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)`)),
+        row('출력 해상도', side, sizeHint),
+        row('소리 싱크 보정 (ms)', offset, hint('+면 소리를 늦게, -면 빠르게')),
+        row('저장 버튼', el('label', {}, saveSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), swapHint),
+        // 디버그 모드는 디버그 빌드에만 있다 (배포 빌드에는 MP4 재분석 기능이 없음)
+        __DEBUG_BUILD__ ? row('디버그 모드', el('label', {}, debug, ' 켜기'), hint('저장 뒤 진단 로그 복사')) : null,
+        note('해상도나 싱크 보정을 바꾸면 녹화를 처음부터 다시 시작합니다.'),
+      ],
+      reset() {
+        seconds.value = DEFAULTS.bufferSeconds;
+        side.value = String(DEFAULTS.outputShortSide);
+        offset.value = DEFAULTS.audioOffsetMs;
+        saveSwap.checked = DEFAULTS.saveButtonSwap;
+        refreshSwap();
+        debug.checked = DEFAULTS.debug;
+        refreshHints();
+      },
+    },
+    {
+      name: '스크린샷',
+      content: [
+        row('스크린샷 버튼', el('label', {}, shotSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), shotSwapHint),
+        row('셔터음', el('label', {}, shotSound, ' 켜기')),
+      ],
+      reset() {
+        shotSwap.checked = DEFAULTS.screenshotButtonSwap;
+        refreshShotSwap();
+        shotSound.checked = DEFAULTS.screenshotSound;
+      },
+    },
+    {
+      name: '단축키',
+      content: [
+        row('녹화 저장', saveKey.box, saveKey.hint, hint('녹화 중인 영상 위에서만')),
+        row('저장 단축키 동작', saveAction),
+        row('녹화 시작/중단', recKey.box, recKey.hint, hint('마우스 아래 영상. 중단해도 남은 녹화는 버튼으로 저장')),
+        row('스크린샷', shotKey.box, shotKey.hint, hint('항상 클립보드에 복사')),
+        note('단축키는 마우스가 영상 위에 있을 때만 동작합니다. 같은 조합은 두 곳에 쓸 수 없습니다.'),
+      ],
+      reset() {
+        // 기본값끼리는 겹치지 않으므로 넷을 함께 되돌리면 겹침이 생기지 않는다
+        saveKey.set(DEFAULTS.hotkey);
+        saveAction.value = DEFAULTS.saveHotkeyAction;
+        recKey.set(DEFAULTS.recordHotkey);
+        shotKey.set(DEFAULTS.screenshotHotkey);
+      },
+    },
+  ];
+  let current = 0;
+  for (const [i, t] of tabs.entries()) {
+    t.button = el('button', { type: 'button', role: 'tab', textContent: t.name, id: `rr-tab-${i}` });
+    t.panel = el('div', { className: 'panel', role: 'tabpanel', id: `rr-panel-${i}` }, ...t.content);
+    t.button.setAttribute('aria-controls', t.panel.id);
+    t.panel.setAttribute('aria-labelledby', t.button.id);
+    t.button.addEventListener('click', () => select(i));
+    t.button.addEventListener('keydown', (e) => {
+      const d = e.code === 'ArrowRight' ? 1 : e.code === 'ArrowLeft' ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      select((i + d + tabs.length) % tabs.length);
+      tabs[current].button.focus();
+    });
+  }
+  // 숨긴 탭은 visibility: hidden이라 Tab 키 초점도 받지 않는다
+  const select = (i) => {
+    current = i;
+    for (const [j, t] of tabs.entries()) {
+      t.button.setAttribute('aria-selected', String(i === j));
+      t.button.tabIndex = i === j ? 0 : -1;
+      t.panel.classList.toggle('hidden', i !== j);
     }
-    refreshHints();
   };
+  select(0);
 
   const box = el('div', { className: 'box', role: 'dialog', ariaLabel: 'ReplayRecorder 설정' },
     el('h2', { textContent: 'ReplayRecorder 설정' }),
-    row('저장 길이 (초)', seconds, el('div', { className: 'hint', textContent: `${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)` })),
-    row('출력 해상도', side, sizeHint),
-    row('녹화 저장 단축키', saveKey.box, saveKey.hint, el('div', { className: 'hint', textContent: '녹화 중인 영상 위에서만' })),
-    row('저장 단축키 동작', saveAction),
-    row('저장 버튼', el('label', {}, saveSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), swapHint),
-    row('시작/중단 단축키', recKey.box, recKey.hint, el('div', { className: 'hint', textContent: '마우스 아래 영상. 중단해도 남은 녹화는 버튼으로 저장' })),
-    row('소리 싱크 보정 (ms)', offset, el('div', { className: 'hint', textContent: '+면 소리를 늦게, -면 빠르게' })),
-    row('스크린샷 버튼', el('label', {}, shotSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), shotSwapHint),
-    row('셔터음', el('label', {}, shotSound, ' 켜기')),
-    row('스크린샷 단축키', shotKey.box, shotKey.hint, el('div', { className: 'hint', textContent: '항상 클립보드에 복사' })),
-    row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), el('div', { className: 'hint', textContent: `끄면 ${REVEAL_KEY}를 눌러야 보임` })),
-    // 디버그 모드는 디버그 빌드에만 있다 (배포 빌드에는 MP4 재분석 기능이 없음)
-    __DEBUG_BUILD__ ? row('디버그 모드', el('label', {}, debug, ' 켜기'), el('div', { className: 'hint', textContent: '저장 뒤 진단 로그 복사' })) : null,
-    el('h3', {}, '사이트별 동작', el('span', { className: 'hint', textContent: '수동: 시작 버튼으로 녹화 · 자동: 재생하면 바로 녹화' })),
-    el('div', { className: 'sites' }, ...siteBoxes.map((s) => s.label)),
-    el('p', { className: 'note', textContent: '해상도나 싱크 보정을 바꾸면 녹화를 처음부터 다시 시작합니다. 사이트별 동작은 페이지를 새로 불러오면 반영됩니다. 사용 안 함으로 둔 사이트에서는 녹화·버튼·단축키가 동작하지 않습니다.' }),
+    el('div', { className: 'tabs', role: 'tablist' }, ...tabs.map((t) => t.button)),
+    el('div', { className: 'panels' }, ...tabs.map((t) => t.panel)),
     el('div', { className: 'buttons' },
-      el('button', { className: 'secondary', textContent: '기본값', type: 'button', onclick: reset }),
+      el('button', { className: 'secondary', textContent: '이 탭 기본값', type: 'button', onclick: () => tabs[current].reset() }),
       el('span', { className: 'space' }),
       el('button', { className: 'secondary', textContent: '취소', type: 'button', onclick: close }),
       el('button', { textContent: '저장', type: 'button', onclick: save })));
@@ -201,8 +273,8 @@ export function openSettings({ config, siteModes = {}, onSave }) {
   refreshHints();
   layer.show();
   document.addEventListener('fullscreenchange', onFullscreen);
-  seconds.focus();
-  open = { focus: () => seconds.focus() };
+  tabs[current].button.focus();
+  open = { focus: () => tabs[current].button.focus() };
 }
 
 /**

@@ -2,6 +2,13 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-26 Firefox avcC 바로잡기 (설치된 Firefox 160·Chrome)
+- 바꾸기 전 Firefox 저장본: avcC의 SPS가 `67 67 64 00 1f …`(27바이트, 키프레임 안 SPS는 `67 64 00 1f …` 26바이트), PPS `68 68 ce 3c 30`, 예약 비트 `03 01`(정상 `ff e1`), High 프로필 확장 없음. Windows 파일 속성: 프레임 너비 34·높이 4294967286, 비디오 압축 `avc1` GUID
+- 바꾼 뒤 `test/replay.html?record=20`: Firefox 19.45초·24.6fps·Windows 속성 1280x720·H264, 삐 소리 19개 `oddIntervals` 없음, 싱크 −23ms. Chrome 19.99초·1280x720·H264, 싱크 −76ms (Chrome avcC는 그대로)
+- Chrome avcC의 SPS·PPS로 다시 만든 avcC가 원래 바이트와 같음 (High 프로필 확장 `fd f8 f8 00` 포함)
+- Firefox 편집 창(`ui=1`): 미리보기 `previewError` 없음, 5.5초 미리보기 색 = 2.04~9초 저장본 3.5초 색
+- 배포 빌드 430.40kB (gzip 104.42kB)
+
 ## 2026-11-26 영상 크기 맞추기를 인코더에 맡김 (설치된 Chrome 158·Firefox 160)
 - 따로 짠 측정 페이지: 1080p 30fps 영상을 재생하며 8초씩, 720p 인코더(`avc1.640033`, Chrome prefer-hardware·Firefox no-preference)에 넣음. 프레임 하나 만드는 메인 스레드 시간 평균(p95)
   - 캔버스 `'high'`로 줄여 그림(바꾸기 전): Chrome 0.31ms(0.4), Firefox 15.8~16.4ms(18~19)

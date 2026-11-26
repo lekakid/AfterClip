@@ -49,6 +49,7 @@ src/
     element-audio-source.js  폴백: Web Audio + ScriptProcessor (MediaRecorder가 없을 때, audio-source.js를 상속)
   encode/
     video-encoder.js H.264 설정 선택, 키프레임 강제, 대기열 밀림 시 프레임 버림
+    avcc.js          깨진 avcC(Firefox)를 키프레임 안 SPS·PPS로 다시 만듦
     audio-encoder.js AAC(안 되면 Opus), restart(), 오류 시 자동 재시작
   mux/mp4.js         Mediabunny로 MP4 먹싱 (첫 영상 키프레임을 0초로). 결과는 Blob: fastStart 'reserve'(앞에 moov 자리, 패킷 수로 크기를 정함) + StreamTarget으로 나오는 조각을 바로 Blob에 모은다 (MP4 한 덩어리 ArrayBuffer와 Blob 사본을 만들지 않음)
   exporter.js        파일 이름, 다운로드, 스크린샷(현재 프레임 → PNG)
@@ -182,6 +183,7 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 - **Firefox `new VideoFrame(video).timestamp`는 재생 위치와 무관한 값이다** (수 초씩 차이). 쓰지 않는다.
 - **교차 출처 영상은 `new VideoFrame(video)` 한 장만 만들어 봐도 `SecurityError`가 난다** (Chrome·Firefox 160). 녹화를 켜기 전 녹화 가능 여부 확인(`manager.js` `probe`)에 쓴다.
 - **1080p 하드웨어 H.264(`avc1.640033`)는 설정 비트레이트를 거의 그대로 따른다** (8Mbps 설정 → 실측 7.83Mbps).
+- **Firefox(160) H.264 인코더의 avcC(`decoderConfig.description`)는 깨져 있다**: SPS·PPS 앞에 NAL 헤더 바이트가 한 번 더 붙고(`67 67 64 …`, `68 68 ce …`) 예약 비트가 0이다. Firefox 디코더는 그래도 풀지만 Windows 탐색기(Media Foundation)는 영상을 34×4294967286·코덱 `avc1` GUID로 보여 준다. 키프레임마다 정상 SPS·PPS가 함께 들어 있어 `encode/avcc.js`가 그것으로 avcC를 다시 만든다 (Chrome은 키프레임에 SPS·PPS가 없어 받은 avcC를 그대로 씀).
 - **Firefox H.264 인코더는 B-프레임을 쓰고**, GOP 경계에서 시각이 어긋난다: 앞 GOP의 마지막 프레임이 다음 키프레임보다 늦거나(최대 49ms), 새 GOP의 프레임이 앞 GOP 끝보다 이르다(약 7ms). Mediabunny는 키 패킷이 지금까지의 최대 시각보다, 일반 패킷이 자기 GOP 이전의 최대 시각보다 작으면 저장을 거부한다 → `mux/mp4.js`의 `alignGops`가 해당 프레임만 1µs 간격으로 옮긴다 (뒤 영상 전체를 밀면 보정이 쌓인다).
 
 ### 페이지·UI

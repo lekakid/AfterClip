@@ -1,4 +1,5 @@
 import { EncodedPacket } from 'mediabunny';
+import { repairAvcC } from './avcc.js';
 
 // 높은 프로필/레벨부터 시도 (42e01f는 Baseline 3.1이라 720p까지만 가능)
 const AVC_CANDIDATES = ['avc1.640033', 'avc1.640028', 'avc1.4d0028', 'avc1.42e01f'];
@@ -59,6 +60,7 @@ export class AvcEncoder {
     this.lastKeyUs = -Infinity;
     this.forceKeyFromUs = null;
     this.decoderConfig = null;
+    this.rawDescription = null; // 인코더가 준 avcC 그대로 (바뀜 판단용)
     this.stats = { encoded: 0, dropped: 0, bytes: 0, reclaims: 0 };
     this.reclaimed = false; // 회수되어 다음 encode() 때 새로 만들어야 함
 
@@ -73,14 +75,21 @@ export class AvcEncoder {
     const encoder = new VideoEncoder({
       output: (chunk, meta) => {
         if (encoder !== this.encoder) return; // 새로 만들며 닫은 인코더
+        const packet = EncodedPacket.fromEncodedChunk(chunk);
         if (meta?.decoderConfig) {
-          // 새 인코더의 avcC(SPS/PPS)가 바뀌면 이전 패킷과 한 트랙으로 묶을 수 없다
-          const changed = this.decoderConfig && !sameBytes(this.decoderConfig.description, meta.decoderConfig.description);
-          this.decoderConfig = meta.decoderConfig;
+          // 새 인코더의 avcC(SPS/PPS)가 바뀌면 이전 패킷과 한 트랙으로 묶을 수 없다 (받은 그대로끼리 비교)
+          const raw = meta.decoderConfig.description;
+          const changed = this.rawDescription && !sameBytes(this.rawDescription, raw);
+          if (!this.decoderConfig || changed) {
+            // Firefox의 깨진 avcC는 키프레임 안 SPS·PPS로 다시 만든다 (encode/avcc.js)
+            const fixed = raw && chunk.type === 'key' ? repairAvcC(raw, packet.data) : null;
+            this.decoderConfig = fixed ? { ...meta.decoderConfig, description: fixed } : meta.decoderConfig;
+            this.rawDescription = raw;
+          }
           if (changed) this.onConfigChange?.();
         }
         this.stats.bytes += chunk.byteLength;
-        this.onPacket(EncodedPacket.fromEncodedChunk(chunk));
+        this.onPacket(packet);
       },
       error: (e) => {
         if (encoder !== this.encoder) return;

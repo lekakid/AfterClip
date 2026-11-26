@@ -3,6 +3,7 @@ import path from 'node:path';
 import { defineConfig } from 'vite';
 import monkey from 'vite-plugin-monkey';
 import pkg from './package.json' with { type: 'json' };
+import userscriptMeta from './userscript.meta.js';
 
 // 빌드마다 버전이 올라가야 Tampermonkey가 새 파일을 업데이트로 인식한다.
 // 예) 0.1.0.202611221930 (package.json 버전 + 빌드 시각)
@@ -108,17 +109,7 @@ export default defineConfig(({ command, mode }) => {
         entry: 'src/main.js',
         // 개발 서버가 뜨면 설치 주소를 기본 브라우저로 연다. Claude 미리보기(launch.json)는 --no-open을 넘겨 끈다.
         server: { open: !process.argv.includes('--no-open') },
-        userscript: {
-          // 이름·namespace는 두 빌드가 같다: 설치하면 서로 덮어써 함께 돌지 않는다
-          name: 'ReplayRecorder',
-          namespace: 'LeKAKiD',
-          version: BUILD_VERSION,
-          description: `페이지의 video를 항상 버퍼에 녹화해 두고 요청 시 MP4로 저장${debug ? ' (디버그 빌드)' : ''}`,
-          // 모든 페이지에서 돈다. 기능을 켤 사이트는 src/sites.js에서 고른다 (그 밖의 최상위는 iframe 연결만)
-          match: ['*://*/*'],
-          'run-at': 'document-idle',
-          grant: ['GM_getValue', 'GM_setValue', 'GM_addValueChangeListener', 'GM_setClipboard'],
-        },
+        userscript: userscriptMeta({ version: BUILD_VERSION, debug }),
         build: {
           fileName: debug ? 'ReplayRecorder.debug.user.js' : 'ReplayRecorder.user.js',
         },

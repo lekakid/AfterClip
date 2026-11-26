@@ -29,13 +29,13 @@
 ```
 src/
   main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. Tampermonkey 메뉴는 최상위에 "설정" 하나만, 사이트와 관계없이 모든 최상위에 등록 (사이트를 꺼도 설정 창을 열 수 있게). 설정 변경 반영, 프레임 사이 명령 채널(GM 저장소)
-  sites.js           기능을 켤 사이트 목록(SITES, 이름·호스트 묶음)과 사이트별 동작 siteModeOf. 설정 창에서 사이트마다 사용 안 함(off)·수동(manual, 기본)·자동(auto)을 고르고 GM 저장소 `siteModes`에 둔다 (페이지를 새로 불러오면 반영)
+  sites.js           기능을 켤 사이트 목록(SITES, 이름·호스트 묶음)과 사이트별 동작 siteModeOf. 설정 창에서 사이트마다 사용 안 함(off)·수동(manual, 기본)·자동(auto)을 고르고 GM 저장소 `siteModes`에 둔다. 켜고 끄기는 main.js가 `siteModes` 변화를 듣고 바로 반영(`app.setSiteOn`, 켜면 녹화 대기), 자동 녹화는 페이지를 새로 불러올 때만 켠 채 시작
   frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. 스크린샷 단축키는 키를 받은 최상위가 클립보드 쓰기를 시작하고 iframe에서 PNG를 받아 채운다(iframe에는 초점·사용자 활성화가 없음). iframe이 권한 정책(`clipboard-write`)에 막혀 있으면 iframe 버튼·단축키 스크린샷도 PNG를 보내 최상위가 대신 클립보드에 쓴다. iframe은 시작하자마자 최상위와 연결(키 확인)한다. 편집 창은 iframe이 잡은 녹화를 복사해 최상위에 띄우고 구간 저장은 iframe이 한다 (iframe이 전체 화면이면 iframe 안)
   app.js             사용자 기능 연결: 녹화 시작/중단(버튼 오른쪽 클릭은 버퍼를 비우고 중단), 저장(저장 버튼 클릭은 바로 저장·오른쪽 클릭은 편집 창, 설정 saveButtonSwap이면 서로 바꿈, 저장 단축키는 설정 saveHotkeyAction으로 바로 저장(기본)·편집 창, 편집 창이 떠 있으면 저장 단축키는 고른 구간 저장이고 다른 단축키는 쉰다), 스크린샷(버튼 클릭은 클립보드·오른쪽 클릭은 PNG 파일, 설정 screenshotButtonSwap이면 서로 바꿈), 단축키(마우스가 영상 위일 때만. 저장 Ctrl+S는 녹화 중일 때만, 시작/중단은 기본 없음, 스크린샷 Ctrl+C는 항상 클립보드·글자를 선택해 두었으면 가로채지 않음), 영상 위 버튼, 설정 창 (GM API는 넘겨받음)
   defaults.js        설정 기본값, 해상도 선택지(480/720/1080), 저장 길이 상한(5분), 비트레이트 계산(설정 없이 해상도로 정함), 예전 설정 보정 (GM API 없음)
   config.js          GM_getValue/GM_setValue로 설정 읽기·저장 (main.js 말고 '$' 모듈을 쓰는 유일한 곳)
   detector.js        처음 녹화할 video 찾기 (재생 중인 것 중 가장 큰 것, 없으면 그냥 가장 큰 것)
-  manager.js         녹화 켜기·끄기(armed, 수동 사이트는 꺼진 채 시작), 녹화 대상 video 선택, 꺼져 있을 때 녹화 가능 여부 미리 확인(probe: DRM·프레임 한 장), 중단하면 버퍼를 남김(held, 저장처럼 소리가 영상 끝까지 들어오길 최대 1초 기다려 끝을 맞춤 `ReplaySession.finish`, 저장하거나 다시 켜면 비움. 편집 창을 그냥 닫으면 남김), 편집 창에 넘길 녹화 잡기(captureClip), 소스 교체(loadstart) 시 버퍼 비우고 새 세션
+  manager.js         사이트 켜고 끄기(setEnabled: 끄면 녹화·버퍼·대상을 비움), 녹화 켜기·끄기(armed, 수동 사이트는 꺼진 채 시작), 녹화 대상 video 선택, 꺼져 있을 때 녹화 가능 여부 미리 확인(probe: DRM·프레임 한 장), 중단하면 버퍼를 남김(held, 저장처럼 소리가 영상 끝까지 들어오길 최대 1초 기다려 끝을 맞춤 `ReplaySession.finish`, 저장하거나 다시 켜면 비움. 편집 창을 그냥 닫으면 남김), 편집 창에 넘길 녹화 잡기(captureClip), 소스 교체(loadstart) 시 버퍼 비우고 새 세션
   replay-session.js  video 하나에 대한 상시 녹화 세션: 시계·캡처·인코더·링 버퍼 연결, MP4 내보내기, 편집 창용 녹화 잡기(capture: 그때의 패킷 참조와 디코더 설정을 들고 있어 녹화가 이어지거나 버퍼가 비워져도 구간 저장 가능), 상태
   ring-buffer.js     GOP 단위로 인코딩된 패킷 보관, 최근 N초 꺼내기, 꺼낸 것에서 구간 다시 자르기(sliceSnapshot: 시작은 그 이전 키프레임, 끝은 디코딩 순서로)
   capture/

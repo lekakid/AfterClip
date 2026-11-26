@@ -2,6 +2,15 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-26 사이트 켜고 끄기 즉시 반영
+- 시험 페이지(`test/replay.html?ui=1`, `app.setSiteOn`), Chrome 수동·자동, Firefox 수동: 끄면 세션·대상·버퍼가 비고(`state: none`) 버튼 줄·시작 버튼이 쉼, 다시 켜면 자동이어도 녹화 대기(`idle`), 시작 뒤 5초 저장 → 4.98·4.99·4.50초, 삐 소리 5개·`oddIntervals` 없음
+- Tampermonkey(Chrome 전용 프로필, 디버그 빌드): Vimeo 탭 설정 창에서 YouTube 동작을 바꿈
+  - 끔: 열린 YouTube 탭과 `test/embed.html`의 YouTube iframe이 바로 꺼짐, 버튼 줄 안 뜸. 끈 채 embed를 새로 불러오면 iframe은 아무것도 안 함
+  - 사용 안 함 → 자동: 두 탭 모두 바로 켜지고(iframe은 그때 시작해 최상위와 연결) 녹화는 시작 안 함, 알림 "자동 녹화는 페이지를 새로 불러온 뒤부터 시작됨". 새로고침하면 자동 녹화 시작
+  - 자동 → 수동: 녹화 이어짐
+  - 사용 안 함 → 자동으로 켠 직후 녹화 버튼: YouTube 탭·embed iframe 모두 누르자마자 녹화 시작 (19/19 통과)
+  - 시험 영상은 긴 영상(`aqz-KE-bpKQ`)으로. 19초짜리(`jNQXAC9IVRw`)는 끝나면 YouTube가 영상을 화면 밖(y=-721)으로 옮겨 버튼 줄이 안 떠 보임
+
 ## 2026-11-26 전체 화면 iframe의 설정 창 옮기기 (설치된 Chrome·Firefox, `test/frame.html`)
 - iframe 안 요소 전체 화면 + iframe 설정 버튼, 같은 상태 + 최상위 메뉴(settingsLocal), `<iframe>` 요소 자체 전체 화면 + 최상위 메뉴: 셋 다 iframe에 뜬 창에서 녹화 탭·저장 길이 123을 고친 뒤 전체 화면을 풀면 iframe 창이 닫히고 최상위 창이 녹화 탭·123으로 뜸
 - 해제는 `exitFullscreen()`으로 재현 (CDP Escape 입력은 전체 화면을 풀지 못하고 설정 창의 Esc 닫기로 감)

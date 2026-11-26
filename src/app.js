@@ -7,6 +7,7 @@ import { closeSettings, isSettingsOpen, openSettings, settingsDraft } from './ui
 import { currentEditor, isEditorOpen, openEditor } from './ui/editor.js';
 import { canHoldLayer, fullscreenTarget } from './ui/layer.js';
 import { toast } from './ui/toast.js';
+import { normalizeSiteModes } from './sites.js';
 import { primeShutter } from './ui/shutter.js';
 
 const TAG = '[ReplayRecorder]';
@@ -41,7 +42,8 @@ function clipboardAllowed() {
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
  *   remoteSettings: (iframe) 설정 창을 최상위 프레임에 띄워 달라고 한다 (draft: 입력 중이던 값). 넘겼으면 true, 못 넘겼으면 이 프레임에 띄운다
  *   settingsInFrame: (최상위) 전체 화면인 iframe에 설정 창을 띄우라고 한다. 그 iframe에 스크립트가 있어 넘겼으면 true
- *   passive: 지원 사이트가 아닌 최상위 (녹화하지 않고 iframe만 돕는다). 영상 위 버튼을 띄우지 않는다
+ *   passive: 지원 사이트가 아니거나 사용 안 함인 프레임 (최상위는 녹화하지 않고 iframe만 돕는다). 영상 위 버튼을 띄우지 않는다.
+ *     사이트별 동작이 바뀌면 setSiteOn()으로 바꾼다
  *   hoveredFrame/delegateHovered: (최상위) 마우스가 iframe의 녹화 대상 영상 위에 있는지, 그 iframe에 일을 넘긴다.
  *     'save'는 그 iframe이 녹화 중일 때만 (녹화 저장 단축키는 녹화 중일 때만 동작)
  *     단축키는 마우스가 녹화 대상 영상(이 프레임의 것이나 iframe의 것) 위에 있을 때만 가로챈다 (그 밖에는 브라우저의 Ctrl+S 그대로)
@@ -50,7 +52,7 @@ function clipboardAllowed() {
  *   remoteEditor: (iframe) 편집 창을 최상위에 띄워 달라고 하고 녹화를 보낸다. 최상위가 맡았으면 true, 아니면 이 프레임에 띄운다
  *   remoteCopy: (iframe) 권한 정책에 막혀 클립보드에 쓸 수 없을 때 최상위가 대신 넣게 한다. 연결되지 않았으면 null
  *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
- *   loadSiteModes/saveSiteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). 바꾸면 페이지를 새로 불러올 때 반영
+ *   loadSiteModes/saveSiteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). 켜고 끄기는 바로 반영(setSiteOn), 자동 녹화는 페이지를 새로 불러올 때 시작
  */
 export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied, remoteEditor, remoteCopy,
   loadPositions = () => ({}), savePositions = () => {}, loadSiteModes = () => ({}), saveSiteModes = () => {} }) {
@@ -82,7 +84,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   // 숨김 설정이어도 Shift를 누르면 뜬다 (Tampermonkey 메뉴가 없는 환경에서도 설정 창을 열 수 있게)
   overlay.setRevealOnly(!config.showOverlay);
   overlay.setEnabled(!passive);
-  const pointer = trackPointer(() => (passive ? null : manager.target), !passive);
+  const pointer = trackPointer(() => (passive ? null : manager.target), () => !passive);
   // 녹화 저장: 마우스가 녹화 중인 이 프레임의 영상 위면 여기서 저장하고, 녹화 중인 iframe 영상 위면 그 iframe에 넘긴다.
   // 녹화 중이 아니면 가로채지 않는다 (중단하고 남긴 녹화는 버튼으로만 저장). 바로 저장할지 편집 창을 열지는 설정 saveHotkeyAction.
   // 이 프레임에 편집 창이 떠 있으면 고른 구간을 저장한다. 그동안 다른 단축키는 쉰다
@@ -152,6 +154,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
    * @param {{ discard?: boolean }} [opts] discard: 끌 때 녹화를 남기지 않고 비운다 (시작/중단 버튼 오른쪽 클릭)
    */
   function toggle(video = manager.target, { discard = false } = {}) {
+    if (passive) return;
     if (manager.armed) {
       const kept = manager.disarm({ discard });
       toast(discard ? '녹화를 중단하고 비움' : kept ? '녹화를 중단함\n남은 녹화는 저장 버튼으로 저장할 수 있음' : '녹화를 중단함');
@@ -442,10 +445,14 @@ ${e.message}`, { error: true });
       onSave: (next, siteModes) => {
         const saved = saveConfig(next);
         const restarted = applyConfig(saved);
-        const sitesChanged = JSON.stringify(siteModes) !== JSON.stringify(modesBefore);
-        if (sitesChanged) saveSiteModes(siteModes);
-        console.log(TAG, '설정 저장', saved, sitesChanged ? { siteModes } : '');
-        toast(`${restarted ? '설정을 저장함. 녹화를 다시 시작함' : '설정을 저장함'}${sitesChanged ? '\n사이트별 동작은 페이지를 새로 불러오면 반영됨' : ''}`);
+        const before = normalizeSiteModes(modesBefore);
+        const after = normalizeSiteModes(siteModes);
+        const sitesChanged = JSON.stringify(after) !== JSON.stringify(before);
+        if (sitesChanged) saveSiteModes(after);
+        console.log(TAG, '설정 저장', saved, sitesChanged ? { siteModes: after } : '');
+        // 켜고 끄기는 바로 반영된다 (main.js가 siteModes 변화를 듣는다). 자동으로 바꾼 사이트는 지금 녹화를 켜지 않는다
+        const autoLater = Object.keys(after).some((id) => after[id] === 'auto' && before[id] !== 'auto');
+        toast(`${restarted ? '설정을 저장함. 녹화를 다시 시작함' : '설정을 저장함'}${autoLater ? '\n자동 녹화는 페이지를 새로 불러온 뒤부터 시작됨' : ''}`);
       },
     });
   }
@@ -491,6 +498,19 @@ ${e.message}`, { error: true });
     showSettings,
     settingsFullscreenExit,
     applyConfig,
+    /**
+     * 사이트별 동작이 바뀌어 이 프레임의 사이트를 켜거나 끈다. 끄면 녹화·버퍼를 비우고 영상 위 버튼·단축키를 쉰다
+     * (최상위는 iframe만 돕는 상태가 됨). 켜면 녹화 대기로 시작한다 (자동 사이트도 새로고침 전까지는 대기)
+     */
+    setSiteOn(on) {
+      if (on === !passive) return;
+      passive = !on;
+      manager.setEnabled(on);
+      overlay.setEnabled(on);
+    },
+    get siteOn() {
+      return !passive;
+    },
     /** 다른 탭에서 바꾼 버튼 위치를 받는다 */
     setPositions(map) {
       positions = map ?? {};
@@ -505,7 +525,7 @@ ${e.message}`, { error: true });
  * 문서에서 마지막 마우스 위치를 기억해, 그 위치가 영상(getVideo) 위인지 알려 준다.
  * 마우스가 창(또는 iframe) 밖으로 나가면 pointermove가 더 오지 않으므로 위치를 지운다.
  * @param {() => HTMLVideoElement | null} getVideo
- * @param {boolean} anyVideo videoUnder()가 녹화 대상이 아닌 영상도 찾을지 (passive 최상위는 false)
+ * @param {() => boolean} anyVideo videoUnder()가 녹화 대상이 아닌 영상도 찾을지 (passive 프레임은 false)
  */
 function trackPointer(getVideo, anyVideo) {
   let pos = null;
@@ -536,7 +556,7 @@ function trackPointer(getVideo, anyVideo) {
   /** 마우스 아래 영상. 녹화 대상을 먼저 보고, 없으면 보이는 영상 중 가장 작은 것 (위에 얹힌 쪽일 가능성이 큼) */
   const videoUnder = () => {
     if (onTarget()) return getVideo();
-    if (!pos || !anyVideo) return null;
+    if (!pos || !anyVideo()) return null;
     let best = null;
     let bestArea = Infinity;
     for (const v of document.querySelectorAll('video')) {

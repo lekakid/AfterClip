@@ -196,7 +196,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, draft:
         row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 눌러야 보임`)),
         el('h3', {}, '사이트별 동작', el('span', { className: 'hint', textContent: '수동: 시작 버튼으로 녹화 · 자동: 재생하면 바로 녹화' })),
         el('div', { className: 'sites' }, ...siteBoxes.map((s) => s.label)),
-        note('사이트별 동작은 페이지를 새로 불러오면 반영됩니다. 사용 안 함으로 둔 사이트에서는 녹화·버튼·단축키가 동작하지 않습니다.'),
+        note('사용 안 함으로 둔 사이트에서는 녹화·버튼·단축키가 동작하지 않습니다 (저장하면 바로 반영). 자동으로 바꾼 사이트는 페이지를 새로 불러온 뒤부터 자동으로 녹화합니다.'),
       ],
       reset() {
         overlay.checked = DEFAULTS.showOverlay;

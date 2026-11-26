@@ -4,7 +4,7 @@ import { createApp } from './app.js';
 import { downloadBuffer } from './exporter.js';
 import { createFrameBridge, createTopBridge } from './frames.js';
 import { ReplayManager } from './manager.js';
-import { normalizeSiteModes, siteModeOf } from './sites.js';
+import { normalizeSiteModes, siteModeOf, siteOf } from './sites.js';
 
 const TAG = '[ReplayRecorder]';
 // 빌드 시각이 붙은 버전 (vite.config.js에서 주입). 로그로 어느 빌드가 돌고 있는지 확인한다.
@@ -12,10 +12,13 @@ const TAG = '[ReplayRecorder]';
 const VERSION = (typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : 'dev') + (__DEBUG_BUILD__ ? '-debug' : '');
 const IS_TOP = window.top === window.self;
 // 스크립트는 모든 페이지에서 돌고, 기능은 지원 사이트(sites.js) 중 설정에서 '사용 안 함'으로 두지 않은 곳에서만 켠다.
-// 사이트별 동작(사용 안 함·수동·자동)은 페이지를 새로 불러오면 반영된다
+// 사이트별 동작(사용 안 함·수동·자동) 중 켜고 끄기는 바로 반영한다 (onSiteModes). 자동 녹화는 페이지를 불러올 때만 켠다:
+// 자동이 아니던 사이트를 자동으로 바꿔도 이 페이지에서는 녹화 대기로 두고, 새로 불러오면 녹화를 켠 채 시작한다
 const loadSiteModes = () => normalizeSiteModes(GM_getValue('siteModes', {}));
-const SITE_MODE = siteModeOf(location.hostname, loadSiteModes());
-const SUPPORTED = !!SITE_MODE && SITE_MODE !== 'off';
+const IN_SITES = !!siteOf(location.hostname);
+const isOn = (mode) => !!mode && mode !== 'off';
+let siteMode = siteModeOf(location.hostname, loadSiteModes());
+const SUPPORTED = isOn(siteMode);
 
 // 프레임 사이 명령 통로 (frames.js 참고). 페이지가 읽거나 쓸 수 없는 GM 저장소를 쓴다
 const bus = {
@@ -26,16 +29,20 @@ const bus = {
 /**
  * 모든 최상위: Tampermonkey 메뉴에 "설정"을 등록한다 (끈 사이트를 다시 켤 수 있게 사이트와 관계없이).
  * 지원 사이트: 녹화, 영상 위 버튼, 단축키, iframe이면 최상위와 연결.
- * 지원 사이트가 아닌 최상위(passive): 녹화하지 않는다. 지원 사이트의 iframe이 연결해 오면
+ * 지원 사이트가 아니거나 사용 안 함인 최상위(passive): 녹화하지 않는다. 지원 사이트의 iframe이 연결해 오면
  *   설정 창을 띄우고 녹화본을 대신 저장한다. 단축키는 녹화 중인 iframe이 있을 때만 가로챈다.
- * 지원 사이트가 아닌 iframe: 아무것도 하지 않는다.
+ * 지원 사이트가 아닌 iframe: 아무것도 하지 않는다 (사용 안 함인 지원 사이트 iframe은 켜지면 시작, onSiteModes).
  */
-function start() {
-  const passive = !SUPPORTED;
-  if (SUPPORTED) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`, SITE_MODE === 'auto' ? '자동 녹화' : '수동 녹화');
+let app = null;
+/** @param {boolean} [onLoad] 페이지를 불러올 때 시작하는지 (자동 사이트는 이때만 녹화를 켠 채 시작) */
+function start(onLoad = true) {
+  const on = isOn(siteMode);
+  const passive = !on;
+  const auto = onLoad && siteMode === 'auto';
+  if (on) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`, auto ? '자동 녹화' : '수동 녹화');
 
-  const manager = new ReplayManager({ mode: SITE_MODE === 'auto' ? 'auto' : 'manual' });
-  if (!passive) manager.init();
+  const manager = new ReplayManager({ mode: auto ? 'auto' : 'manual', enabled: on });
+  manager.init();
 
   let connected = !passive;
   const topBridge = IS_TOP
@@ -55,7 +62,7 @@ function start() {
   // iframe은 최상위에 저장을 맡긴다 (frames.js 참고). 최상위와 연결되지 않았으면 직접 저장한다
   let frameBridge = null;
   const frameDownload = (buffer, name) => frameBridge?.sendFile(buffer, name) || downloadBuffer(buffer, name);
-  const app = createApp({
+  app = createApp({
     manager,
     version: VERSION,
     loadConfig,
@@ -97,3 +104,24 @@ function start() {
 }
 
 if (SUPPORTED || IS_TOP) start();
+
+/**
+ * 설정 창(이 탭이나 다른 탭)에서 사이트별 동작이 바뀌었다. 이 프레임의 사이트를 바로 켜거나 끈다.
+ * 사용 안 함으로 불러와 아무것도 하지 않던 iframe은 켜질 때 시작한다 (최상위와 연결).
+ */
+function onSiteModes(value) {
+  const next = siteModeOf(location.hostname, normalizeSiteModes(value));
+  const was = isOn(siteMode);
+  siteMode = next;
+  const now = isOn(next);
+  if (was === now) return;
+  if (!app) {
+    if (now) start(false);
+    return;
+  }
+  app.setSiteOn(now);
+  if (now) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`);
+}
+if (IN_SITES && typeof GM_addValueChangeListener === 'function') {
+  GM_addValueChangeListener('siteModes', (_name, _old, value) => onSiteModes(value));
+}

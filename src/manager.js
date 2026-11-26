@@ -49,19 +49,25 @@ function probe(video) {
  * 새 영상이 재생될 때 그 해상도로 새로 녹화한다. 저장 파일에는 현재 영상만 담긴다.
  * 화질 변경은 소스가 그대로라(MSE) 해당하지 않으며, 같은 버퍼에 이어서 녹화된다.
  *
+ * 사이트 켜고 끄기(setEnabled): 설정에서 사이트를 '사용 안 함'으로 바꾸면 녹화를 멈추고 버퍼·대상을 비운 뒤 영상을 보지 않는다.
+ * 다시 켜면 녹화를 켜지 않은 채(대기) 영상을 고른다. 자동 사이트로 바꿨어도 녹화는 페이지를 새로 불러온 뒤에 켜진 채 시작한다.
+ *
  * 탭 숨김: 탭이 백그라운드로 가면 녹화를 끊고 버퍼를 비운다. 다시 보이면 대상 영상이 재생 중일 때 새로 녹화한다.
  * (숨겨진 탭에서는 프레임이 드물게 오고, 한동안 입력이 없는 코덱을 브라우저가 회수한다)
  */
 export class ReplayManager {
   /**
-   * @param {{ getConfig?: () => object, onUnavailable?: (video: HTMLVideoElement, reason: string) => void, mode?: 'manual' | 'auto' }} [opts]
+   * @param {{ getConfig?: () => object, onUnavailable?: (video: HTMLVideoElement, reason: string) => void, mode?: 'manual' | 'auto', enabled?: boolean }} [opts]
    *   onUnavailable: 녹화를 켠 상태에서 대상 영상을 녹화할 수 없다고 판단했을 때 (같은 소스에 한 번)
    *   mode: 'auto'면 녹화를 켠 채 시작한다 (사이트별 설정)
+   *   enabled: false면 사이트가 꺼진 채 시작한다 (setEnabled(true)로 켬)
    */
-  constructor({ getConfig = loadConfig, onUnavailable, mode = 'manual' } = {}) {
+  constructor({ getConfig = loadConfig, onUnavailable, mode = 'manual', enabled = true } = {}) {
     this.getConfig = getConfig;
     this.onUnavailable = onUnavailable;
-    this.armed = mode === 'auto';
+    this.enabled = enabled;
+    this.initialized = false;
+    this.armed = enabled && mode === 'auto';
     this.target = null; // 녹화 대상 video (녹화를 껐거나 소스 교체 중에는 세션 없이 대상만 유지)
     this.session = null;
     this.held = null; // 녹화를 중단하고 버퍼를 남긴 세션
@@ -69,7 +75,10 @@ export class ReplayManager {
     this.stats = { sourceChanges: 0, hiddenStops: 0 };
   }
 
+  /** 문서 이벤트를 붙인다 (한 번만). 사이트가 꺼져 있으면 켤 때 붙인다 */
   init() {
+    if (this.initialized || !this.enabled) return;
+    this.initialized = true;
     // 미디어 이벤트는 버블링되지 않으므로 캡처 단계에서 받는다
     document.addEventListener('playing', (e) => {
       if (e.target instanceof HTMLVideoElement) this.consider(e.target);
@@ -80,14 +89,40 @@ export class ReplayManager {
     // 녹화 중이면 세션이 직접 받는다. 녹화하지 않을 때도 녹화 불가로 표시해 두려고 받는다
     document.addEventListener('encrypted', (e) => {
       const v = e.target;
-      if (v instanceof HTMLVideoElement && this.session?.video !== v && !this.failed.has(v)) this.#markFailed(v, 'DRM(저작권 보호) 영상');
+      if (this.enabled && v instanceof HTMLVideoElement && this.session?.video !== v && !this.failed.has(v)) this.#markFailed(v, 'DRM(저작권 보호) 영상');
     }, true);
     document.addEventListener('visibilitychange', () => this.#onVisibility());
+    this.#considerInitial();
+  }
+
+  #considerInitial() {
     const initial = findTargetVideo();
     if (initial && !initial.paused) this.consider(initial);
   }
 
+  /**
+   * 사이트를 켜거나 끈다 (설정의 사이트별 동작이 바뀌었을 때).
+   * 끄면 녹화를 멈추고 남긴 버퍼·대상을 비운다. 켜면 녹화를 켜지 않은 채 재생 중인 영상을 대상으로 고른다.
+   */
+  setEnabled(on) {
+    if (on === this.enabled) return;
+    this.enabled = on;
+    this.armed = false;
+    if (on) {
+      console.log(TAG, '사이트를 켬 (녹화 대기)');
+      if (this.initialized) this.#considerInitial();
+      else this.init();
+      return;
+    }
+    console.log(TAG, '사이트를 끔 → 녹화를 멈추고 버퍼를 비움');
+    this.session?.stop('사이트를 사용 안 함으로 바꿈');
+    this.session = null;
+    this.#dropHeld();
+    this.target = null;
+  }
+
   consider(video) {
+    if (!this.enabled) return;
     if (document.hidden) return; // 다시 보일 때 #onVisibility()가 시작한다
     if (this.failed.has(video)) return;
     if (video.videoWidth < MIN_SIZE || video.videoHeight < MIN_SIZE / 2) return;
@@ -118,6 +153,7 @@ export class ReplayManager {
    * @returns {boolean} 켰는지 (녹화할 수 없는 영상이면 false)
    */
   arm(video = this.target) {
+    if (!this.enabled) return false;
     if (this.armed) return true;
     if (video) {
       // 재생 전이라 미리 확인하지 못한 영상도 여기서 본다
@@ -168,6 +204,7 @@ export class ReplayManager {
 
   #onSourceChange(video) {
     this.failed.delete(video); // 소스가 바뀌었으니 다시 시도해 볼 수 있다
+    if (!this.enabled) return;
     if (this.target !== video) return;
     this.#dropHeld();
     if (!this.session) return;

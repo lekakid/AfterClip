@@ -88,7 +88,7 @@ test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 
 | `noclip=1`                                | (`test/frame.html`) iframe의 클립보드 쓰기를 권한 정책으로 막음 (allow 속성이 없는 교차 출처 iframe 흉내, 최상위 대행 확인)                                                  |
 | `child=1`                                 | iframe 안에서 최상위의 명령을 받음 (`test/frame.html`이 붙여 줌, `ui=1` 포함)                                                                                                |
 
-`test/embed.html`은 위 시험 페이지와 달리 스크립트를 삽입하지 않는다. Tampermonkey에 설치한 빌드가 실제로 돌 때 쓴다 (localhost 최상위 + YouTube iframe, `?v=영상ID`). 아래 "Tampermonkey 실제 환경 시험"의 `check-embed.mjs` 참고.
+`test/embed.html`은 위 시험 페이지와 달리 스크립트를 삽입하지 않는다. Tampermonkey에 설치한 빌드가 실제로 돌 때 쓴다 (localhost 최상위 + YouTube iframe, `?v=영상ID`). 아래 "Tampermonkey 실제 환경 시험"의 `check-embed.mjs` 참고. 기본 영상은 긴 영상(`aqz-KE-bpKQ`. 19초 영상은 끝나면 YouTube가 영상을 화면 밖으로 옮겨 시험이 실패).
 
 편집 창 미리보기는 `window.__previewColor()`(미리보기 배경색)와 `await window.__mp4Colors(초 목록)`(저장본 배경색)를 같은 프레임끼리 비교해 확인한다 (미리보기 시각 − 구간 시작 = 저장본 시각).
 미리보기 소리는 `editor.player.audio.out`(GainNode) 뒤에 AudioWorklet을 붙여 삐 소리 시작을 `run.from + (currentTime − run.startAt)`으로 클립 시각에 옮기고, 구간 전체를 저장한 뒤 `await window.__beepTimes()`(저장본 삐 소리 시각)와 비교한다. ScriptProcessor로 엿들으면 Chromium에서 `playbackTime`이 약 65ms 어긋나 쓸 수 없다. 영상이 소리 시계를 따라가는지는 `editor.player.stats.lagMs`(그린 프레임이 재생 시각보다 늦은 정도)로 본다.

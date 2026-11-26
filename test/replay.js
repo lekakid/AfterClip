@@ -23,6 +23,9 @@ window.__result = null;
 /** 저장된 MP4의 소리에서 삐 소리 시작 시각(초) 목록 */
 async function beepStarts() {
   const buf = await (await fetch($('out').src)).arrayBuffer();
+  // decodeAudioData는 소리 트랙의 시작 시각을 무시하고 0초부터 놓으므로, 그만큼 더해 MP4 시각으로 맞춘다
+  const track = await new Input({ source: new BlobSource(new Blob([buf])), formats: ALL_FORMATS }).getPrimaryAudioTrack();
+  const startSec = track ? await track.getFirstTimestamp() : 0;
   const ab = await new AudioContext().decodeAudioData(buf);
   const d = ab.getChannelData(0);
   // 소리 크기는 경로에 따라 다르다 (Web Audio 경로는 요소 볼륨이 적용된 소리) → 최대값의 30%를 기준으로
@@ -33,7 +36,7 @@ async function beepStarts() {
   let last = -1;
   for (let i = 0; i < d.length; i++) {
     if (Math.abs(d[i]) > thr) {
-      if (last < 0 || i - last > ab.sampleRate * 0.5) on.push(+(i / ab.sampleRate).toFixed(3));
+      if (last < 0 || i - last > ab.sampleRate * 0.5) on.push(+(startSec + i / ab.sampleRate).toFixed(3));
       last = i;
     }
   }

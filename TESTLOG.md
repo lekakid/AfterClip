@@ -2,6 +2,16 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-26 소리 싱크 (설치된 Chrome·Firefox, 시험 페이지 40초 녹화)
+- 측정 보정: `decodeAudioData`가 소리 트랙 시작 시각(첫 소리 패킷, Chrome AAC 약 10ms·MediaRecorder Opus 약 54ms)을 무시해 삐 소리가 그만큼 이르게 잡혔다 → `test/replay.js`에서 트랙 시작 시각을 더함. 이전 싱크 수치와 편집 창 미리보기 소리 비교(+7~14ms)는 이만큼 소리가 빠른 쪽으로 치우친 값. Mediabunny `AudioSampleSink`(패킷 시각 반영)로 잰 값과 맞춰 확인
+- 아래는 보정한 측정. 원본 시험 영상 자체: Chrome 0ms, Firefox -13ms (측정 기준)
+- Chrome 기본 경로(captureStream): -75·-79·-80ms (`manager=1`). 한 녹화 안에서는 ±1ms로 일정하고 녹화마다 수~수십 ms 달라짐
+  - `muted=1` -49~-68ms, `audio=recorder` +50~+59ms (소리가 늦음)
+  - `load=250&every=400`(보정 전 측정): 격초로 약 170ms 더 빠르게 나옴 (긴 작업에 걸린 초의 첫 프레임이 빠져 배경색 바뀜이 늦게 잡힘, 소리 어긋남 아님)
+- Firefox 기본 경로(MediaRecorder): -26·-28ms, 원본 기준(-13)을 빼면 약 -14ms
+- 이 기기 Chrome AudioContext: baseLatency 10ms + outputLatency 40ms
+- Chrome 기본 경로 녹화본을 사용자가 들어 봄: 어긋남이 느껴지지 않음 → 보정하지 않기로 함
+
 ## 2026-11-25 편집 창 미리보기 소리
 - 미리보기 삐 소리가 같은 녹화의 저장본보다 Chrome(AAC) +11~14ms, Firefox(Opus) +7ms로 일정
 - 영상은 소리 시계보다 평균 2~3ms 늦게 그림 (`stats.lagMs`)

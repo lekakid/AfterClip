@@ -188,10 +188,10 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, draft:
   const hint = (text) => el('div', { className: 'hint', textContent: text });
   const note = (text) => el('p', { className: 'note', textContent: text });
 
-  // 탭: 공통·녹화·스크린샷·단축키. reset은 그 탭 항목만 기본값으로 되돌린다 (저장을 눌러야 반영)
+  // 탭: 일반·녹화·스크린샷·단축키. reset은 그 탭 항목만 기본값으로 되돌린다 (저장을 눌러야 반영)
   const tabs = [
     {
-      name: '공통',
+      name: '일반',
       content: [
         row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 눌러야 보임`)),
         el('h3', {}, '사이트별 동작', el('span', { className: 'hint', textContent: '수동: 시작 버튼으로 녹화 · 자동: 재생하면 바로 녹화' })),

@@ -35,6 +35,28 @@ function distUserScripts() {
 }
 
 /**
+ * 개발 서버 전용: `$`(GM API) 모듈을 브라우저가 오래 캐시하지 않게 한다.
+ * 이 모듈에는 GM API를 넘겨받을 창 키(머리글 해시)가 박혀 있는데, Vite는 의존성 모듈을 `?v=` + immutable로 내보내므로
+ * 머리글이 바뀌어 키가 바뀌어도 브라우저가 옛 키의 모듈을 계속 써서 GM_* 가 undefined가 된다.
+ * no-cache로 바꾸면 매번 ETag로 확인해 내용이 바뀌었을 때만 새로 받는다.
+ */
+function noCacheMonkeyClient() {
+  return {
+    name: 'replay-no-cache-monkey-client',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.includes('vite-plugin-monkey')) {
+          const setHeader = res.setHeader.bind(res);
+          res.setHeader = (name, value) => setHeader(name, /^cache-control$/i.test(name) ? 'no-cache' : value);
+        }
+        next();
+      });
+    },
+  };
+}
+
+/**
  * 개발 서버 전용: 시험 영상을 PUT으로 받아 두었다가 GET으로 돌려준다 (test/replay.html?cross=1).
  * 다른 출처(localhost ↔ 127.0.0.1)에서 불러와 교차 출처 영상을 만들기 위해 쓴다.
  */
@@ -102,14 +124,20 @@ export default defineConfig(({ command, mode }) => {
       __DEBUG_BUILD__: JSON.stringify(debug),
     },
     plugins: [
+      noCacheMonkeyClient(),
       clipStore(),
       distUserScripts(),
       licenseFile(),
       monkey({
         entry: 'src/main.js',
         // 개발 서버가 뜨면 설치 주소를 기본 브라우저로 연다. Claude 미리보기(launch.json)는 --no-open을 넘겨 끈다.
-        server: { open: !process.argv.includes('--no-open') },
-        userscript: userscriptMeta({ version: BUILD_VERSION, debug }),
+        // prefix: false → 개발 서버 설치본도 이름이 같아 설치한 빌드를 덮어쓴다 (둘이 함께 돌며 두 번 녹화하지 않게)
+        server: { open: !process.argv.includes('--no-open'), prefix: false },
+        userscript: {
+          // 개발 서버는 머리글 버전을 고정한다. vite-plugin-monkey가 머리글 해시로 GM API를 넘기는 창 키를 만들므로,
+          // 서버를 켤 때마다 버전(시각)이 바뀌면 설치해 둔 개발 서버 스크립트와 키가 어긋나 GM_* 가 undefined가 된다
+          ...userscriptMeta({ version: command === 'serve' ? `${pkg.version}.0` : BUILD_VERSION, debug }),
+        },
         build: {
           fileName: debug ? 'ReplayRecorder.debug.user.js' : 'ReplayRecorder.user.js',
         },

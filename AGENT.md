@@ -19,6 +19,9 @@
 ## 명령
 
 - `npm run dev`: 개발 서버 (포트 3100). `.claude/launch.json`의 `dev` 설정과 같다. 시험은 3100에서만 한다. `preview_start`로 띄우면 Claude 앱 브라우저 창에 탭이 열리지만 그 탭에서는 시험하지 않는다. 3100이 사용 중이라 다른 포트가 배정되면 그 포트에서 시험하지 말고 사용자에게 알린다.
+  - 개발 서버 설치본: `http://127.0.0.1:3100/__vite-plugin-monkey.install.user.js`(`install-script.mjs --dev`). Tampermonkey의 스크립트가 페이지에 `<script type=module>`로 개발 서버의 `src/main.js`를 끼워 넣어, 한 번 설치하면 빌드·재설치 없이 고친 코드가 돈다. `src`를 고치면 **페이지를 새로 고친다** (`main.js`의 `import.meta.hot.decline()`. 녹화 중인 인코더·캡처 트랙·Web Audio 그래프(`createMediaElementSource`는 요소마다 한 번)를 새 코드로 옮길 수 없어 모듈만 바꿔 끼우지 않음). 이름·namespace가 같아(`server.prefix: false`) 설치한 빌드를 덮어쓴다. 시험이 끝나면 `install-script.mjs`로 디버그 빌드를 다시 설치해 둔다 (다른 시험이 YouTube 등에서 스크립트를 기대함)
+  - 코드가 Tampermonkey 샌드박스가 아니라 **페이지 문맥**에서 돈다. GM API는 설치본이 `document['__monkeyWindow-<머리글 해시>']`에 넘긴 샌드박스 창에서 `$` 모듈이 꺼내 쓴다 (Chrome·Firefox 모두 저장소 읽기·쓰기·변경 알림·메뉴·클립보드 확인). 그래서 개발 서버는 머리글 버전을 `<package.json 버전>.0`으로 고정한다 (서버를 켤 때마다 버전이 바뀌면 설치본과 해시가 어긋나 `GM_*`가 `undefined`). 같은 이유로 `noCacheMonkeyClient`가 `$` 모듈을 `no-cache`로 내보낸다 (Vite 기본 `immutable`이면 옛 해시의 모듈이 캐시에 남음). `userscript.meta.js`를 바꾸면 다시 설치한다
+  - **페이지 CSP가 있는 사이트(YouTube·임베드 포함)에서는 Tampermonkey 상급자 설정 "사이트에 만약 콘텐츠 보안 정책(CSP)가 있다면 거기에 Tampermonkey 추가"가 "Remove entirely"여야 개발 서버 설치본이 돈다** (Chrome·Firefox. "자동"이면 CSP가 `127.0.0.1:3100` 모듈을 막는다). 두 시험 프로필은 지금 "Remove entirely"다. 예전에 스크립트로 바꿨을 때는 나중에 "자동"으로 돌아가 있었으므로, 막히면 먼저 이 값을 확인한다. Chrome 콘솔에 모듈마다 "Unsafe attempt to load URL … Domains, protocols and ports must match" 오류가 찍혀도 모듈은 불러와 돈다
 - `npm run build`: 배포 빌드 `dist/ReplayRecorder.user.js` 생성. 빌드마다 `@version`이 `package.json 버전.YYYYMMDDHHmm`으로 올라간다 (Tampermonkey가 같은 버전이면 업데이트로 인식하지 않기 때문).
 - `npm run build:debug`: 디버그 빌드 `dist/ReplayRecorder.debug.user.js` 생성. 스크립트 이름·namespace가 같아 설치하면 배포 빌드를 덮어쓴다 (둘이 함께 돌지 않음).
   - 코드에서는 `__DEBUG_BUILD__`(vite.config.js `define`)로 나눈다. 개발 서버(시험 페이지)와 디버그 빌드는 `true`, 배포 빌드는 `false`라 그 분기 코드가 빠진다.
@@ -129,7 +132,8 @@ MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 
 - `tools\`: `puppeteer-core`와 스크립트. `tools` 폴더에서 실행한다
   - `node chrome.mjs start [url...]` / `status` / `stop`: chrome.exe를 직접 띄우고 디버그 포트 9333으로 연결한다 (puppeteer.launch의 기본 옵션 `--disable-extensions`가 확장을 끄기 때문)
   - `node firefox.mjs start [url...]` / `status` / `stop` / `restart`: firefox.exe(`-no-remote -profile`)를 직접 띄우고 WebDriver BiDi 포트 9334로 연결한다. `stop`은 명령줄에 이 프로필 경로가 있는 프로세스만 끝낸다
-  - `node install-script.mjs [--firefox] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼까지 누름, 사용자 확인 불필요). 기본은 디버그 빌드. 빌드한 뒤 다시 실행한다. 배포 빌드는 `http://localhost:3100/dist/ReplayRecorder.user.js`
+  - `node install-script.mjs [--firefox] [--dev] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼까지 누름, 사용자 확인 불필요). 기본은 디버그 빌드. 빌드한 뒤 다시 실행한다. 배포 빌드는 `http://localhost:3100/dist/ReplayRecorder.user.js`, `--dev`는 개발 서버 설치본(버전 `….0`이라 버튼이 "다운그레이드")
+  - 개발 서버 설치본이 https 사이트에서 `127.0.0.1`을 부르므로 시험 프로필은 로컬 네트워크 접근 검사를 끈다 (`chrome.mjs` `--disable-features=LocalNetworkAccessChecks`, `firefox.mjs` `network.lna.*`)
   - `node check-site.mjs [--firefox] [--keep] [url] [초]`: 지원 사이트를 열어 `[ReplayRecorder]` 콘솔 로그와 video 상태를 출력한다. 끝나면 탭을 닫는다 (`--keep`이면 남김)
   - `node check-embed-shot.mjs`: `test/embed.html`(Chrome)에서 YouTube iframe 영상 위 스크린샷 버튼과 iframe 초점 Ctrl+C가 클립보드에 이미지를 넣는지 본다 (iframe은 `clipboard-write`가 막혀 최상위가 대신 씀)
   - `node check-embed.mjs [--firefox] [녹화초]`: `test/embed.html`(지원 사이트가 아닌 최상위 localhost + YouTube iframe)을 열고, 최상위에 포커스를 두고 마우스는 iframe 위에서 Ctrl+S → iframe 녹화본이 최상위로 넘어와 내려받아지는지 본다. 파일은 `downloads\chrome\`·`downloads\firefox\`에 생긴다 (Chrome은 CDP로, Firefox는 프로필 설정으로 폴더를 정함). 녹화가 이미 돌고 있어야 한다: 프로필의 YouTube 동작이 수동이면 영상 위 녹화 시작 버튼을 먼저 누른다

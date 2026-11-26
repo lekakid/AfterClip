@@ -125,3 +125,8 @@ function onSiteModes(value) {
 if (IN_SITES && typeof GM_addValueChangeListener === 'function') {
   GM_addValueChangeListener('siteModes', (_name, _old, value) => onSiteModes(value));
 }
+
+// 개발 서버: 코드를 고치면 모듈만 바꿔 끼우지 않고 페이지를 새로 고친다.
+// 녹화 중인 인코더·captureStream 트랙·Web Audio 그래프(createMediaElementSource는 요소마다 한 번만 됨)를
+// 새 코드로 옮길 수 없어서다. 빌드에서는 import.meta.hot이 없어 빠진다
+if (import.meta.hot) import.meta.hot.decline();

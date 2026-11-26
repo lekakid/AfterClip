@@ -2,6 +2,14 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-26 개발 서버 설치본 YouTube (Tampermonkey CSP "Remove entirely", Chrome 158·Firefox 160 시험 프로필)
+- 사용자가 설정 화면에서 직접 "Remove entirely"로 바꾼 뒤 YouTube 시청 페이지(CSP 우회 없음): 두 브라우저 모두 `[vite] connected`·`버전 … 수동 녹화` 로그, 페이지 문맥 GM 왕복·변경 알림 300ms 안, 메뉴·클립보드 있음. `src/defaults.js`를 고치면 최상위 탐색 1번 뒤 다시 시작
+- Chrome 콘솔에 모듈마다 "Unsafe attempt to load URL … Domains, protocols and ports must match" 오류가 찍히지만 스크립트는 돎
+
+## 2026-11-26 개발 서버 설치본 (Chrome 158·Firefox 160 Tampermonkey 시험 프로필)
+- `localhost:3100/test/embed.html` 최상위: 두 브라우저 모두 페이지 문맥에서 `GM_setValue`→`GM_getValue` 왕복·`GM_addValueChangeListener` 알림 300ms 안, `GM_registerMenuCommand`·`GM_setClipboard` 있음. `src/defaults.js`를 고치면 최상위 탐색 1번 뒤 다시 시작
+- YouTube 시청 페이지: CSP가 `__vite-plugin-monkey.entry.js`를 막음 (Chrome·Firefox). Tampermonkey 5.5.1 CSP 설정을 "Remove entirely"로 바꾼 직후와 브라우저를 다시 띄운 뒤 모두 같음 (페이지에서 `innerHTML` 대입이 Trusted Types로 막힘). 단, 나중에 설정을 다시 열었을 때 두 브라우저 모두 "자동"으로 돌아가 있어 언제부터 "자동"이었는지는 모름. Chrome `setBypassCSP(true)`이면 `버전 … 수동 녹화` 로그, 파일 수정 뒤 새로 고침 1번·다시 시작
+
 ## 2026-11-26 Firefox avcC 바로잡기 (설치된 Firefox 160·Chrome)
 - 바꾸기 전 Firefox 저장본: avcC의 SPS가 `67 67 64 00 1f …`(27바이트, 키프레임 안 SPS는 `67 64 00 1f …` 26바이트), PPS `68 68 ce 3c 30`, 예약 비트 `03 01`(정상 `ff e1`), High 프로필 확장 없음. Windows 파일 속성: 프레임 너비 34·높이 4294967286, 비디오 압축 `avc1` GUID
 - 바꾼 뒤 `test/replay.html?record=20`: Firefox 19.45초·24.6fps·Windows 속성 1280x720·H264, 삐 소리 19개 `oddIntervals` 없음, 싱크 −23ms. Chrome 19.99초·1280x720·H264, 싱크 −76ms (Chrome avcC는 그대로)

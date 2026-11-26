@@ -2,6 +2,13 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-26 iframe 편집 창 구간 저장을 최상위에서 (설치된 Chrome, `test/frame.html`)
+- 녹화 중 20초 뒤 편집 창(최상위) 3~13초 저장: 10초(9.96·10), `audioNote` 없음, 파일은 최상위 `__topDownloads`, iframe `__result`에 저장 정보·MP4 분석이 옴, 삐 소리 `oddIntervals` 없음(한 번은 첫 삐 소리가 잘려 0.895 하나), 싱크 −62·−89ms (바꾸기 전 같은 시험 −36·−54ms, 실행마다 흔들림)
+- 같은 녹화를 iframe이 직접 묶은 MP4와 비교: 크기 같음(2274717바이트), 다른 바이트 10개(51바이트째부터, 헤더 시각으로 보임)
+- 중단(남긴 버퍼) 뒤 편집 창 1~6초 저장: 5초, 삐 소리 5개·`oddIntervals` 없음, 저장 뒤 iframe `held` 비워짐·`canSave` false
+- iframe이 잡은 녹화(clip.video)를 WeakRef로 보고 `--expose-gc`로 GC 4회: 바꾼 뒤 녹화 중·남긴 버퍼 모두 풀림, 바꾸기 전에는 모두 남음
+- 회귀(`test/replay.html?ui=1`): 바로 저장 16.1초·삐 소리 16개, 같은 프레임 편집 창 2~9초 → 7초·`oddIntervals` 없음
+
 ## 2026-11-26 사이트 켜고 끄기 즉시 반영
 - 시험 페이지(`test/replay.html?ui=1`, `app.setSiteOn`), Chrome 수동·자동, Firefox 수동: 끄면 세션·대상·버퍼가 비고(`state: none`) 버튼 줄·시작 버튼이 쉼, 다시 켜면 자동이어도 녹화 대기(`idle`), 시작 뒤 5초 저장 → 4.98·4.99·4.50초, 삐 소리 5개·`oddIntervals` 없음
 - Tampermonkey(Chrome 전용 프로필, 디버그 빌드): Vimeo 탭 설정 창에서 YouTube 동작을 바꿈

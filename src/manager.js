@@ -317,13 +317,25 @@ export class ReplayManager {
     if (this.recording) return this.session.capture();
     const held = await this.#heldToSave();
     const clip = await held.capture();
+    const drop = this.#heldDropper(held);
     const exportRange = clip.export;
     clip.export = async (from, to) => {
       const result = await exportRange(from, to);
-      if (this.held === held) this.#dropHeld();
+      drop();
       return result;
     };
+    clip.markSaved = drop; // 최상위 편집 창이 받은 사본으로 저장했을 때
     return clip;
+  }
+
+  /**
+   * 남겨 둔 세션 held를 비우는 함수. 잡아 둔 녹화(clip)를 참조하지 않게 따로 만든다:
+   * iframe은 최상위에 사본을 보낸 뒤 이 함수만 들고 있어 녹화 패킷이 풀린다.
+   */
+  #heldDropper(held) {
+    return () => {
+      if (this.held === held) this.#dropHeld();
+    };
   }
 
   /** 중단하고 남긴 세션. 없으면 저장할 수 없는 이유로 실패한다 */

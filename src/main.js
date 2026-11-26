@@ -71,7 +71,7 @@ function start(onLoad = true) {
     download: IS_TOP ? downloadBuffer : frameDownload,
     delegate: topBridge?.delegate,
     remoteSettings: IS_TOP ? undefined : async (draft) => !!(await frameBridge?.requestSettings(draft)),
-    remoteEditor: IS_TOP ? undefined : async (clip, exportRange) => !!(await frameBridge?.requestEditor(clip, exportRange)),
+    remoteEditor: IS_TOP ? undefined : async (clip, onSaved) => !!(await frameBridge?.requestEditor(clip, onSaved)),
     remoteCopy: IS_TOP ? undefined : (blob) => frameBridge?.copyViaTop(blob) ?? null,
     settingsInFrame: topBridge?.settingsIn,
     passive,

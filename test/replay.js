@@ -235,7 +235,7 @@ $('start').onclick = async () => {
             window.__sentToTop = frameBridge?.sendFile(buffer, name) ?? null;
           },
           remoteSettings: async (draft) => !!(await frameBridge?.requestSettings(draft)),
-          remoteEditor: async (clip, exportRange) => !!(await frameBridge?.requestEditor(clip, exportRange)),
+          remoteEditor: async (clip, onSaved) => !!(await frameBridge?.requestEditor(clip, onSaved)),
           remoteCopy: (blob) => frameBridge?.copyViaTop(blob) ?? null,
           // 버튼 줄 위치는 localStorage에 (실제 스크립트는 GM 저장소)
           loadPositions: () => JSON.parse(localStorage.getItem('rr-overlayPositions') ?? '{}'),

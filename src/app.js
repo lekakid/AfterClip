@@ -35,7 +35,7 @@ function clipboardAllowed() {
  *           hoveredFrame?: (kind: 'save' | 'toggle' | 'shot') => boolean, delegateHovered?: (kind: 'save' | 'toggle') => boolean,
            shotHovered?: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
            shotCopied?: (frameId: string) => boolean,
-           remoteEditor?: (clip: object, exportRange: (from: number, to: number, title?: string) => Promise<void>) => Promise<boolean>,
+           remoteEditor?: (clip: object, onSaved: (saved: { info: object, snapshot: object | null, mp4?: object }) => void) => Promise<boolean>,
            remoteCopy?: (blob: Blob | Promise<Blob>) => Promise<void> | null,
  *           loadPositions?: () => object, savePositions?: (map: object) => void,
  *           loadSiteModes?: () => object, saveSiteModes?: (modes: object) => void }} deps
@@ -49,7 +49,8 @@ function clipboardAllowed() {
  *     단축키는 마우스가 녹화 대상 영상(이 프레임의 것이나 iframe의 것) 위에 있을 때만 가로챈다 (그 밖에는 브라우저의 Ctrl+S 그대로)
  *   shotHovered: (최상위) 마우스 아래 iframe 영상의 PNG를 받는다. 그런 iframe이 없으면 null
  *   shotCopied: (최상위) 그 iframe에 복사했다고 알려 iframe 영상 구석에 알림을 띄우게 한다. 못 알렸으면 false
- *   remoteEditor: (iframe) 편집 창을 최상위에 띄워 달라고 하고 녹화를 보낸다. 최상위가 맡았으면 true, 아니면 이 프레임에 띄운다
+ *   remoteEditor: (iframe) 편집 창을 최상위에 띄워 달라고 하고 녹화의 사본을 보낸다. 구간 저장은 최상위가 하고 onSaved로 알린다.
+ *     최상위가 맡았으면 true, 아니면 이 프레임에 띄운다
  *   remoteCopy: (iframe) 권한 정책에 막혀 클립보드에 쓸 수 없을 때 최상위가 대신 넣게 한다. 연결되지 않았으면 null
  *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
  *   loadSiteModes/saveSiteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). 켜고 끄기는 바로 반영(setSiteOn), 자동 녹화는 페이지를 새로 불러올 때 시작
@@ -193,20 +194,33 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   }
 
   /**
-   * 녹화 전체를 잡아 편집 창을 연다 (녹화는 계속된다). iframe이면 최상위에 띄우고, 최상위가 맡지 못하면
-   * (연결 안 됨, iframe이 전체 화면) 이 프레임에 띄운다. 구간 저장은 어느 쪽이든 녹화한 이 프레임이 한다.
+   * 녹화 전체를 잡아 편집 창을 연다 (녹화는 계속된다). iframe이면 최상위에 사본을 보내 띄우고, 구간 저장도
+   * 최상위가 한다. 최상위가 맡지 못하면(연결 안 됨, iframe이 전체 화면) 이 프레임에 띄우고 이 프레임이 저장한다.
    */
   async function openClipEditor(title) {
     const clip = await manager.captureClip();
-    // iframe: 최상위에 띄운다 (frames.js). 이 iframe 안이 전체 화면이면 최상위 창은 보이지 않으므로 여기에 띄운다
+    // iframe: 최상위에 띄운다 (frames.js). 이 iframe 안이 전체 화면이면 최상위 창은 보이지 않으므로 여기에 띄운다.
+    // 최상위가 맡으면 clip을 놓는다: 저장 알림 함수(savedByTop)는 clip을 참조하지 않으므로 잡아 둔 패킷이 풀린다
     if (remoteEditor && !fullscreenTarget()) {
-      const exportRange = async (from, to, topTitle) => finishSave(await clip.export(from, to), topTitle ?? title);
-      if (await remoteEditor(clip, exportRange)) {
-        console.log(TAG, '편집 창을 최상위에 띄움', clipSummary(clip));
+      const summary = clipSummary(clip);
+      if (await remoteEditor(clip, savedByTop(clip.markSaved))) {
+        console.log(TAG, '편집 창을 최상위에 띄움', summary);
         return;
       }
     }
     showEditor(clip, async (from, to) => finishSave(await clip.export(from, to), title));
+  }
+
+  /**
+   * (iframe) 최상위 편집 창이 저장했을 때 부를 함수. openClipEditor 밖에서 만들어 clip을 붙잡지 않게 한다.
+   * @param {(() => void) | undefined} markSaved 남겨 둔 버퍼를 비운다 (manager.captureClip)
+   */
+  function savedByTop(markSaved) {
+    return ({ info, snapshot, mp4 }) => {
+      markSaved?.();
+      console.log(TAG, '저장 (최상위 편집 창)', { version, ...info });
+      if (__DEBUG_BUILD__) onSaved?.({ info, snapshot, mp4 });
+    };
   }
 
   /**
@@ -247,28 +261,43 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     return fullscreenTarget() instanceof HTMLIFrameElement ? 'local' : 'ok';
   }
 
-  /** (최상위) iframe이 보낸 녹화로 편집 창을 띄운다. 구간 저장은 iframe이 한다 (clip.export) */
+  /**
+   * (최상위) iframe이 보낸 녹화 사본으로 편집 창을 띄운다. 구간 저장도 그 사본으로 여기서 한다
+   * (clip.export가 묶어 내려받음). 저장하면 iframe에 알린다 (clip.saved).
+   */
   function openFrameEditor(clip) {
     if (isEditorOpen()) {
       clip.release();
       currentEditor().focus();
       return;
     }
-    showEditor(clip, (from, to) => clip.export(from, to), () => clip.release());
+    showEditor(clip, async (from, to) => {
+      const result = await clip.export(from, to);
+      // 디버그 빌드는 iframe(시험 페이지의 __result)에 MP4 분석도 넘긴다
+      const mp4 = await reportSave(result, { inspect: __DEBUG_BUILD__ });
+      clip.saved({ info: result.info, snapshot: result.snapshot, mp4 });
+    }, () => clip.release());
   }
 
   /** 묶은 MP4를 내려받고 결과를 알린다 */
   async function finishSave(result, title) {
-    const { buffer, info } = result;
-    download(buffer, makeFileName('mp4', title));
+    download(result.buffer, makeFileName('mp4', title));
+    await reportSave(result);
+  }
+
+  /**
+   * 저장 결과를 알린다. 디버그 빌드에서 MP4를 다시 읽어 분석했으면 그 결과를 돌려준다.
+   * @param {{ inspect?: boolean }} [opts] inspect: 디버그 모드가 아니어도 분석한다 (디버그 빌드에서만)
+   */
+  async function reportSave(result, { inspect = false } = {}) {
+    const { info } = result;
     const summary = `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioNote ? `\n⚠ ${info.audioNote}` : ''}`;
     // 디버그 모드(디버그 빌드에만 있음)가 아니면 MP4를 다시 읽지 않고 짧게 알린다.
     // onSaved가 있는 시험 페이지(개발 서버 = 디버그 빌드)는 분석 결과가 필요하다
-    if (__DEBUG_BUILD__ && (config.debug || onSaved)) await debugReport(result, summary);
-    else {
-      console.log(TAG, '저장', { version, ...info });
-      toast(summary, { error: !!info.audioNote, duration: info.audioNote ? 8000 : undefined });
-    }
+    if (__DEBUG_BUILD__ && (config.debug || onSaved || inspect)) return debugReport(result, summary);
+    console.log(TAG, '저장', { version, ...info });
+    toast(summary, { error: !!info.audioNote, duration: info.audioNote ? 8000 : undefined });
+    return undefined;
   }
 
   /**
@@ -278,9 +307,11 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   async function debugReport(result, summary) {
     const { buffer, info, snapshot } = result;
     // 진단 로그는 MP4를 다시 읽어 분석한 뒤 완성된다. 복사 버튼은 그때까지 기다렸다가 복사한다.
+    let analysis;
     const logReady = inspectMp4(buffer)
       .catch((e) => ({ error: `${e.name}: ${e.message}` }))
       .then((mp4) => {
+        analysis = mp4;
         const log = JSON.stringify({ version, info, snapshot, mp4 }, null, 2);
         console.log(TAG, '저장 (진단용 전체 결과)', log);
         onSaved?.({ ...result, mp4 });
@@ -289,7 +320,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     if (!config.debug) {
       toast(summary, { error: !!info.audioNote, duration: info.audioNote ? 8000 : undefined });
       await logReady;
-      return;
+      return analysis;
     }
     toast(
       `${summary}\n진단 로그를 클립보드에 복사할까요?`,
@@ -309,6 +340,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
       },
     );
     await logReady;
+    return analysis;
   }
 
   /**

@@ -23,6 +23,49 @@ export class UnrecordableError extends Error {
   }
 }
 
+/**
+ * 꺼낸 구간(snapshot 모양)을 MP4로 묶고 저장 정보를 만든다. 세션이 없어도 된다 (iframe 녹화를 받은 최상위 편집 창).
+ * @param {{ video: object[], audio: object[], duration: number }} snap
+ * @param {{ video: VideoDecoderConfig, audio: AudioDecoderConfig | null, audioCodec: string | null }} tracks
+ * @param {{ extra: object, audio: { issue: string | null, silent: boolean }, status: () => object }} about
+ *   extra: 저장 정보 앞에 붙일 값, audio: 소리 상태(ReplaySession #audioState), status: 세션 상태
+ */
+export async function packSnapshot(snap, tracks, { extra, audio, status }) {
+  const { buffer, gopFix } = await muxMp4({
+    video: { packets: snap.video, decoderConfig: tracks.video },
+    audio: tracks.audio && snap.audio.length
+      ? { packets: snap.audio, decoderConfig: tracks.audio, codec: tracks.audioCodec }
+      : null,
+  });
+  const base = snap.video[0].timestamp;
+  return {
+    buffer,
+    // 패킷 분석은 진단 로그용이라 디버그 빌드에만 있다 (배포 빌드는 null)
+    snapshot: __DEBUG_BUILD__
+      ? { video: analyzePackets(snap.video, base), audio: analyzePackets(snap.audio, base) }
+      : null,
+    info: {
+      ...extra, // requestedSec, audioWaitMs(저장 시 소리가 따라오길 기다린 시간), edited(편집 창에서 고른 구간)
+      gopFix, // GOP 경계에서 순서가 어긋난 프레임을 옮긴 통계 (Firefox B-프레임)
+      durationSec: +snap.duration.toFixed(2),
+      hasAudio: !!tracks.audio && snap.audio.length > 0,
+      audioNote: audioNoteOf(snap, audio),
+      mp4MB: +(buffer.byteLength / 1048576).toFixed(1),
+      ...status(),
+    },
+  };
+}
+
+/** 저장한 파일에 소리가 없거나 부족할 때, 사용자에게 보여 줄 이유 (정상이면 null) */
+function audioNoteOf(snap, { issue, silent }) {
+  if (issue) return issue;
+  if (!snap.audio.length) return '저장 구간에 소리가 없음';
+  const covered = snap.audio.at(-1).timestamp + snap.audio.at(-1).duration - snap.audio[0].timestamp;
+  if (covered < snap.duration - 2) return `소리가 일부만 있음 (${covered.toFixed(1)}초 / ${snap.duration.toFixed(1)}초)`;
+  if (silent) return '최근 소리가 무음으로 들어오고 있음';
+  return null;
+}
+
 /** 녹화를 시작하기 전에 알 수 있는 녹화 불가 이유 (없으면 null) */
 export function precheck(video) {
   if (typeof video.requestVideoFrameCallback !== 'function' || typeof VideoEncoder === 'undefined') {
@@ -262,7 +305,10 @@ export class ReplaySession {
    * @typedef {{ video: import('mediabunny').EncodedPacket[], audio: import('mediabunny').EncodedPacket[],
    *   start: number, end: number, duration: number, width: number, height: number,
    *   decoderConfig: VideoDecoderConfig, audioConfig: AudioDecoderConfig | null, audioWaitMs: number,
-   *   export: (from: number, to: number) => Promise<{ buffer: ArrayBuffer, info: object, snapshot: object | null }> }} Clip
+   *   audioCodec: string | null, audioState: { issue: string | null, silent: boolean }, status: object,
+   *   export: (from: number, to: number) => Promise<{ buffer: ArrayBuffer, info: object, snapshot: object | null }>,
+   *   markSaved?: () => void }} Clip
+   *   markSaved: 다른 프레임이 이 녹화를 저장했을 때 부른다 (manager.captureClip: 남겨 둔 버퍼를 비움)
    *   video는 디코딩 순서, start·end·from·to는 절대 시각(초). export는 from 이전의 마지막 키프레임부터 to까지 MP4로 묶는다
    */
   async capture() {
@@ -274,6 +320,10 @@ export class ReplaySession {
       decoderConfig: tracks.video,
       audioConfig: tracks.audio, // 소리 디코더 설정 (소리가 없으면 null). 편집 창 미리보기 소리에 쓴다
       audioWaitMs: waitedMs,
+      // 다른 프레임이 packSnapshot으로 직접 묶을 때 쓴다 (iframe 녹화를 받은 최상위 편집 창). 잡은 때의 값이다
+      audioCodec: tracks.audioCodec,
+      audioState: this.#audioState(tracks.audio),
+      status: this.status(),
       export: async (from, to) => this.#pack(sliceSnapshot(snap, from, to), tracks, {
         requestedSec: +(to - from).toFixed(3),
         edited: { fromSec: +(from - snap.start).toFixed(3), toSec: +(to - snap.start).toFixed(3) },
@@ -305,30 +355,8 @@ export class ReplaySession {
     return { snap, waitedMs, tracks };
   }
 
-  async #pack(snap, tracks, extra) {
-    const { buffer, gopFix } = await muxMp4({
-      video: { packets: snap.video, decoderConfig: tracks.video },
-      audio: tracks.audio && snap.audio.length
-        ? { packets: snap.audio, decoderConfig: tracks.audio, codec: tracks.audioCodec }
-        : null,
-    });
-    const base = snap.video[0].timestamp;
-    return {
-      buffer,
-      // 패킷 분석은 진단 로그용이라 디버그 빌드에만 있다 (배포 빌드는 null)
-      snapshot: __DEBUG_BUILD__
-        ? { video: analyzePackets(snap.video, base), audio: analyzePackets(snap.audio, base) }
-        : null,
-      info: {
-        ...extra, // requestedSec, audioWaitMs(저장 시 소리가 따라오길 기다린 시간), edited(편집 창에서 고른 구간)
-        gopFix, // GOP 경계에서 순서가 어긋난 프레임을 옮긴 통계 (Firefox B-프레임)
-        durationSec: +snap.duration.toFixed(2),
-        hasAudio: !!tracks.audio && snap.audio.length > 0,
-        audioNote: this.#audioNote(snap, tracks.audio),
-        mp4MB: +(buffer.byteLength / 1048576).toFixed(1),
-        ...this.status(),
-      },
-    };
+  #pack(snap, tracks, extra) {
+    return packSnapshot(snap, tracks, { extra, audio: this.#audioState(tracks.audio), status: () => this.status() });
   }
 
   status() {
@@ -402,18 +430,18 @@ export class ReplaySession {
     }
   }
 
-  /** 저장한 파일에 소리가 없거나 부족할 때, 사용자에게 보여 줄 이유 (정상이면 null) */
-  #audioNote(snap, audioConfig) {
-    if (this.audioError) return `소리 녹화 실패: ${this.audioError.message}`;
-    if (!this.audioSource) return '이 브라우저에서는 소리를 녹화할 수 없음';
+  /**
+   * 저장 구간과 관계없는 소리 상태 (audioNoteOf가 구간과 함께 본다).
+   * issue: 소리를 녹화하지 못한 이유 (없으면 null), silent: 최근 소리가 무음으로 들어옴
+   */
+  #audioState(audioConfig) {
+    const issue = (reason) => ({ issue: reason, silent: false });
+    if (this.audioError) return issue(`소리 녹화 실패: ${this.audioError.message}`);
+    if (!this.audioSource) return issue('이 브라우저에서는 소리를 녹화할 수 없음');
     const d = this.audioSource.diag();
-    if (d.waitingGesture) return '소리 녹화는 페이지를 한 번 클릭하거나 키를 누른 뒤에 시작됨 (브라우저 자동 재생 정책)';
-    if (!audioConfig) return d.attached ? '소리 데이터가 아직 들어오지 않음' : '영상에 소리 트랙이 없음';
-    if (!snap.audio.length) return '저장 구간에 소리가 없음';
-    const covered = snap.audio.at(-1).timestamp + snap.audio.at(-1).duration - snap.audio[0].timestamp;
-    if (covered < snap.duration - 2) return `소리가 일부만 있음 (${covered.toFixed(1)}초 / ${snap.duration.toFixed(1)}초)`;
-    if (d.recentPeak === 0) return '최근 소리가 무음으로 들어오고 있음';
-    return null;
+    if (d.waitingGesture) return issue('소리 녹화는 페이지를 한 번 클릭하거나 키를 누른 뒤에 시작됨 (브라우저 자동 재생 정책)');
+    if (!audioConfig) return issue(d.attached ? '소리 데이터가 아직 들어오지 않음' : '영상에 소리 트랙이 없음');
+    return { issue: null, silent: d.recentPeak === 0 };
   }
 
   /**

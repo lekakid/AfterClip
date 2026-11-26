@@ -31,7 +31,7 @@
 src/
   main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. Tampermonkey 메뉴는 최상위에 "설정" 하나만, 사이트와 관계없이 모든 최상위에 등록 (사이트를 꺼도 설정 창을 열 수 있게). 설정 변경 반영, 프레임 사이 명령 채널(GM 저장소)
   sites.js           기능을 켤 사이트 목록(SITES, 이름·호스트 묶음)과 사이트별 동작 siteModeOf. 설정 창에서 사이트마다 사용 안 함(off)·수동(manual, 기본)·자동(auto)을 고르고 GM 저장소 `siteModes`에 둔다. 켜고 끄기는 main.js가 `siteModes` 변화를 듣고 바로 반영(`app.setSiteOn`, 켜면 녹화 대기), 자동 녹화는 페이지를 새로 불러올 때만 켠 채 시작
-  frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. 스크린샷 단축키는 키를 받은 최상위가 클립보드 쓰기를 시작하고 iframe에서 PNG를 받아 채운다(iframe에는 초점·사용자 활성화가 없음). iframe이 권한 정책(`clipboard-write`)에 막혀 있으면 iframe 버튼·단축키 스크린샷도 PNG를 보내 최상위가 대신 클립보드에 쓴다. iframe은 시작하자마자 최상위와 연결(키 확인)한다. 편집 창은 iframe이 잡은 녹화를 복사해 최상위에 띄우고 구간 저장은 iframe이 한다 (iframe이 전체 화면이면 iframe 안)
+  frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. 스크린샷 단축키는 키를 받은 최상위가 클립보드 쓰기를 시작하고 iframe에서 PNG를 받아 채운다(iframe에는 초점·사용자 활성화가 없음). iframe이 권한 정책(`clipboard-write`)에 막혀 있으면 iframe 버튼·단축키 스크린샷도 PNG를 보내 최상위가 대신 클립보드에 쓴다. iframe은 시작하자마자 최상위와 연결(키 확인)한다. 편집 창은 iframe이 잡은 녹화를 복사해 최상위에 넘기고(iframe은 그 뒤 잡은 녹화를 놓음) 최상위가 미리보기·구간 저장(MP4 묶기·내려받기)을 한 뒤 저장 정보만 iframe에 알린다 (iframe이 전체 화면이거나 최상위와 연결되지 않았으면 iframe 안에 띄우고 iframe이 저장)
   app.js             사용자 기능 연결: 녹화 시작/중단(버튼 오른쪽 클릭은 버퍼를 비우고 중단), 저장(저장 버튼 클릭은 바로 저장·오른쪽 클릭은 편집 창, 설정 saveButtonSwap이면 서로 바꿈, 저장 단축키는 설정 saveHotkeyAction으로 바로 저장(기본)·편집 창, 편집 창이 떠 있으면 저장 단축키는 고른 구간 저장이고 다른 단축키는 쉰다), 스크린샷(버튼 클릭은 클립보드·오른쪽 클릭은 PNG 파일, 설정 screenshotButtonSwap이면 서로 바꿈), 단축키(마우스가 영상 위일 때만. 저장 Ctrl+S는 녹화 중일 때만, 시작/중단은 기본 없음, 스크린샷 Ctrl+C는 항상 클립보드·글자를 선택해 두었으면 가로채지 않음), 영상 위 버튼, 설정 창 (GM API는 넘겨받음)
   defaults.js        설정 기본값, 해상도 선택지(480/720/1080), 저장 길이 상한(5분), 비트레이트 계산(설정 없이 해상도로 정함), 예전 설정 보정 (GM API 없음)
   config.js          GM_getValue/GM_setValue로 설정 읽기·저장 (main.js 말고 '$' 모듈을 쓰는 유일한 곳)
@@ -94,7 +94,7 @@ test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 
 편집 창 미리보기는 `window.__previewColor()`(미리보기 배경색)와 `await window.__mp4Colors(초 목록)`(저장본 배경색)를 같은 프레임끼리 비교해 확인한다 (미리보기 시각 − 구간 시작 = 저장본 시각).
 미리보기 소리는 `editor.player.audio.out`(GainNode) 뒤에 AudioWorklet을 붙여 삐 소리 시작을 `run.from + (currentTime − run.startAt)`으로 클립 시각에 옮기고, 구간 전체를 저장한 뒤 `await window.__beepTimes()`(저장본 삐 소리 시각)와 비교한다. ScriptProcessor로 엿들으면 Chromium에서 `playbackTime`이 약 65ms 어긋나 쓸 수 없다. 영상이 소리 시계를 따라가는지는 `editor.player.stats.lagMs`(그린 프레임이 재생 시각보다 늦은 정도)로 본다.
 결과는 `window.__result`(저장 정보, 편집 창에서 저장하면 `info.edited`, 패킷 분석, MP4 재분석)와 `await window.__beeps()`(디코딩한 소리의 삐 소리 개수와 간격. `oddIntervals`가 비어 있으면 정상), `await window.__sync()`(배경색이 바뀌는 시각과 삐 소리 시작의 차이, +면 소리가 늦음)로 확인한다.
-iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누르고, 최상위에 포커스를 두고 마우스는 iframe 영상 위에서 Ctrl+S → iframe의 `__result` 확인. iframe 영상 위 설정 버튼은 최상위에 창을 띄운다 (`window.__topSettingsOpened`). iframe의 `window.__app.edit()`은 최상위에 편집 창을 띄우고(`window.__topEditorOpened`, 조작은 최상위 `window.__top.editor`), 저장 결과는 iframe의 `__result`, iframe이 보낸 파일은 최상위 `window.__topDownloads`.
+iframe 시험은 `test/frame.html?record=15`에서 iframe 안의 "시작"을 누르고, 최상위에 포커스를 두고 마우스는 iframe 영상 위에서 Ctrl+S → iframe의 `__result` 확인. iframe 영상 위 설정 버튼은 최상위에 창을 띄운다 (`window.__topSettingsOpened`). iframe의 `window.__app.edit()`은 최상위에 편집 창을 띄우고(`window.__topEditorOpened`, 조작은 최상위 `window.__top.editor`), 저장은 최상위가 하고 결과는 iframe의 `__result`(최상위가 알린 저장 정보와 MP4 분석), 파일은 최상위 `window.__topDownloads`. 최상위가 묶은 MP4는 `test/frame.js`가 iframe의 `#out`에 넣어 주므로 iframe의 `__beeps()`·`__sync()`로 잰다.
 테스트 페이지에는 GM API가 없으므로 `app.js`에는 GM API 대용을, `ReplayManager`에는 `getConfig`를 넣어 준다.
 시험 영상의 소리는 AAC로 만들고, 인코딩할 수 없으면(Firefox) Opus로 만든다.
 MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 따로 시험한다 (Firefox B-프레임 시뮬레이션).
@@ -196,5 +196,5 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 - 출력 해상도는 세션 시작 때 정한다 (짧은 변 `outputShortSide`). MP4 영상 트랙 하나에서 해상도를 바꾸기 어려우므로, 원본 해상도가 바뀌어도 프레임을 그 크기로 맞춰 그린다.
 - 소리 형식(샘플레이트·채널)은 세션의 첫 소리로 고정하고, 다른 형식은 `FormatConverter`로 변환한다.
 - 재생 시계는 흐른 구간을 기록해 두어, 늦게 도착한 소리(MediaRecorder)의 실제 경과 시간 기준 시각도 녹화 시간으로 바꾼다 (`clock.mapWall`). 시계가 멈춰 있던 때의 소리는 버린다.
-- 편집 창은 연 순간의 버퍼 전체를 패킷 참조로 잡는다 (복사 없음). 녹화는 그대로 이어지고, 창이 떠 있는 동안 링 버퍼에서 밀려난 패킷만큼 메모리를 더 쓴다. 구간 저장은 다시 인코딩하지 않으므로 시작이 키프레임(1초 간격)에 맞춰진다.
+- 편집 창은 연 순간의 버퍼 전체를 패킷 참조로 잡는다 (복사 없음). 녹화는 그대로 이어지고, 창이 떠 있는 동안 링 버퍼에서 밀려난 패킷만큼 메모리를 더 쓴다 (최대 버퍼 2배). iframe 영상은 최상위에 사본을 넘긴 뒤 iframe이 잡은 것을 놓으므로 iframe 버퍼 1배 + 최상위 사본 1배다 (`savedByTop`·`markSaved`는 잡은 녹화를 참조하지 않게 따로 만든다). 구간 저장은 다시 인코딩하지 않으므로 시작이 키프레임(1초 간격)에 맞춰진다.
 - 영상 실패는 세션 전체를 멈추고, 소리 실패는 영상만 계속 녹화한다. 저장 결과의 `info.audioNote`에 소리가 없거나 부족한 이유가 담긴다.

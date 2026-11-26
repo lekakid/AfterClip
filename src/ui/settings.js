@@ -13,6 +13,7 @@ const CSS = `
           justify-content: center; font: 13px/1.5 system-ui, sans-serif; color: #eee; }
   .box { background: #1e1f22; border-radius: 10px; width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column;
          max-height: calc(100vh - 32px); overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,.5); box-sizing: border-box; }
+  .box:focus { outline: none; }
   h2 { font-size: 16px; margin: 0; padding: 16px 20px 10px; font-weight: 600; }
   .tabs { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid #444; flex: none; }
   .tabs button { color: #999; background: none; border-radius: 4px 4px 0 0; padding: 6px 12px 7px;
@@ -295,15 +296,20 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, draft:
   const back = el('div', { className: 'back' }, box);
   back.addEventListener('keydown', (e) => {
     if (e.code === 'Escape' && !listening()) close();
-    else if (e.code === 'Enter' && !e.composedPath()[0]?.classList?.contains('hkey') && !(e.composedPath()[0] instanceof HTMLButtonElement)) save();
+    else if (e.code === 'Enter') {
+      const t = e.composedPath()[0];
+      if (t !== box && !t?.classList?.contains('hkey') && !(t instanceof HTMLButtonElement)) save();
+    }
   });
   layer.root.append(back);
   refreshHints();
   layer.show();
   document.addEventListener('fullscreenchange', onFullscreen);
-  tabs[current].button.focus();
+  // 탭이나 칸에 초점을 주지 않고 창 자체에 둔다 (Esc·Enter를 받고, 다음 Tab 키는 첫 탭부터)
+  box.tabIndex = -1;
+  box.focus({ preventScroll: true });
   open = {
-    focus: () => tabs[current].button.focus(),
+    focus: () => { if (!box.contains(layer.root.activeElement)) box.focus({ preventScroll: true }); },
     close,
     draft: () => ({ values: collect(), siteModes: collectSites(), tab: current }),
   };

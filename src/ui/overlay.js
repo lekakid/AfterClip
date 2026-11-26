@@ -56,6 +56,10 @@ const CSS = `
   .grip:hover { color: #fff; background: rgba(255,255,255,.1); }
   .grip svg { width: 10px; height: 18px; }
   .dragging .grip { cursor: grabbing; color: #fff; }
+  /* 버튼 줄이 영상 왼쪽에 있을 때: 손잡이·상태 점·시간을 거울처럼 오른쪽 끝(영상 안쪽)으로 */
+  .flip .label { order: 1; margin: 0 0 0 2px; }
+  .flip .dot { order: 2; margin: 0 0 0 2px; }
+  .flip .grip { order: 3; }
 `;
 
 // 영상 구석 알림 (Overlay.notice)
@@ -124,6 +128,7 @@ export class Overlay {
     this.getPosition = getPosition;
     this.setPosition = setPosition;
     this.drag = null; // 끄는 중: { pos, startX, startY, startLeft, startTop }
+    this.flip = false; // 버튼 줄이 영상 왼쪽 절반에 있어 손잡이·시간을 오른쪽 끝에 둠
     this.getBrief = getBrief;
     this.getConfig = getConfig;
     this.enabled = false;
@@ -329,16 +334,20 @@ export class Overlay {
       e.preventDefault();
       g.setPointerCapture(e.pointerId);
       const { host } = this.layer;
-      this.drag = { pos: this.#pos(), startX: e.clientX, startY: e.clientY, startLeft: parseFloat(host.style.left) || 0, startTop: parseFloat(host.style.top) || 0 };
+      // grabX: 손잡이 안에서 잡은 가로 위치 (버튼 줄이 뒤집혀 손잡이가 반대쪽 끝으로 가도 포인터 아래에 두려고)
+      this.drag = { pos: this.#pos(), startX: e.clientX, startY: e.clientY, grabX: e.clientX - g.getBoundingClientRect().left, startTop: parseFloat(host.style.top) || 0 };
       this.bar.classList.add('dragging');
     });
     g.addEventListener('pointermove', (e) => {
       const d = this.drag;
       const rect = this.#rectOf(this.video);
       if (!d || !rect) return;
+      // 손잡이가 영상 가운데를 넘으면 바로 뒤집는다 (손잡이·시간이 늘 영상 안쪽)
+      this.#setFlip(e.clientX < rect.left + rect.width / 2);
       // 손잡이를 잡은 자리를 유지하며 옮긴 위치 → 영상 안 비율
       const { availW, availH } = this.#avail(rect);
-      const left = d.startLeft + e.clientX - d.startX;
+      const gripOff = g.getBoundingClientRect().left - this.bar.getBoundingClientRect().left;
+      const left = e.clientX - d.grabX - gripOff;
       const top = d.startTop + e.clientY - d.startY;
       d.pos = {
         x: availW > 0 ? clamp01((left - rect.left - MARGIN) / availW) : 1,
@@ -382,9 +391,17 @@ export class Overlay {
     };
   }
 
+  #setFlip(on) {
+    if (on === this.flip) return;
+    this.flip = on;
+    this.bar.classList.toggle('flip', on);
+  }
+
   /** 비율 위치를 화면 좌표로 바꿔 놓는다 (화면 밖으로 나가지 않게) */
   #place(rect, pos) {
     const { host } = this.layer;
+    // 영상 왼쪽 절반이면 손잡이·시간을 영상 안쪽(오른쪽 끝)으로. 끄는 중에는 손잡이 위치로 정한다 (pointermove)
+    if (!this.drag) this.#setFlip(pos.x < 0.5);
     const w = this.bar.offsetWidth;
     const h = this.bar.offsetHeight;
     if (w > 0) this.barSize = { w, h };
@@ -489,6 +506,8 @@ export class Overlay {
       [text, tip] = ['녹화 안 함', '이 영상은 녹화하고 있지 않음 (스크린샷은 가능)'];
     }
     this.bar.className = `bar ${mode}`;
+    this.bar.classList.toggle('flip', this.flip);
+    this.bar.classList.toggle('dragging', !!this.drag);
     this.label.replaceChildren(text);
     if (mode === 'recording' && !b.audioOk) {
       this.label.append(' · ', el('span', { className: 'warn', textContent: '소리 없음' }));

@@ -37,8 +37,9 @@ export function captureFrame(video) {
   return { width: w, height: h, blob };
 }
 
-export function downloadBuffer(buffer, fileName, type = TYPES[/\.(\w+)$/.exec(fileName)?.[1]?.toLowerCase()] ?? 'video/mp4') {
-  const url = URL.createObjectURL(new Blob([buffer], { type }));
+/** 파일을 내려받는다. data: Blob(MP4) 또는 ArrayBuffer(PNG). Blob은 그대로 써서 사본을 만들지 않는다 */
+export function downloadFile(data, fileName, type = TYPES[/\.(\w+)$/.exec(fileName)?.[1]?.toLowerCase()] ?? 'video/mp4') {
+  const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type }));
   const a = document.createElement('a');
   a.href = url;
   a.download = fileName;

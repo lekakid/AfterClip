@@ -51,6 +51,9 @@ const CONNECT_WAIT_MS = 1500; // 설정 창 요청 때 최상위와 연결되기
 const EDIT_REPLY_MS = 1500; // 편집 창: 최상위가 띄울 수 있는지 답하기를 기다리는 시간 (넘으면 이 프레임에 띄움)
 const CLIP_WAIT_MS = 30_000; // 편집 창: 띄우겠다고 답한 뒤 녹화 데이터를 기다리는 시간
 
+/** 보낼 파일(Blob 또는 ArrayBuffer)의 크기 */
+const fileBytes = (d) => (d instanceof Blob ? d.size : d.byteLength);
+
 const randomId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 /** 디코더 설정을 프레임 사이로 보낼 수 있는 평범한 객체로 (description은 복사, colorSpace는 값만) */
@@ -153,7 +156,7 @@ function visibleArea(video) {
 
 /**
  * 최상위 프레임 쪽. iframe의 상태를 모으고, 명령을 넘길 대상을 고르고, iframe이 보낸 파일을 저장한다.
- * @param {{ bus: Bus, download: (buffer: ArrayBuffer, name: string) => void, onSettings?: (draft?: object) => void, onConnect?: () => void,
+ * @param {{ bus: Bus, download: (data: Blob | ArrayBuffer, name: string) => void, onSettings?: (draft?: object) => void, onConnect?: () => void,
  *           canEdit?: () => 'ok' | 'local' | 'busy', onEdit?: (clip: object) => void }} deps
  *   onSettings: iframe이 설정 창을 띄워 달라고 할 때 (draft: iframe 창에 입력 중이던 값)
  *   onConnect: 처음으로 iframe이 연결을 청할 때 (지원 사이트가 아닌 최상위는 이때 버전을 로그에 남긴다)
@@ -173,7 +176,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
   const tabId = randomId();
   const frames = new Map(); // frameId → { brief, area, host, hover, at }  hover: 마우스가 그 iframe의 녹화 대상 영상 위
   const windows = new Map(); // frameId → 그 iframe의 window (전체 화면 iframe을 찾을 때)
-  // 파일 번호 n → { name?(bus), buffer?(포트), timer }. 둘 다 모이면 저장한다
+  // 파일 번호 n → { name?(bus), data?(포트: MP4는 Blob, PNG는 ArrayBuffer), timer }. 둘 다 모이면 저장한다
   const files = new Map();
 
   function takeFile(n, part) {
@@ -181,11 +184,11 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     const f = files.get(n) ?? { timer: setTimeout(() => files.delete(n), FILE_WAIT_MS) };
     Object.assign(f, part);
     files.set(n, f);
-    if (f.name === undefined || !f.buffer) return;
+    if (f.name === undefined || !f.data) return;
     clearTimeout(f.timer);
     files.delete(n);
-    console.log('[ReplayRecorder]', `iframe이 보낸 파일 저장: ${f.name} (${(f.buffer.byteLength / 1048576).toFixed(1)}MB)`);
-    download(f.buffer, f.name);
+    console.log('[ReplayRecorder]', `iframe이 보낸 파일 저장: ${f.name} (${(fileBytes(f.data) / 1048576).toFixed(1)}MB)`);
+    download(f.data, f.name);
   }
 
   // 스크린샷 요청 번호 n → { resolve, reject, timer }. n은 bus로만 보내므로 그 iframe 스크립트만 답할 수 있다
@@ -302,7 +305,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
         audio: clip.audioState,
         status: () => clip.status,
       });
-      download(result.buffer, makeFileName('mp4', document.title));
+      download(result.blob, makeFileName('mp4', document.title));
       return result;
     };
     // 저장 정보를 iframe에 알린다 (남겨 둔 버퍼 비우기, 로그). bus 값은 JSON으로 저장되므로 보낼 수 있는 값만
@@ -342,7 +345,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
       const { port1, port2 } = new MessageChannel();
       port1.onmessage = (pe) => {
         const fm = pe.data;
-        if (fm?.type === 'file' && fm.buffer instanceof ArrayBuffer) takeFile(fm.n, { buffer: fm.buffer });
+        if (fm?.type === 'file' && (fm.data instanceof Blob || fm.data instanceof ArrayBuffer)) takeFile(fm.n, { data: fm.data });
         else if (fm?.type === 'shot') takeShot(fm);
         else if (fm?.type === 'clip') takeClip(fm);
         else if (fm?.type === 'copy') takeCopyImage(fm);
@@ -443,7 +446,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
  *                  settingsFullscreenExit: () => void,
  *                  capturePng: () => Promise<{ buffer: ArrayBuffer, width: number, height: number }>, shotCopied: () => void,
  *                  pointerOnTarget: () => boolean, onPointerTargetChange: (fn: (on: boolean) => void) => void } }} deps
- * @returns {{ sendFile: (buffer: ArrayBuffer, name: string) => boolean, requestSettings: (draft?: object) => Promise<boolean>,
+ * @returns {{ sendFile: (data: Blob | ArrayBuffer, name: string) => boolean, requestSettings: (draft?: object) => Promise<boolean>,
  *             requestEditor: (clip: object, onSaved: (saved: { info: object, snapshot: object | null, mp4?: object }) => void) => Promise<boolean>,
  *             copyViaTop: (blob: Blob | Promise<Blob>) => Promise<void> | null }}
  *   copyViaTop: 최상위에 스크린샷을 클립보드에 넣어 달라고 한다. 연결되지 않았으면 null
@@ -588,13 +591,13 @@ export function createFrameBridge({ bus, manager, app }) {
   app.onPointerTargetChange(report);
 
   return {
-    sendFile(buffer, name) {
+    sendFile(data, name) {
       if (!tabId || !port) return false;
       const n = randomId();
-      // 배포 빌드는 버퍼를 넘겨준다(transfer): 복사하지 않아 5분 녹화본(최대 약 500MB)도 메모리를 두 배로 쓰지 않는다.
-      // 넘기면 이 프레임의 buffer는 비워지므로(byteLength 0), 저장 뒤 이 프레임에서 MP4를 다시 읽어 분석하는
-      // 디버그 빌드는 복사한다.
-      port.postMessage({ type: 'file', n, buffer }, __DEBUG_BUILD__ ? [] : [buffer]);
+      // MP4는 Blob이라 보내도 데이터가 복사되지 않는다 (5분 녹화본, 최대 약 500MB도 메모리를 두 배로 쓰지 않음).
+      // PNG(ArrayBuffer)는 배포 빌드에서 넘겨준다(transfer). 디버그 빌드는 복사한다 (이 프레임에서 다시 읽을 수 있게)
+      const transfer = data instanceof ArrayBuffer && !__DEBUG_BUILD__ ? [data] : [];
+      port.postMessage({ type: 'file', n, data }, transfer);
       bus.send({ tabId, kind: 'file', n, name });
       return true;
     },

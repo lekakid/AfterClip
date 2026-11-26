@@ -196,6 +196,11 @@ $('start').onclick = async () => {
       bufferSeconds: 30, maxBufferMB: 500, keyFrameInterval: 1,
       maxEncodeQueue: 5, audioBitrate: 128000, audioOffsetMs: 0,
     };
+    // ?short=1080 : 출력 해상도(짧은 변), ?buffer=120 : 저장 길이(초). 긴 녹화의 메모리·저장 시간을 잴 때
+    if (params.has('short')) cfg.outputShortSide = Number(params.get('short'));
+    if (params.has('buffer')) cfg.bufferSeconds = Number(params.get('buffer'));
+    // ?loop=1 : 시험 영상(90초)을 반복 재생 (더 길게 녹화할 때)
+    if (params.has('loop')) video.loop = true;
     // ?fps0=60 : 시작 fps를 재지 않고 이 값으로 시작 (틀린 framerate를 녹화 중 고치는지 확인)
     if (params.has('fps0')) cfg.initialFps = Number(params.get('fps0'));
     // ?audio=recorder|element : Firefox용 소리 경로를 강제 (recorder: 캡처 트랙 → MediaRecorder, element: Web Audio → ScriptProcessor)
@@ -224,15 +229,16 @@ $('start').onclick = async () => {
           loadConfig: () => ({ ...cfg }),
           saveConfig: (next) => ({ ...Object.assign(cfg, next) }),
           copyText: (t) => navigator.clipboard.writeText(t).catch(() => {}),
-          download: (buffer, name) => {
+          download: (data, name) => {
             if (name.endsWith('.png')) {
-              // 스크린샷: 내려받지 않고 기록만 (iframe 시험이면 최상위에 맡기고 최상위의 __topDownloads에도 남음)
-              (window.__shots ??= []).push({ name, bytes: buffer.byteLength, sentToTop: frameBridge?.sendFile(buffer, name) ?? null });
+              // 스크린샷(ArrayBuffer): 내려받지 않고 기록만 (iframe 시험이면 최상위에 맡기고 최상위의 __topDownloads에도 남음)
+              (window.__shots ??= []).push({ name, bytes: data.byteLength, sentToTop: frameBridge?.sendFile(data, name) ?? null });
               return;
             }
-            $('out').src = URL.createObjectURL(new Blob([buffer], { type: 'video/mp4' }));
+            // MP4는 Blob
+            $('out').src = URL.createObjectURL(data);
             // iframe 시험: 실제 스크립트처럼 최상위에 저장을 맡긴다 (최상위의 window.__topDownloads에 남음)
-            window.__sentToTop = frameBridge?.sendFile(buffer, name) ?? null;
+            window.__sentToTop = frameBridge?.sendFile(data, name) ?? null;
           },
           remoteSettings: async (draft) => !!(await frameBridge?.requestSettings(draft)),
           remoteEditor: async (clip, onSaved) => !!(await frameBridge?.requestEditor(clip, onSaved)),
@@ -302,12 +308,12 @@ $('start').onclick = async () => {
       status('녹화 계속 중: 영상 위 버튼이나 단축키로 저장');
       return;
     }
-    const { buffer, info, snapshot } = await (manager ? manager.exportMp4() : direct.exportMp4());
+    const { blob, info, snapshot } = await (manager ? manager.exportMp4() : direct.exportMp4());
     if (manager) info.managerStats = manager.stats;
-    const mp4 = await inspectMp4(buffer);
+    const mp4 = await inspectMp4(blob);
     window.__result = { info, snapshot, mp4, sourceTime: video.currentTime };
     log(window.__result);
-    $('out').src = URL.createObjectURL(new Blob([buffer], { type: 'video/mp4' }));
+    $('out').src = URL.createObjectURL(blob);
     status('완료');
   } catch (e) {
     log(`오류: ${e.stack || e}`);

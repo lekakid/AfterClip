@@ -22,7 +22,7 @@
 - `npm run build`: 배포 빌드 `dist/ReplayRecorder.user.js` 생성. 빌드마다 `@version`이 `package.json 버전.YYYYMMDDHHmm`으로 올라간다 (Tampermonkey가 같은 버전이면 업데이트로 인식하지 않기 때문).
 - `npm run build:debug`: 디버그 빌드 `dist/ReplayRecorder.debug.user.js` 생성. 스크립트 이름·namespace가 같아 설치하면 배포 빌드를 덮어쓴다 (둘이 함께 돌지 않음).
   - 코드에서는 `__DEBUG_BUILD__`(vite.config.js `define`)로 나눈다. 개발 서버(시험 페이지)와 디버그 빌드는 `true`, 배포 빌드는 `false`라 그 분기 코드가 빠진다.
-  - 디버그 빌드에만 있는 것: 설정 창 "디버그 모드"(저장 뒤 MP4 재분석·진단 로그 복사), `diagnose.js`(Mediabunny 읽기 기능), 저장 정보의 패킷 분석(`snapshot`). 배포 빌드는 iframe 녹화본을 최상위에 복사하지 않고 transfer한다.
+  - 디버그 빌드에만 있는 것: 설정 창 "디버그 모드"(저장 뒤 MP4 재분석·진단 로그 복사), `diagnose.js`(Mediabunny 읽기 기능), 저장 정보의 패킷 분석(`snapshot`). 스크린샷 PNG(ArrayBuffer)는 배포 빌드만 iframe에서 최상위로 transfer한다 (MP4는 Blob이라 두 빌드 모두 복사 없이 보냄).
 - 콘솔의 `[ReplayRecorder] 버전 …` 줄과 상태·저장 로그의 `version`으로 어느 빌드가 돌고 있는지 확인한다.
 
 ## 구조
@@ -50,7 +50,7 @@ src/
   encode/
     video-encoder.js H.264 설정 선택, 키프레임 강제, 대기열 밀림 시 프레임 버림
     audio-encoder.js AAC(안 되면 Opus), restart(), 오류 시 자동 재시작
-  mux/mp4.js         Mediabunny로 MP4 먹싱 (첫 영상 키프레임을 0초로)
+  mux/mp4.js         Mediabunny로 MP4 먹싱 (첫 영상 키프레임을 0초로). 결과는 Blob: fastStart 'reserve'(앞에 moov 자리, 패킷 수로 크기를 정함) + StreamTarget으로 나오는 조각을 바로 Blob에 모은다 (MP4 한 덩어리 ArrayBuffer와 Blob 사본을 만들지 않음)
   exporter.js        파일 이름, 다운로드, 스크린샷(현재 프레임 → PNG)
   diagnose.js        패킷 분석, MP4 다시 읽어 검증 (진단용)
   ui/layer.js        Shadow DOM + popover 최상위 레이어 (전체 화면 대응, 입력이 페이지로 새지 않게)
@@ -85,6 +85,7 @@ test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 
 | `audio=element`                           | 폴백 소리 파이프라인(Web Audio → ScriptProcessor)를 강제. 녹화 초반 몇 초는 싱크가 흔들리므로 `record=40` 이상으로 잰다                                                      |
 | `drm=1`                                   | Clear Key MediaKeys를 붙여 DRM 영상 시뮬레이션 (녹화 불가 표시 확인, `ui=1`과 함께)                                                                                          |
 | `cross=1`                                 | 개발 서버 `/__clip`에 올려 다른 출처(localhost ↔ 127.0.0.1)에서 재생 → 교차 출처 영상                                                                                        |
+| `short=1080&buffer=120&loop=1`            | 출력 해상도(짧은 변)·저장 길이(초)를 정하고 시험 영상을 반복 재생 (긴 녹화의 저장 메모리·시간 측정용, `noise=1`과 함께 쓰면 비트레이트를 다 씀) |
 | `passive=1`                               | (`test/frame.html`) 최상위를 지원 사이트가 아닌 페이지처럼: 녹화·버튼 없이 iframe만 돕는다 (`window.__topConnects`)                                                          |
 | `noclip=1`                                | (`test/frame.html`) iframe의 클립보드 쓰기를 권한 정책으로 막음 (allow 속성이 없는 교차 출처 iframe 흉내, 최상위 대행 확인)                                                  |
 | `child=1`                                 | iframe 안에서 최상위의 명령을 받음 (`test/frame.html`이 붙여 줌, `ui=1` 포함)                                                                                                |
@@ -130,7 +131,7 @@ MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 
   - `node install-script.mjs [--firefox] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼까지 누름, 사용자 확인 불필요). 기본은 디버그 빌드. 빌드한 뒤 다시 실행한다. 배포 빌드는 `http://localhost:3100/dist/ReplayRecorder.user.js`
   - `node check-site.mjs [--firefox] [--keep] [url] [초]`: 지원 사이트를 열어 `[ReplayRecorder]` 콘솔 로그와 video 상태를 출력한다. 끝나면 탭을 닫는다 (`--keep`이면 남김)
   - `node check-embed-shot.mjs`: `test/embed.html`(Chrome)에서 YouTube iframe 영상 위 스크린샷 버튼과 iframe 초점 Ctrl+C가 클립보드에 이미지를 넣는지 본다 (iframe은 `clipboard-write`가 막혀 최상위가 대신 씀)
-  - `node check-embed.mjs [--firefox] [녹화초]`: `test/embed.html`(지원 사이트가 아닌 최상위 localhost + YouTube iframe)을 열고, 최상위에 포커스를 두고 마우스는 iframe 위에서 Ctrl+S → iframe 녹화본이 최상위로 넘어와 내려받아지는지 본다. 파일은 `downloads\chrome\`·`downloads\firefox\`에 생긴다 (Chrome은 CDP로, Firefox는 프로필 설정으로 폴더를 정함). 배포 빌드의 transfer 경로를 보려면 먼저 배포 빌드를 설치한다
+  - `node check-embed.mjs [--firefox] [녹화초]`: `test/embed.html`(지원 사이트가 아닌 최상위 localhost + YouTube iframe)을 열고, 최상위에 포커스를 두고 마우스는 iframe 위에서 Ctrl+S → iframe 녹화본이 최상위로 넘어와 내려받아지는지 본다. 파일은 `downloads\chrome\`·`downloads\firefox\`에 생긴다 (Chrome은 CDP로, Firefox는 프로필 설정으로 폴더를 정함). 녹화가 이미 돌고 있어야 한다: 프로필의 YouTube 동작이 수동이면 영상 위 녹화 시작 버튼을 먼저 누른다
 - 시험 스크립트는 `connect()`로 연결하고, **오류가 나도 `browser.disconnect()`를 부르도록 try/finally**로 감싼다 (`firefox.mjs`에는 `withBrowser(fn)`). 출력을 `| head`로 자르면 쓰기 오류로 죽어 끊지 못하므로 `process.stdout.on('error', () => {})`를 둔다. Firefox BiDi는 세션을 하나만 열고, 끊지 않고 죽은 스크립트의 세션은 Firefox를 다시 띄울 때까지 남아 다음 연결이 "Maximum number of active sessions"로 막힌다 → `node firefox.mjs restart`
 - Firefox BiDi로 확장 페이지(`moz-extension://…`, Tampermonkey 설치 창)에서 스크립트를 실행하려면 환경 변수 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`로 띄워야 한다 (Firefox 160. 없으면 "System access is required"). `firefox.mjs`가 넣어 띄운다. 확장 페이지 주소는 `about:blank`로 알려질 때가 있어 탭 안의 `location.href`로 찾는다
 - **Firefox BiDi 입력(`page.mouse`·`page.keyboard`)은 Fission이 켜져 있으면 교차 출처 iframe에 닿지 않는다** (이벤트가 최상위 문서에만 옴). iframe 영상 위 버튼·단축키(마우스가 영상 위여야 함)를 시험할 때는 `RR_NO_FISSION=1 node firefox.mjs restart`로 시험 프로필의 Fission을 끄고, 끝나면 `node firefox.mjs restart`로 되돌린다. `check-embed.mjs --firefox`도 이렇게 띄워야 한다

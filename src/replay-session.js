@@ -31,7 +31,7 @@ export class UnrecordableError extends Error {
  *   extra: 저장 정보 앞에 붙일 값, audio: 소리 상태(ReplaySession #audioState), status: 세션 상태
  */
 export async function packSnapshot(snap, tracks, { extra, audio, status }) {
-  const { buffer, gopFix } = await muxMp4({
+  const { blob, gopFix } = await muxMp4({
     video: { packets: snap.video, decoderConfig: tracks.video },
     audio: tracks.audio && snap.audio.length
       ? { packets: snap.audio, decoderConfig: tracks.audio, codec: tracks.audioCodec }
@@ -39,7 +39,7 @@ export async function packSnapshot(snap, tracks, { extra, audio, status }) {
   });
   const base = snap.video[0].timestamp;
   return {
-    buffer,
+    blob, // MP4 (Blob)
     // 패킷 분석은 진단 로그용이라 디버그 빌드에만 있다 (배포 빌드는 null)
     snapshot: __DEBUG_BUILD__
       ? { video: analyzePackets(snap.video, base), audio: analyzePackets(snap.audio, base) }
@@ -50,7 +50,7 @@ export async function packSnapshot(snap, tracks, { extra, audio, status }) {
       durationSec: +snap.duration.toFixed(2),
       hasAudio: !!tracks.audio && snap.audio.length > 0,
       audioNote: audioNoteOf(snap, audio),
-      mp4MB: +(buffer.byteLength / 1048576).toFixed(1),
+      mp4MB: +(blob.size / 1048576).toFixed(1),
       ...status(),
     },
   };
@@ -306,7 +306,7 @@ export class ReplaySession {
    *   start: number, end: number, duration: number, width: number, height: number,
    *   decoderConfig: VideoDecoderConfig, audioConfig: AudioDecoderConfig | null, audioWaitMs: number,
    *   audioCodec: string | null, audioState: { issue: string | null, silent: boolean }, status: object,
-   *   export: (from: number, to: number) => Promise<{ buffer: ArrayBuffer, info: object, snapshot: object | null }>,
+   *   export: (from: number, to: number) => Promise<{ blob: Blob, info: object, snapshot: object | null }>,
    *   markSaved?: () => void }} Clip
    *   markSaved: 다른 프레임이 이 녹화를 저장했을 때 부른다 (manager.captureClip: 남겨 둔 버퍼를 비움)
    *   video는 디코딩 순서, start·end·from·to는 절대 시각(초). export는 from 이전의 마지막 키프레임부터 to까지 MP4로 묶는다

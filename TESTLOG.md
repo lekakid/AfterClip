@@ -2,6 +2,15 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-26 MP4 저장을 Blob으로 바로 모음 (설치된 Chrome·Firefox)
+- 저장 한 번의 피크 메모리: 시험 Chrome 프로세스 전체 private bytes 합을 100ms마다 (`test/replay.html?ui=1&record=130&buffer=120&short=1080&loop=1&noise=1`, 1080p·120초 버퍼 약 199MB, `--expose-gc`로 GC 뒤 기준, 시험 페이지 `#out` 재생은 빼고 Blob URL만)
+  - 바꾸기 전(BufferTarget, fastStart in-memory, 내려받기 때 Blob 사본): +455MB = 버퍼의 2.29배, 저장 497ms
+  - 바꾼 뒤(StreamTarget → Blob, fastStart reserve): +257MB = 1.29배, 저장 553ms
+  - 저장 중 녹화 시계 멈춤 잘라내기는 두 쪽 다 1번(296·304ms) → 저장이 메인 스레드를 300ms쯤 막는 문제는 그대로
+  - GC 뒤에도 약 +220MB가 남는 것은 Blob URL을 60초 뒤에 해제하기 때문 (두 쪽 같음)
+- 회귀: Chrome 바로 저장 30.7초·싱크 −71ms(기준 −75~−80ms)·삐 소리 `oddIntervals` 없음, 편집 창 3~13초 저장 9.93초·−76ms, iframe 바로 저장 → 최상위 `__topDownloads`(Blob), iframe 편집 창(최상위 저장) 6초. Firefox 같은 4가지 통과(Opus, 싱크 −25~−30ms). Firefox 영상 `gaps`(0.1초 이상 빈 곳)는 먹싱 전 패킷에도 있음 (`requestVideoFrameCallback` 누락)
+- Tampermonkey(디버그 빌드, `test/embed.html` YouTube iframe 녹화 15초 → 영상 위 저장 버튼): Chrome 10.2MB·Firefox 7.9MB를 최상위가 내려받음, Mediabunny로 다시 읽어 영상·소리 길이 맞음, moov가 ftyp 바로 뒤 (fast start 유지)
+
 ## 2026-11-26 iframe 편집 창 구간 저장을 최상위에서 (설치된 Chrome, `test/frame.html`)
 - 녹화 중 20초 뒤 편집 창(최상위) 3~13초 저장: 10초(9.96·10), `audioNote` 없음, 파일은 최상위 `__topDownloads`, iframe `__result`에 저장 정보·MP4 분석이 옴, 삐 소리 `oddIntervals` 없음(한 번은 첫 삐 소리가 잘려 0.895 하나), 싱크 −62·−89ms (바꾸기 전 같은 시험 −36·−54ms, 실행마다 흔들림)
 - 같은 녹화를 iframe이 직접 묶은 MP4와 비교: 크기 같음(2274717바이트), 다른 바이트 10개(51바이트째부터, 헤더 시각으로 보임)

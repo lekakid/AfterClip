@@ -1,7 +1,7 @@
 import { GM_addValueChangeListener, GM_getValue, GM_registerMenuCommand, GM_setClipboard, GM_setValue } from '$';
 import { DEFAULTS, loadConfig, normalizeConfig, saveConfig } from './config.js';
 import { createApp } from './app.js';
-import { downloadBuffer } from './exporter.js';
+import { downloadFile } from './exporter.js';
 import { createFrameBridge, createTopBridge } from './frames.js';
 import { ReplayManager } from './manager.js';
 import { normalizeSiteModes, siteModeOf, siteOf } from './sites.js';
@@ -48,7 +48,7 @@ function start(onLoad = true) {
   const topBridge = IS_TOP
     ? createTopBridge({
       bus,
-      download: downloadBuffer,
+      download: downloadFile,
       onSettings: (draft) => app.showSettings({ draft }),
       canEdit: () => app.frameEditorAnswer(),
       onEdit: (clip) => app.openFrameEditor(clip),
@@ -61,14 +61,14 @@ function start(onLoad = true) {
     : null;
   // iframe은 최상위에 저장을 맡긴다 (frames.js 참고). 최상위와 연결되지 않았으면 직접 저장한다
   let frameBridge = null;
-  const frameDownload = (buffer, name) => frameBridge?.sendFile(buffer, name) || downloadBuffer(buffer, name);
+  const frameDownload = (data, name) => frameBridge?.sendFile(data, name) || downloadFile(data, name);
   app = createApp({
     manager,
     version: VERSION,
     loadConfig,
     saveConfig,
     copyText: (text) => GM_setClipboard(text, 'text'),
-    download: IS_TOP ? downloadBuffer : frameDownload,
+    download: IS_TOP ? downloadFile : frameDownload,
     delegate: topBridge?.delegate,
     remoteSettings: IS_TOP ? undefined : async (draft) => !!(await frameBridge?.requestSettings(draft)),
     remoteEditor: IS_TOP ? undefined : async (clip, onSaved) => !!(await frameBridge?.requestEditor(clip, onSaved)),

@@ -25,11 +25,13 @@ window.__topConnects = 0;
 window.__topDownloads = [];
 const bridge = createTopBridge({
   bus,
-  download: (buffer, name) => {
-    window.__topDownloads.push({ name, bytes: buffer.byteLength });
+  download: (data, name) => {
+    // MP4는 Blob, PNG는 ArrayBuffer
+    const bytes = data instanceof Blob ? data.size : data.byteLength;
+    window.__topDownloads.push({ name, bytes });
     // 최상위 편집 창이 묶은 MP4는 iframe에 없으므로, iframe의 __beeps·__sync 등이 분석하도록 iframe 쪽 #out에 넣는다 (같은 출처)
-    const out = name.endsWith('.mp4') && buffer.byteLength ? document.getElementById('child').contentDocument?.getElementById('out') : null;
-    if (out) out.src = URL.createObjectURL(new Blob([buffer], { type: 'video/mp4' }));
+    const out = name.endsWith('.mp4') && bytes ? document.getElementById('child').contentDocument?.getElementById('out') : null;
+    if (out) out.src = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
   },
   onConnect: () => window.__topConnects++,
   onSettings: (draft) => {

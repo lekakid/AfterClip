@@ -1,4 +1,4 @@
-import { Input, BufferSource, MP4, EncodedPacketSink } from 'mediabunny';
+import { Input, BufferSource, BlobSource, MP4, EncodedPacketSink } from 'mediabunny';
 
 /**
  * 패킷 목록의 타임스탬프를 분석한다 (단위: 초, base 기준 상대값).
@@ -31,8 +31,8 @@ export function analyzePackets(packets, base = packets[0]?.timestamp ?? 0, gapTh
 }
 
 /** 만든 MP4를 Mediabunny로 다시 읽어 트랙별 길이와 타임스탬프를 확인한다 */
-export async function inspectMp4(buffer) {
-  const input = new Input({ source: new BufferSource(buffer), formats: [MP4] });
+export async function inspectMp4(file) {
+  const input = new Input({ source: file instanceof Blob ? new BlobSource(file) : new BufferSource(file), formats: [MP4] });
   const out = {};
   for (const [name, track] of [
     ['video', await input.getPrimaryVideoTrack()],

@@ -1,7 +1,7 @@
 import {
   Output,
   Mp4OutputFormat,
-  BufferTarget,
+  StreamTarget,
   EncodedVideoPacketSource,
   EncodedAudioPacketSource,
 } from 'mediabunny';
@@ -11,12 +11,15 @@ import {
  * - 첫 영상 패킷은 키프레임이어야 한다. 그 시각을 0으로 삼아 영상·소리 타임스탬프를 함께 옮긴다.
  * - 첫 영상 패킷보다 앞선 소리는 버린다.
  * - 영상 패킷은 디코딩 순서로 들어온다. B-프레임을 쓰는 인코더(Firefox)는 타임스탬프가 순서대로가 아니다.
+ * - 결과는 Blob이다. 한 덩어리 ArrayBuffer로 만들지 않고 Mediabunny가 내놓는 조각을 바로 Blob으로 모은다
+ *   (fastStart 'reserve': 파일 앞에 moov 자리를 비워 두고 mdat을 순서대로 흘려 쓴 뒤 마지막에 moov를 채운다).
+ *   'in-memory'는 finalize 때 파일 전체를 한 번에 쓰므로 녹화 버퍼 + MP4 버퍼 + Blob 사본이 함께 남았다.
  *
  * @param {{
  *   video: { packets: import('mediabunny').EncodedPacket[], decoderConfig: VideoDecoderConfig },
  *   audio?: { packets: import('mediabunny').EncodedPacket[], decoderConfig: AudioDecoderConfig, codec: string } | null,
  * }} tracks
- * @returns {Promise<{ buffer: ArrayBuffer, gopFix: { gops: number, pulled: number, pushed: number, maxMs: number } }>}
+ * @returns {Promise<{ blob: Blob, gopFix: { gops: number, pulled: number, pushed: number, maxMs: number } }>}
  *   gopFix: GOP 경계에서 순서가 어긋난 프레임을 옮긴 통계 (alignGops)
  */
 export async function muxMp4({ video, audio = null }) {
@@ -27,14 +30,16 @@ export async function muxMp4({ video, audio = null }) {
   const { times: videoTimes, stats: gopFix } = alignGops(video.packets, base);
   const audioPackets = audio?.decoderConfig ? audio.packets.filter((p) => p.timestamp >= base) : [];
 
-  const target = new BufferTarget();
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+  const sink = new BlobSink('video/mp4');
+  const target = new StreamTarget(new WritableStream({ write: ({ data, position }) => sink.write(data, position) }));
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'reserve' }), target });
   const videoSource = new EncodedVideoPacketSource('avc');
-  output.addVideoTrack(videoSource);
+  // reserve: 앞에 비워 둘 moov 크기를 패킷 수로 정한다
+  output.addVideoTrack(videoSource, { maximumPacketCount: video.packets.length });
   let audioSource = null;
   if (audioPackets.length) {
     audioSource = new EncodedAudioPacketSource(audio.codec);
-    output.addAudioTrack(audioSource);
+    output.addAudioTrack(audioSource, { maximumPacketCount: audioPackets.length });
   }
   await output.start();
 
@@ -54,7 +59,53 @@ export async function muxMp4({ video, audio = null }) {
   }
 
   await output.finalize();
-  return { buffer: target.buffer, gopFix };
+  return { blob: sink.finish(), gopFix };
+}
+
+const PART_BYTES = 4 * 1024 * 1024; // 이만큼 모이면 Blob으로 넘긴다 (조각 배열을 오래 들고 있지 않게)
+
+/**
+ * 위치가 붙은 쓰기({ data, position })를 Blob으로 모은다. 대부분은 끝에 덧붙는 쓰기라 조각을 모아 Blob으로 넘기고,
+ * 앞쪽을 고쳐 쓰는 몇 번(마지막의 moov·mdat 크기)은 Blob을 잘라 끼워 넣는다 (Blob 자르기·잇기는 데이터를 복사하지 않음).
+ */
+class BlobSink {
+  constructor(type) {
+    this.type = type;
+    this.blob = new Blob([], { type });
+    this.parts = [];
+    this.partBytes = 0;
+    this.size = 0; // blob + parts 길이
+  }
+
+  write(data, position) {
+    if (position === this.size) {
+      this.parts.push(data);
+      this.partBytes += data.byteLength;
+      this.size += data.byteLength;
+      if (this.partBytes >= PART_BYTES) this.#fold();
+      return;
+    }
+    this.#fold();
+    const head = position > this.size
+      ? [this.blob, new Uint8Array(position - this.size)]
+      : [this.blob.slice(0, position)];
+    const end = position + data.byteLength;
+    const tail = end < this.size ? [this.blob.slice(end)] : [];
+    this.blob = new Blob([...head, data, ...tail], { type: this.type });
+    this.size = Math.max(this.size, end);
+  }
+
+  finish() {
+    this.#fold();
+    return this.blob;
+  }
+
+  #fold() {
+    if (!this.parts.length) return;
+    this.blob = new Blob([this.blob, ...this.parts], { type: this.type });
+    this.parts = [];
+    this.partBytes = 0;
+  }
 }
 
 /**

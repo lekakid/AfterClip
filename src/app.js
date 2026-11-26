@@ -1,4 +1,4 @@
-import { captureFrame, downloadBuffer, makeFileName } from './exporter.js';
+import { captureFrame, downloadFile, makeFileName } from './exporter.js';
 import { failureReason } from './manager.js';
 import { inspectMp4 } from './diagnose.js';
 import { Overlay } from './ui/overlay.js';
@@ -28,7 +28,7 @@ function clipboardAllowed() {
  *
  * @param {{ manager: import('./manager.js').ReplayManager, version: string,
  *           loadConfig: () => object, saveConfig: (next: object) => object,
- *           copyText: (text: string) => void, download?: (buffer: ArrayBuffer, name: string) => void,
+ *           copyText: (text: string) => void, download?: (data: Blob | ArrayBuffer, name: string) => void,
  *           onConfigApplied?: (cfg: object) => void, onSaved?: (result: object) => void,
  *           delegate?: (kind: 'save') => boolean, remoteSettings?: (draft?: object) => Promise<boolean>,
  *           settingsInFrame?: (iframe: HTMLIFrameElement, draft?: object) => boolean, passive?: boolean,
@@ -55,7 +55,7 @@ function clipboardAllowed() {
  *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
  *   loadSiteModes/saveSiteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). 켜고 끄기는 바로 반영(setSiteOn), 자동 녹화는 페이지를 새로 불러올 때 시작
  */
-export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadBuffer, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied, remoteEditor, remoteCopy,
+export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadFile, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied, remoteEditor, remoteCopy,
   loadPositions = () => ({}), savePositions = () => {}, loadSiteModes = () => ({}), saveSiteModes = () => {} }) {
   let config = loadConfig();
   let saving = false;
@@ -281,7 +281,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
 
   /** 묶은 MP4를 내려받고 결과를 알린다 */
   async function finishSave(result, title) {
-    download(result.buffer, makeFileName('mp4', title));
+    download(result.blob, makeFileName('mp4', title));
     await reportSave(result);
   }
 
@@ -305,10 +305,10 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
    * 배포 빌드에서는 부르는 곳이 빠지므로 diagnose.js(Mediabunny 읽기 기능)도 함께 빠진다.
    */
   async function debugReport(result, summary) {
-    const { buffer, info, snapshot } = result;
+    const { blob, info, snapshot } = result;
     // 진단 로그는 MP4를 다시 읽어 분석한 뒤 완성된다. 복사 버튼은 그때까지 기다렸다가 복사한다.
     let analysis;
-    const logReady = inspectMp4(buffer)
+    const logReady = inspectMp4(blob)
       .catch((e) => ({ error: `${e.name}: ${e.message}` }))
       .then((mp4) => {
         analysis = mp4;

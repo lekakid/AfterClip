@@ -7,7 +7,7 @@ export default function userscriptMeta({ version, debug }) {
   return {
     // 이름·namespace는 두 빌드가 같다: 설치하면 서로 덮어써 함께 돌지 않는다
     name: 'ReplayRecorder',
-    namespace: 'QoHL',
+    namespace: 'LeKAKiD',
     author: 'LeKAKiD',
     version,
     description: `페이지의 video를 항상 버퍼에 녹화해 두고 요청 시 MP4로 저장${debug ? ' (디버그 빌드)' : ''}`,

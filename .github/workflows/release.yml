@@ -1,0 +1,53 @@
+# main 브랜치가 갱신되면 배포 빌드를 만들어 새 release로 올린다.
+# 설치한 스크립트는 releases/latest/download/ 주소로 업데이트를 확인한다 (vite.config.js의 updateURL·downloadURL)
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+# 연달아 푸시해도 release가 차례대로 만들어지게 한다
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      # @version의 빌드 시각을 로컬 빌드와 같은 한국 시각으로 맞춘다
+      TZ: Asia/Seoul
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - name: 버전 읽기
+        id: version
+        run: |
+          VERSION=$(sed -n 's|^// @version *||p' dist/ReplayRecorder.meta.js)
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: release 만들기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          gh release create "v$VERSION" \
+            dist/ReplayRecorder.user.js \
+            dist/ReplayRecorder.meta.js \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
+            --generate-notes \
+            --latest

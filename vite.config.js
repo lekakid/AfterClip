@@ -110,6 +110,10 @@ function licenseFile() {
 export default defineConfig(({ command, mode }) => {
   // 디버그 빌드: 개발 서버(시험 페이지)와 `vite build --mode debug`. 배포 빌드에서는 __DEBUG_BUILD__ 분기 코드가 빠진다
   const debug = command === 'serve' || mode === 'debug';
+  // GitHub Actions 배포 빌드: 최신 release의 파일을 업데이트 주소로 넣는다 (GITHUB_REPOSITORY = "소유자/저장소").
+  // 로컬 빌드·디버그 빌드에는 넣지 않는다 (로컬에서 설치한 빌드가 release로 덮어써지지 않게)
+  const repo = !debug && process.env.GITHUB_ACTIONS === 'true' ? process.env.GITHUB_REPOSITORY : '';
+  const releaseUrl = repo ? `https://github.com/${repo}/releases/latest/download` : '';
   return {
     server: {
       port: 3100,
@@ -137,9 +141,16 @@ export default defineConfig(({ command, mode }) => {
           // 개발 서버는 머리글 버전을 고정한다. vite-plugin-monkey가 머리글 해시로 GM API를 넘기는 창 키를 만들므로,
           // 서버를 켤 때마다 버전(시각)이 바뀌면 설치해 둔 개발 서버 스크립트와 키가 어긋나 GM_* 가 undefined가 된다
           ...userscriptMeta({ version: command === 'serve' ? `${pkg.version}.0` : BUILD_VERSION, debug }),
+          ...(releaseUrl && {
+            // 업데이트 확인은 머리말만 담은 .meta.js로 가볍게 하고, 새 버전이면 .user.js를 받는다
+            updateURL: `${releaseUrl}/ReplayRecorder.meta.js`,
+            downloadURL: `${releaseUrl}/ReplayRecorder.user.js`,
+          }),
         },
         build: {
           fileName: debug ? 'ReplayRecorder.debug.user.js' : 'ReplayRecorder.user.js',
+          // release에 함께 올릴 머리말 파일 ReplayRecorder.meta.js
+          metaFileName: Boolean(releaseUrl),
         },
       }),
     ],

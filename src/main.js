@@ -7,7 +7,7 @@ import { ReplayManager } from './manager.js';
 import { normalizeSiteModes, siteModeOf, siteOf } from './sites.js';
 
 const TAG = '[AfterClip]';
-// 빌드 시각이 붙은 버전 (vite.config.js에서 주입). 로그로 어느 빌드가 돌고 있는지 확인한다.
+// package.json 버전 (vite.config.js에서 주입). 로그로 어느 빌드가 돌고 있는지 확인한다.
 // 디버그 빌드는 뒤에 '-debug'를 붙여 로그에서 구별한다 (@version에는 붙이지 않음)
 const VERSION = (typeof __BUILD_VERSION__ !== 'undefined' ? __BUILD_VERSION__ : 'dev') + (__DEBUG_BUILD__ ? '-debug' : '');
 const IS_TOP = window.top === window.self;

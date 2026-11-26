@@ -5,11 +5,8 @@ import monkey from 'vite-plugin-monkey';
 import pkg from './package.json' with { type: 'json' };
 import userscriptMeta from './userscript.meta.js';
 
-// 빌드마다 버전이 올라가야 Tampermonkey가 새 파일을 업데이트로 인식한다.
-// 예) 1.0.0.202611271200 (package.json 버전 + 빌드 시각)
-const pad = (n) => String(n).padStart(2, '0');
-const d = new Date();
-const BUILD_VERSION = `${pkg.version}.${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}${pad(d.getHours())}${pad(d.getMinutes())}`;
+// @version은 package.json 버전 그대로다. Tampermonkey는 버전이 올라가야 업데이트로 인식하므로, 배포하려면 package.json 버전을 올린다
+const BUILD_VERSION = pkg.version;
 
 /**
  * 개발 서버 전용: 빌드한 유저스크립트(dist/*.user.js)를 손대지 않고 내준다.

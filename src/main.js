@@ -5,7 +5,7 @@ import { downloadFile } from './exporter.js';
 import { createFrameBridge, createTopBridge } from './frames.js';
 import { ReplayManager } from './manager.js';
 import { createTabLink } from './tabs.js';
-import { normalizeSiteModes, siteModeOf, siteOf } from './sites.js';
+import { normalizeCustomSites, normalizeSiteModes, setCustomSites, siteModeOf } from './sites.js';
 
 const TAG = '[AfterClip]';
 // package.json 버전 (vite.config.js에서 주입). 로그로 어느 빌드가 돌고 있는지 확인한다.
@@ -15,8 +15,9 @@ const IS_TOP = window.top === window.self;
 // 스크립트는 모든 페이지에서 돌고, 기능은 지원 사이트(sites.js) 중 설정에서 '사용 안 함'으로 두지 않은 곳에서만 켠다.
 // 사이트별 동작(사용 안 함·수동·자동) 중 켜고 끄기는 바로 반영한다 (onSiteModes). 자동 녹화는 페이지를 불러올 때만 켠다:
 // 자동이 아니던 사이트를 자동으로 바꿔도 이 페이지에서는 녹화 대기로 두고, 새로 불러오면 녹화를 켠 채 시작한다
+// 사용자가 추가한 사이트(GM 저장소 customSites)도 지원 사이트로 다룬다. 추가·삭제도 바로 반영한다 (onSiteModes)
+setCustomSites(GM_getValue('customSites', []));
 const loadSiteModes = () => normalizeSiteModes(GM_getValue('siteModes', {}));
-const IN_SITES = !!siteOf(location.hostname);
 const isOn = (mode) => !!mode && mode !== 'off';
 let siteMode = siteModeOf(location.hostname, loadSiteModes());
 const SUPPORTED = isOn(siteMode);
@@ -103,6 +104,12 @@ function start(onLoad = true) {
     // 사이트별 동작 (설정 창)
     loadSiteModes,
     saveSiteModes: (modes) => GM_setValue('siteModes', normalizeSiteModes(modes)),
+    loadCustomSites: () => normalizeCustomSites(GM_getValue('customSites', [])),
+    // 사이트 목록을 먼저 바꿔 두고 저장한다 (곧이어 저장하는 siteModes가 새 사이트를 빼지 않게)
+    saveCustomSites: (list) => {
+      setCustomSites(list);
+      GM_setValue('customSites', normalizeCustomSites(list));
+    },
   });
   if (!IS_TOP) frameBridge = createFrameBridge({ bus, manager, app });
 
@@ -124,10 +131,10 @@ function start(onLoad = true) {
 if (SUPPORTED || IS_TOP) start();
 
 /**
- * 설정 창(이 탭이나 다른 탭)에서 사이트별 동작이 바뀌었다. 이 프레임의 사이트를 바로 켜거나 끈다.
- * 사용 안 함으로 불러와 아무것도 하지 않던 iframe은 켜질 때 시작한다 (최상위와 연결).
+ * 설정 창(이 탭이나 다른 탭)에서 사이트별 동작이나 사용자 사이트 목록이 바뀌었다. 이 프레임의 사이트를 바로 켜거나 끈다.
+ * 사용 안 함이거나 목록에 없어 아무것도 하지 않던 iframe은 켜질 때 시작한다 (최상위와 연결).
  */
-function onSiteModes(value) {
+function onSiteModes(value = GM_getValue('siteModes', {})) {
   const next = siteModeOf(location.hostname, normalizeSiteModes(value));
   const was = isOn(siteMode);
   siteMode = next;
@@ -140,8 +147,13 @@ function onSiteModes(value) {
   app.setSiteOn(now);
   if (now) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`);
 }
-if (IN_SITES && typeof GM_addValueChangeListener === 'function') {
+// 목록에 없는 페이지도 듣는다 (사용자가 이 사이트를 추가하면 바로 켠다)
+if (typeof GM_addValueChangeListener === 'function') {
   GM_addValueChangeListener('siteModes', (_name, _old, value) => onSiteModes(value));
+  GM_addValueChangeListener('customSites', (_name, _old, value) => {
+    setCustomSites(value);
+    onSiteModes();
+  });
 }
 
 // 개발 서버: 코드를 고치면 모듈만 바꿔 끼우지 않고 페이지를 새로 고친다.

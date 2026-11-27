@@ -2,6 +2,12 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-28 사용자 사이트 추가 (Chrome 158 Tampermonkey 시험 프로필, 개발 서버 설치본)
+- `test/embed.html`(최상위 localhost는 목록에 없음) YouTube iframe 영상 위 설정 버튼 → 최상위 설정 창
+- 입력 확인: `bad host` → 안내, `https://m.youtube.com/watch`·`*.youtube.com` → "이미 목록에 있습니다: YouTube", `Sub.Example.org:8080/x` → `sub.example.org`로 추가, 그 뒤 `*.example.org`도 추가됨
+- "이 사이트 (localhost)" → 저장: 최상위가 바로 켜짐(`사이트를 켬 (녹화 대기)`), 새로 고치면 `수동 녹화`로 시작
+- localhost를 지우고 저장: 바로 꺼짐(`사이트를 끔`), 새로 고치면 passive(iframe을 돕는 최상위)
+
 ## 2026-11-28 다른 창의 영상 스크린샷 단축키 (Chrome 158 Tampermonkey 시험 프로필, 개발 서버 설치본)
 - 창 A `test/embed.html`(YouTube iframe 1280x720, 녹화 안 함) + 창 B `test/blank.html`, 키는 B에 CDP로, 커서는 실제 커서
 - 커서를 A 영상 위로 옮기고 B에서 Ctrl+C → B가 가로채고 A의 iframe PNG(1280x720, 613KB)가 클립보드에 들어감

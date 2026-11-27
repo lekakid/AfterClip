@@ -7,7 +7,7 @@ import { closeSettings, isSettingsOpen, openSettings, settingsDraft } from './ui
 import { currentEditor, isEditorOpen, openEditor } from './ui/editor.js';
 import { canHoldLayer, fullscreenTarget } from './ui/layer.js';
 import { toast } from './ui/toast.js';
-import { normalizeSiteModes } from './sites.js';
+import { normalizeCustomSites, normalizeSiteModes } from './sites.js';
 import { primeShutter } from './ui/shutter.js';
 
 const TAG = '[AfterClip]';
@@ -39,7 +39,8 @@ function clipboardAllowed() {
            remoteCopy?: (blob: Blob | Promise<Blob>) => Promise<void> | null,
            otherTab?: ReturnType<typeof import('./tabs.js').createTabLink>,
  *           loadPositions?: () => object, savePositions?: (map: object) => void,
- *           loadSiteModes?: () => object, saveSiteModes?: (modes: object) => void }} deps
+ *           loadSiteModes?: () => object, saveSiteModes?: (modes: object) => void,
+ *           loadCustomSites?: () => string[], saveCustomSites?: (list: string[]) => void }} deps
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
  *   remoteSettings: (iframe) 설정 창을 최상위 프레임에 띄워 달라고 한다 (draft: 입력 중이던 값). 넘겼으면 true, 못 넘겼으면 이 프레임에 띄운다
  *   settingsInFrame: (최상위) 전체 화면인 iframe에 설정 창을 띄우라고 한다. 그 iframe에 스크립트가 있어 넘겼으면 true
@@ -56,9 +57,11 @@ function clipboardAllowed() {
  *   otherTab: (최상위) 마우스가 다른 탭(따로 띄운 창)의 영상 위면 그 탭에 저장·스크린샷을 넘긴다 (tabs.js)
  *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
  *   loadSiteModes/saveSiteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). 켜고 끄기는 바로 반영(setSiteOn), 자동 녹화는 페이지를 새로 불러올 때 시작
+ *   loadCustomSites/saveCustomSites: 사용자가 추가한 사이트 (호스트 패턴 목록, sites.js). saveCustomSites는 siteModes보다 먼저 부른다
  */
 export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadFile, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied, remoteEditor, remoteCopy, otherTab,
-  loadPositions = () => ({}), savePositions = () => {}, loadSiteModes = () => ({}), saveSiteModes = () => {} }) {
+  loadPositions = () => ({}), savePositions = () => {}, loadSiteModes = () => ({}), saveSiteModes = () => {},
+  loadCustomSites = () => [], saveCustomSites = () => {} }) {
   let config = loadConfig();
   let saving = false;
   let positions = loadPositions();
@@ -489,18 +492,23 @@ ${e.message}`, { error: true });
     // 전체 화면이라 최상위 대신 이 iframe에 띄우는 창
     settingsMovable = !!remoteSettings && (!!fs || local);
     const modesBefore = loadSiteModes();
+    const customBefore = normalizeCustomSites(loadCustomSites());
     openSettings({
       config,
       siteModes: modesBefore,
+      customSites: customBefore,
       draft,
-      onSave: (next, siteModes) => {
+      onSave: (next, siteModes, customSites) => {
         const saved = saveConfig(next);
         const restarted = applyConfig(saved);
-        const before = normalizeSiteModes(modesBefore);
-        const after = normalizeSiteModes(siteModes);
-        const sitesChanged = JSON.stringify(after) !== JSON.stringify(before);
+        const custom = normalizeCustomSites(customSites);
+        const customChanged = JSON.stringify(custom) !== JSON.stringify(customBefore);
+        if (customChanged) saveCustomSites(custom);
+        const before = normalizeSiteModes(modesBefore, customBefore);
+        const after = normalizeSiteModes(siteModes, custom);
+        const sitesChanged = customChanged || JSON.stringify(after) !== JSON.stringify(before);
         if (sitesChanged) saveSiteModes(after);
-        console.log(TAG, '설정 저장', saved, sitesChanged ? { siteModes: after } : '');
+        console.log(TAG, '설정 저장', saved, sitesChanged ? { siteModes: after, customSites: custom } : '');
         // 켜고 끄기는 바로 반영된다 (main.js가 siteModes 변화를 듣는다). 자동으로 바꾼 사이트는 지금 녹화를 켜지 않는다
         const autoLater = Object.keys(after).some((id) => after[id] === 'auto' && before[id] !== 'auto');
         toast(`${restarted ? '설정을 저장함. 녹화를 다시 시작함' : '설정을 저장함'}${autoLater ? '\n자동 녹화는 페이지를 새로 불러온 뒤부터 시작됨' : ''}`);

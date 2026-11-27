@@ -2,7 +2,7 @@ import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, autoBitr
 import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
-import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, normalizeSiteModes, siteOf } from '../sites.js';
+import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, hostPattern, normalizeCustomSites, normalizeSiteModes, siteCovering, siteOf } from '../sites.js';
 
 /**
  * 설정 창. 화면 가운데에 뜨고, 저장하면 onSave(새 설정)를 부른다.
@@ -11,7 +11,7 @@ import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, normalizeSiteMo
 const CSS = `
   .back { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center;
           justify-content: center; font: 13px/1.5 system-ui, sans-serif; color: #eee; }
-  .box { background: #1e1f22; border-radius: 10px; width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column;
+  .box { background: #1e1f22; border-radius: 10px; width: min(560px, calc(100vw - 32px)); display: flex; flex-direction: column;
          max-height: calc(100vh - 32px); overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,.5); box-sizing: border-box; }
   .box:focus { outline: none; }
   h2 { font-size: 16px; margin: 0; padding: 16px 20px 10px; font-weight: 600; }
@@ -43,12 +43,18 @@ const CSS = `
   button.secondary { background: rgba(255,255,255,.14); }
   h3 { font-size: 13px; font-weight: 600; color: #ccc; margin: 16px 0 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   h3 .hint { font-weight: 400; }
-  .sites { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
-  .sites label { display: flex; gap: 6px; align-items: center; justify-content: space-between; min-width: 0; color: #ddd; }
-  .sites label.off span { color: #888; }
+  /* 사이트 한 줄: 이름 · 동작 · 지우기 칸. 기본 사이트도 지우기 칸을 비워 두어 추가한 사이트와 열이 맞는다 */
+  .sites { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+  .sites label { display: grid; grid-template-columns: minmax(0, 1fr) 100px 22px; gap: 4px; align-items: center; min-width: 0; color: #ddd; }
+  .sites label.off .name { color: #888; }
   .sites label.here { font-weight: 600; }
-  .sites span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sites select { flex: none; padding: 1px 4px; font-weight: 400; }
+  .sites .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sites select { width: 100%; padding: 1px 4px; font-weight: 400; }
+  .sites button.del { align-self: stretch; padding: 0; line-height: 1; font-weight: 400; }
+  .add { display: flex; gap: 6px; margin: 10px 0 0; }
+  .add input { flex: 1; min-width: 0; }
+  .add button { flex: none; }
+  .add-hint { font-size: 12px; color: #fc6; margin: 4px 0 0; }
 `;
 
 const sideLabel = (s) => `${s}p`;
@@ -61,7 +67,7 @@ export const isSettingsOpen = () => !!open;
 
 /**
  * 떠 있는 창에 입력 중인 값 (저장하지 않은 것 포함). 다른 프레임에 창을 옮겨 띄울 때 openSettings의 draft로 넘긴다.
- * @returns {{ values: object, siteModes: object, tab: number } | null}
+ * @returns {{ values: object, siteModes: object, customSites: string[], tab: number } | null}
  */
 export const settingsDraft = () => open?.draft() ?? null;
 
@@ -78,19 +84,27 @@ function cleanDraft(draft) {
   if (!SHORT_SIDES.includes(values.outputShortSide)) delete values.outputShortSide;
   if (!['save', 'edit'].includes(values.saveHotkeyAction)) delete values.saveHotkeyAction;
   const tab = Number.isInteger(draft.tab) ? draft.tab : 0;
-  return { values, siteModes: draft.siteModes && typeof draft.siteModes === 'object' ? draft.siteModes : null, tab };
+  return {
+    values,
+    siteModes: draft.siteModes && typeof draft.siteModes === 'object' ? draft.siteModes : null,
+    customSites: Array.isArray(draft.customSites) ? normalizeCustomSites(draft.customSites) : null,
+    tab,
+  };
 }
 
 /**
- * @param {{ config: object, siteModes?: object, draft?: object, onSave: (next: object, siteModes: object) => void }} opts
+ * @param {{ config: object, siteModes?: object, customSites?: string[], draft?: object,
+ *           onSave: (next: object, siteModes: object, customSites: string[]) => void }} opts
  *   siteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). onSave에 모든 사이트의 새 동작을 넘긴다
+ *   customSites: 사용자가 추가한 사이트 (호스트 패턴 목록). 창에서 추가·삭제하고 onSave에 새 목록을 넘긴다
  *   draft: settingsDraft()로 받은 입력 중인 값. 있으면 그 값과 탭으로 연다 (저장은 여전히 눌러야 한다)
  */
-export function openSettings({ config: saved, siteModes: savedModes = {}, draft: rawDraft, onSave }) {
+export function openSettings({ config: saved, siteModes: savedModes = {}, customSites: savedCustom = [], draft: rawDraft, onSave }) {
   if (open) return open.focus();
   const draft = cleanDraft(rawDraft);
   const config = draft ? { ...saved, ...draft.values } : saved; // 칸의 처음 값
   const siteModes = draft?.siteModes ?? savedModes;
+  const customStart = draft?.customSites ?? normalizeCustomSites(savedCustom);
   const layer = createLayer('afterclip-settings', { hostCss: 'inset:0;', css: CSS, isolate: true });
 
   const seconds = el('input', { type: 'number', min: MIN_BUFFER_SECONDS, max: MAX_BUFFER_SECONDS, step: 5, value: config.bufferSeconds });
@@ -125,20 +139,77 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, draft:
   saveSwap.addEventListener('change', refreshSwap);
   refreshSwap();
 
-  // 사이트별 동작 (사용 안 함·수동·자동). 이 창을 띄운 페이지의 사이트는 굵게 표시한다
-  const here = siteOf(location.hostname)?.id;
-  const modes = normalizeSiteModes(siteModes);
-  const siteBoxes = SITES.map((site) => {
+  // 사이트별 동작 (사용 안 함·수동·자동). 이 창을 띄운 페이지의 사이트는 굵게 표시한다.
+  // 기본 사이트 뒤에 사용자가 추가한 사이트를 두고, 그것만 지울 수 있다 (저장을 눌러야 반영)
+  const modes = normalizeSiteModes(siteModes, customStart);
+  const siteGrid = el('div', { className: 'sites' });
+  const siteBox = (site, mode) => {
     const box = el('select', {}, ...SITE_MODES.map((m) => el('option', { value: m, textContent: SITE_MODE_LABELS[m] })));
-    box.value = modes[site.id];
-    const label = el('label', { title: `${site.name}\n${site.hosts.join(', ')}` },
-      el('span', { textContent: site.id === here ? `${site.name} (이 사이트)` : site.name }), box);
-    label.classList.toggle('here', site.id === here);
+    box.value = mode;
+    const name = el('span', { className: 'name' });
+    const del = site.custom
+      ? el('button', { className: 'secondary del', type: 'button', textContent: '×', title: `${site.name} 지우기` })
+      : null;
+    const label = el('label', { title: `${site.name}\n${site.hosts.join(', ')}` }, name, box, del ?? el('span'));
     const paint = () => label.classList.toggle('off', box.value === 'off');
     box.addEventListener('change', paint);
     paint();
-    return { site, box, paint, label };
+    const s = { site, box, paint, label, name };
+    del?.addEventListener('click', (e) => {
+      e.preventDefault();
+      siteBoxes.splice(siteBoxes.indexOf(s), 1);
+      renderSites();
+    });
+    return s;
+  };
+  const siteBoxes = [
+    ...SITES.map((site) => siteBox(site, modes[site.id])),
+    ...customStart.map((p) => siteBox({ id: `custom:${p}`, name: p, hosts: [p], custom: true }, modes[`custom:${p}`])),
+  ];
+  const customList = () => siteBoxes.filter((s) => s.site.custom).map((s) => s.site.name);
+
+  // 사이트 추가: 주소나 호스트('*.example.com'은 하위 도메인 포함). 이 페이지가 어느 사이트에도 없으면 바로 넣는 버튼을 띄운다
+  const hostHere = location.hostname;
+  const addInput = el('input', { type: 'text', placeholder: '예: example.com, *.example.com', spellcheck: false });
+  const addHint = el('p', { className: 'add-hint' });
+  addHint.hidden = true;
+  const addHere = el('button', { className: 'secondary', type: 'button' });
+  const addSite = (raw) => {
+    const p = hostPattern(raw);
+    const fail = (text) => {
+      addHint.textContent = text;
+      addHint.hidden = false;
+    };
+    if (!p) return fail('호스트로 볼 수 없는 주소입니다');
+    const has = siteCovering(p, customList());
+    if (has) return fail(`이미 목록에 있습니다: ${has.name}`);
+    siteBoxes.push(siteBox({ id: `custom:${p}`, name: p, hosts: [p], custom: true }, DEFAULT_SITE_MODE));
+    addInput.value = '';
+    renderSites();
+  };
+  addInput.addEventListener('input', () => (addHint.hidden = true));
+  addInput.addEventListener('keydown', (e) => {
+    if (e.code !== 'Enter') return;
+    e.preventDefault();
+    e.stopPropagation(); // 창의 Enter(저장)로 이어지지 않게
+    addSite(addInput.value);
   });
+  addHere.addEventListener('click', () => addSite(hostHere));
+  const addRow = el('div', { className: 'add' }, addInput,
+    el('button', { className: 'secondary', type: 'button', textContent: '사이트 추가', onclick: () => addSite(addInput.value) }), addHere);
+  function renderSites() {
+    const here = siteOf(hostHere, customList())?.id;
+    for (const s of siteBoxes) {
+      s.name.textContent = s.site.id === here ? `${s.site.name} (이 사이트)` : s.site.name;
+      s.label.classList.toggle('here', s.site.id === here);
+    }
+    siteGrid.replaceChildren(...siteBoxes.map((s) => s.label));
+    // 이 페이지 호스트가 주소로 쓸 수 있고 아직 어느 사이트에도 없을 때만
+    addHere.textContent = `이 사이트 (${hostHere})`;
+    addHere.hidden = !!here || !hostPattern(hostHere);
+    addHint.hidden = true;
+  }
+  renderSites();
 
   // 해상도에 따른 비트레이트와 예상 버퍼 크기 안내 (가로 16:9 영상 기준)
   const refreshHints = () => {
@@ -184,7 +255,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, draft:
   const save = () => {
     const next = collect();
     close();
-    onSave(next, collectSites());
+    onSave(next, collectSites(), customList());
   };
   const hint = (text) => el('div', { className: 'hint', textContent: text });
   const note = (text) => el('p', { className: 'note', textContent: text });
@@ -196,8 +267,10 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, draft:
       content: [
         row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 눌러야 보임`)),
         el('h3', {}, '사이트별 동작', el('span', { className: 'hint', textContent: '수동: 시작 버튼으로 녹화 · 자동: 재생하면 바로 녹화' })),
-        el('div', { className: 'sites' }, ...siteBoxes.map((s) => s.label)),
-        note('사용 안 함으로 둔 사이트에서는 녹화·버튼·단축키가 동작하지 않습니다 (저장하면 바로 반영). 자동으로 바꾼 사이트는 페이지를 새로 불러온 뒤부터 자동으로 녹화합니다.'),
+        siteGrid,
+        addRow,
+        addHint,
+        note('사용 안 함으로 둔 사이트에서는 녹화·버튼·단축키가 동작하지 않습니다. 목록에 없는 사이트는 주소를 넣어 추가합니다 (저장하면 바로 반영). 자동으로 바꾼 사이트는 페이지를 새로 불러온 뒤부터 자동으로 녹화합니다.'),
       ],
       reset() {
         overlay.checked = DEFAULTS.showOverlay;
@@ -311,7 +384,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, draft:
   open = {
     focus: () => { if (!box.contains(layer.root.activeElement)) box.focus({ preventScroll: true }); },
     close,
-    draft: () => ({ values: collect(), siteModes: collectSites(), tab: current }),
+    draft: () => ({ values: collect(), siteModes: collectSites(), customSites: customList(), tab: current }),
   };
 }
 

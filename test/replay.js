@@ -249,6 +249,8 @@ $('start').onclick = async () => {
           // 사이트별 동작도 localStorage에 (실제 스크립트는 GM 저장소 siteModes. 시험 페이지는 mode 파라미터를 따름)
           loadSiteModes: () => JSON.parse(localStorage.getItem('rr-siteModes') ?? '{}'),
           saveSiteModes: (modes) => localStorage.setItem('rr-siteModes', JSON.stringify(modes)),
+          loadCustomSites: () => JSON.parse(localStorage.getItem('rr-customSites') ?? '[]'),
+          saveCustomSites: (list) => localStorage.setItem('rr-customSites', JSON.stringify(list)),
           onSaved: ({ info, snapshot, mp4 }) => {
             window.__result = { info, snapshot, mp4, sourceTime: video.currentTime };
             $('log').textContent = '';

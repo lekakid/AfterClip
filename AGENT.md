@@ -6,7 +6,7 @@
 ## 규칙
 
 - 응답, 코드 주석, 화면 문구, 커밋 메시지는 한국어로 쓴다.
-- UI 라이브러리는 쓰지 않는다. 외부 의존성은 Mediabunny만 쓴다 (추가하려면 먼저 묻는다).
+- UI 라이브러리는 쓰지 않는다. 외부 의존성은 Mediabunny만 쓴다 (추가하려면 먼저 묻는다). 개발 도구(`devDependencies`)는 Vite·vite-plugin-monkey와 시험용 `puppeteer-core`.
 - 기능을 고친 뒤에는 `test/replay.html`로 재현·검증하고, 수치(길이, 빈 구간, 삐 소리 간격)로 확인한다.
 - **Claude 앱(데스크톱)의 브라우저 창에서는 시험하지 않는다.** 시험은 모두 설치된 Chrome·Firefox를 `puppeteer-core`로 띄워 직접 잰다 띄우는 방법은 아래 "실제 브라우저 시험 (Firefox·Chrome)" 절과 "Tampermonkey 실제 환경 시험" 절에 있다.
 - 커밋과 푸시는 요청받았을 때만 한다.
@@ -111,38 +111,43 @@ MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 
 
 - 공통
   - Firefox·Chrome 동작은 사용자에게 수치를 부탁하지 않고 직접 잰다
-  - `puppeteer-core`는 프로젝트 의존성에 넣지 않고, 아래 "Tampermonkey 실제 환경 시험"의 `tools\`에 설치된 것을 쓴다. scratchpad에서 짠 스크립트는 `createRequire('C:/Users/Home/.replayrecorder-profiles/tools/')('puppeteer-core')`로 불러온다
+  - `puppeteer-core`는 이 저장소의 `devDependencies`다. scratchpad에서 짠 스크립트는 `createRequire('C:/Users/Home/Documents/Repository/50_Userscript/AfterClip/')('puppeteer-core')`로 불러오고, 도구는 `tools/browser/*.mjs`를 절대 경로(`pathToFileURL`)로 import한다
   - 실행 전 개발 서버(3100)가 켜져 있어야 하고, 시험 중에는 띄운 창이 가려지지 않아야 한다
   - 시험 중 상태(`#status`)를 주기적으로 출력하고, 진행이 멈추면 스스로 끝내게 짠다
   - 사용자의 Firefox(`-P develop`)는 건드리지 않는다. 남은 프로세스를 정리할 때 시험용으로 띄운 프로필 것만 본다
-  - 창은 **오른쪽 모니터(DISPLAY1, x=1920~3839, 1920×1080)** 에 띄우고, 띄운 뒤 `screenX`가 1920인지 확인한다. 주 모니터(DISPLAY2, x=0)는 사용자가 쓴다. `tools\` 스크립트도 이 위치로 띄운다
+  - 창은 **오른쪽 모니터(DISPLAY1, x=1920~3839, 1920×1080)** 에 띄우고, 띄운 뒤 `screenX`가 1920인지 확인한다. 주 모니터(DISPLAY2, x=0)는 사용자가 쓴다. `tools/browser/` 스크립트도 이 위치로 띄운다
 - Firefox (WebDriver BiDi)
   - Firefox 동작(싱크, fps, 소리 파이프라인)을 잴 때 쓴다
   - `puppeteer.launch({ browser: 'firefox', executablePath: 'C:\\Program Files\\Mozilla Firefox\\firefox.exe', headless: false, userDataDir, defaultViewport: null, extraPrefsFirefox: { 'media.autoplay.default': 0, 'media.autoplay.blocking_policy': 0 } })` (Firefox 160. `extraPrefsFirefox`는 자동 재생 허용)
   - 창 위치 실행 옵션이 없으므로, 새 프로필 폴더에 `xulstore.json`을 `{"chrome://browser/content/browser.xhtml":{"main-window":{"screenX":"1920","screenY":"0","width":"1600","height":"1000","sizemode":"normal"}}}`로 써 두고 `userDataDir`로 넘긴다
-  - **`puppeteer.launch`로 띄운 Firefox는 `requestFullscreen()`이 거부된다** (`document.hasFocus()`가 false. OS 전경 창으로 올리거나 `focusmanager.testmode`를 꺼도 같음). 전체 화면 시험은 `tools\firefox.mjs`의 `start()`·`connect()`로 전용 프로필에서 하고, 버튼을 붙여 `click()`으로 요청한다 (Chrome은 `page.bringToFront()` 뒤 같은 방법으로 됨). CDP·BiDi의 Escape 입력은 전체 화면을 풀지 못하므로 해제는 `document.exitFullscreen()`으로 재현한다
+  - **`puppeteer.launch`로 띄운 Firefox는 `requestFullscreen()`이 거부된다** (`document.hasFocus()`가 false. OS 전경 창으로 올리거나 `focusmanager.testmode`를 꺼도 같음). 전체 화면 시험은 `tools/browser/firefox.mjs`의 `start()`·`connect()`로 전용 프로필에서 하고, 버튼을 붙여 `click()`으로 요청한다 (Chrome은 `page.bringToFront()` 뒤 같은 방법으로 됨). CDP·BiDi의 Escape 입력은 전체 화면을 풀지 못하므로 해제는 `document.exitFullscreen()`으로 재현한다
 - Chrome
   - Chrome 동작(기본 소리 파이프라인, 길이·빈 구간·삐 소리 간격, 실제 전체 화면, `framerate` 관련 비트레이트)을 잴 때 쓴다
   - `puppeteer.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: false, defaultViewport: null, args })`, `args`에 `--autoplay-policy=no-user-gesture-required --window-position=1920,0 --window-size=1600,1000`
 
 ### Tampermonkey 실제 환경 시험 (Chrome·Firefox 전용 프로필)
 
-빌드한 유저스크립트를 실제 사이트에서 Tampermonkey로 돌려 볼 때 쓴다. 프로젝트 밖 고정 폴더 `C:\Users\Home\.replayrecorder-profiles\`에 있다 (프로젝트 의존성 아님). 개발 서버(3100)가 켜져 있어야 스크립트를 설치할 수 있다.
+빌드한 유저스크립트를 실제 사이트에서 Tampermonkey로 돌려 볼 때 쓴다. 도구 스크립트는 저장소의 `tools/browser/`에, 프로필(브라우저 데이터)은 용량이 커서 저장소 밖 `C:\Users\Home\.browser-test-profiles\afterclip\`에 둔다 (`profiles.mjs`의 `ROOT`, 환경 변수 `AFTERCLIP_PROFILES`로 바꿀 수 있다). `.browser-test-profiles\`는 ArcaHoloAssistant 시험 프로필 `arcaholoassistant\`도 함께 담는다 (그 도구는 그 저장소의 `tools/browser/`, 포트 9335·9336이라 같이 떠 있어도 된다). 개발 서버(3100)가 켜져 있어야 스크립트를 설치할 수 있다. 명령은 저장소 루트에서 `node tools/browser/<스크립트>` 또는 `npm run browser:chrome|firefox|install|check|stop -- <인자>`로 실행한다.
 
-- `chrome\`, `firefox\`: 전용 프로필. 둘 다 Tampermonkey가 설치돼 있다. Tampermonkey 설치(Chrome 웹 스토어 "Chrome에 추가", 확장 세부정보 "사용자 스크립트 허용", Firefox AMO "Firefox에 추가")는 사용자가 직접 눌렀고 프로필에 남는다. 프로필을 지우면 다시 사용자에게 부탁해야 한다. Firefox 프로필의 `user.js`(자동 재생 허용 등)와 `xulstore.json`(창 위치)은 `firefox.mjs`가 띄울 때마다 다시 쓴다
-- `tools\`: `puppeteer-core`와 스크립트. `tools` 폴더에서 실행한다
-  - `node chrome.mjs start [url...]` / `status` / `stop`: chrome.exe를 직접 띄우고 디버그 포트 9333으로 연결한다 (puppeteer.launch의 기본 옵션 `--disable-extensions`가 확장을 끄기 때문)
-  - `node firefox.mjs start [url...]` / `status` / `stop` / `restart`: firefox.exe(`-no-remote -profile`)를 직접 띄우고 WebDriver BiDi 포트 9334로 연결한다. `stop`은 명령줄에 이 프로필 경로가 있는 프로세스만 끝낸다
-  - `node install-script.mjs [--firefox] [--dev] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼까지 누름, 사용자 확인 불필요). 기본은 디버그 빌드. 빌드한 뒤 다시 실행한다. 배포 빌드는 `http://localhost:3100/dist/AfterClip.user.js`, `--dev`는 개발 서버 설치본(버전 `….0`)
+- 프로필 `afterclip\chrome\`, `afterclip\firefox\`: 전용 프로필. 둘 다 Tampermonkey가 설치돼 있다. Tampermonkey 설치(Chrome 웹 스토어 "Chrome에 추가", 확장 세부정보 "사용자 스크립트 허용", Firefox AMO "Firefox에 추가")는 사용자가 직접 눌렀고 프로필에 남는다. 프로필을 지우면 다시 사용자에게 부탁해야 한다. Firefox 프로필의 `user.js`(자동 재생 허용 등)와 `xulstore.json`(창 위치)은 `firefox.mjs`가 띄울 때마다 다시 쓴다
+- `tools/browser/` 스크립트
+  - `node tools/browser/chrome.mjs start [url...]` / `status` / `stop`: chrome.exe를 직접 띄우고 디버그 포트 9333으로 연결한다 (puppeteer.launch의 기본 옵션 `--disable-extensions`가 확장을 끄기 때문)
+  - `node tools/browser/firefox.mjs start [url...]` / `status` / `stop` / `restart`: firefox.exe(`-no-remote -profile`)를 직접 띄우고 WebDriver BiDi 포트 9334로 연결한다. `stop`은 명령줄에 이 프로필 경로가 있는 프로세스만 끝낸다
+  - `node tools/browser/stop.mjs [--chrome | --firefox]`: 시험 브라우저를 닫는다 (기본은 둘 다, 꺼져 있으면 건너뜀)
+  - `node tools/browser/install-script.mjs [--firefox] [--dev] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼까지 누름, 사용자 확인 불필요). 기본은 디버그 빌드. 빌드한 뒤 다시 실행한다. 배포 빌드는 `http://localhost:3100/dist/AfterClip.user.js`, `--dev`는 개발 서버 설치본(버전 `….0`)
   - 개발 서버 설치본이 https 사이트에서 `127.0.0.1`을 부르므로 시험 프로필은 로컬 네트워크 접근 검사를 끈다 (`chrome.mjs` `--disable-features=LocalNetworkAccessChecks`, `firefox.mjs` `network.lna.*`)
-  - `node check-site.mjs [--firefox] [--keep] [url] [초]`: 지원 사이트를 열어 `[AfterClip]` 콘솔 로그와 video 상태를 출력한다. 끝나면 탭을 닫는다 (`--keep`이면 남김)
-  - `node check-embed-shot.mjs`: `test/embed.html`(Chrome)에서 YouTube iframe 영상 위 스크린샷 버튼과 iframe 초점 Ctrl+C가 클립보드에 이미지를 넣는지 본다 (iframe은 `clipboard-write`가 막혀 최상위가 대신 씀)
-  - `node check-embed.mjs [--firefox] [녹화초]`: `test/embed.html`(지원 사이트가 아닌 최상위 localhost + YouTube iframe)을 열고, 최상위에 포커스를 두고 마우스는 iframe 위에서 Ctrl+S → iframe 녹화본이 최상위로 넘어와 내려받아지는지 본다. 파일은 `downloads\chrome\`·`downloads\firefox\`에 생긴다 (Chrome은 CDP로, Firefox는 프로필 설정으로 폴더를 정함). 녹화가 이미 돌고 있어야 한다: 프로필의 YouTube 동작이 수동이면 영상 위 녹화 시작 버튼을 먼저 누른다
-- 시험 스크립트는 `connect()`로 연결하고, **오류가 나도 `browser.disconnect()`를 부르도록 try/finally**로 감싼다 (`firefox.mjs`에는 `withBrowser(fn)`). 출력을 `| head`로 자르면 쓰기 오류로 죽어 끊지 못하므로 `process.stdout.on('error', () => {})`를 둔다. Firefox BiDi는 세션을 하나만 열고, 끊지 않고 죽은 스크립트의 세션은 Firefox를 다시 띄울 때까지 남아 다음 연결이 "Maximum number of active sessions"로 막힌다 → `node firefox.mjs restart`
+  - `node tools/browser/check-site.mjs [--firefox] [--keep] [url] [초]`: 지원 사이트를 열어 `[AfterClip]` 콘솔 로그와 video 상태를 출력한다. 끝나면 연 탭을 치운다 (`--keep`이면 남김)
+  - `node tools/browser/check-embed-shot.mjs`: `test/embed.html`(Chrome)에서 YouTube iframe 영상 위 스크린샷 버튼과 iframe 초점 Ctrl+C가 클립보드에 이미지를 넣는지 본다 (iframe은 `clipboard-write`가 막혀 최상위가 대신 씀)
+  - `node tools/browser/check-embed.mjs [--firefox] [녹화초]`: `test/embed.html`(지원 사이트가 아닌 최상위 localhost + YouTube iframe)을 열고, 최상위에 포커스를 두고 마우스는 iframe 위에서 Ctrl+S → iframe 녹화본이 최상위로 넘어와 내려받아지는지 본다. 파일은 `afterclip\downloads\chrome\`·`afterclip\downloads\firefox\`에 생긴다 (Chrome은 CDP로, Firefox는 프로필 설정으로 폴더를 정함). 녹화가 이미 돌고 있어야 한다: 프로필의 YouTube 동작이 수동이면 영상 위 녹화 시작 버튼을 먼저 누른다
+- 시험 스크립트는 `withBrowser(async (browser) => { … })`(`chrome.mjs`·`firefox.mjs`)로 붙는다. `connect()`를 직접 쓰면 **오류가 나도 `browser.disconnect()`를 부르도록 try/finally**로 감싼다. 출력을 `| head`로 자르면 쓰기 오류로 죽어 끊지 못하므로 `process.stdout.on('error', () => {})`를 둔다. Firefox BiDi는 세션을 하나만 열고, 끊지 않고 죽은 스크립트의 세션은 Firefox를 다시 띄울 때까지 남아 다음 연결이 "Maximum number of active sessions"로 막힌다 → `node tools/browser/firefox.mjs restart`
+- 탭은 `browser.newPage()` 대신 `profiles.mjs`의 `openPage(browser)`로 얻고, 다 쓰면 `releasePage(browser, page)`로 치운다. 브라우저를 띄울 때 생긴 빈 탭을 시험 탭으로 쓰고, 마지막 탭은 닫지 않고 빈 탭으로 되돌린다 (빈 탭만 남은 창이 따로 남지 않게. ArcaHoloAssistant `tools/browser/`와 같은 방식)
+- **시험 스크립트는 브라우저를 닫지 않는다. 닫을지는 에이전트가 턴이 끝날 때 정한다.** 사용자가 화면 확인·조작으로 거들어야 할 때 창이 닫히면 안 되기 때문이다
+  - `.claude/settings.json`의 Stop 훅(`tools/browser/turn-end.mjs`)이 턴 끝에 시험 브라우저(9333·9334)가 떠 있으면 한 번 종료를 막고 알린다. 꺼져 있으면 아무것도 하지 않는다
+  - 사용자가 거들어야 하면(화면을 보거나 조작해 달라고 함, 띄워 두라고 함 등) 그대로 두고 그 이유를 응답에 적는다. 그 밖에는 `node tools/browser/stop.mjs`로 닫는다
 - Firefox BiDi로 확장 페이지(`moz-extension://…`, Tampermonkey 설치 창)에서 스크립트를 실행하려면 환경 변수 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`로 띄워야 한다 (Firefox 160. 없으면 "System access is required"). `firefox.mjs`가 넣어 띄운다. 확장 페이지 주소는 `about:blank`로 알려질 때가 있어 탭 안의 `location.href`로 찾는다
-- **Firefox BiDi 입력(`page.mouse`·`page.keyboard`)은 Fission이 켜져 있으면 교차 출처 iframe에 닿지 않는다** (이벤트가 최상위 문서에만 옴). iframe 영상 위 버튼·단축키(마우스가 영상 위여야 함)를 시험할 때는 `RR_NO_FISSION=1 node firefox.mjs restart`로 시험 프로필의 Fission을 끄고, 끝나면 `node firefox.mjs restart`로 되돌린다. `check-embed.mjs --firefox`도 이렇게 띄워야 한다
+- **Firefox BiDi 입력(`page.mouse`·`page.keyboard`)은 Fission이 켜져 있으면 교차 출처 iframe에 닿지 않는다** (이벤트가 최상위 문서에만 옴). iframe 영상 위 버튼·단축키(마우스가 영상 위여야 함)를 시험할 때는 `RR_NO_FISSION=1 node tools/browser/firefox.mjs restart`로 시험 프로필의 Fission을 끄고, 끝나면 `node tools/browser/firefox.mjs restart`로 되돌린다. `check-embed.mjs --firefox`도 이렇게 띄워야 한다
 - **puppeteer의 Firefox BiDi `evaluate`·`$eval`은 사용자 활성화를 준다** (부를 때마다 `navigator.userActivation`이 켜짐). 자동 재생 정책(사용자 동작 전 AudioContext 정지)을 시험할 때는 `evaluateOnNewDocument`로 페이지 안에서 진행하고 콘솔로만 읽는다. Firefox의 `media.autoplay.block-webaudio`는 `media.autoplay.default`가 0(모두 허용)이면 적용되지 않는다 → 1(Firefox 기본, 소리 있는 자동 재생 차단)
-- `tools\meter.ps1 -Seconds 20 -IntervalMs 500`: Windows 소리 세션별 출력 피크 (`시각 pid:피크`). 페이지 소리 크기 비교에 쓴다. Firefox는 메인 프로세스 pid로 나오고, 사용자의 다른 프로그램 소리도 섞이므로 pid로 걸러 본다
+- `tools/browser/meter.ps1 -Seconds 20 -IntervalMs 500`: Windows 소리 세션별 출력 피크 (`시각 pid:피크`). 페이지 소리 크기 비교에 쓴다. Firefox는 메인 프로세스 pid로 나오고, 사용자의 다른 프로그램 소리도 섞이므로 pid로 걸러 본다
 - 사용자가 창을 함께 조작하면 오류 원인을 잘못 짚기 쉽다. 오류가 사람 조작과 겹칠 수 있으면 조작하지 말아 달라고 부탁하고 다시 잰다
 - Chrome Tampermonkey(MV3)는 서비스 워커가 유휴·종료 상태이면 첫 탐색을 가로채지 못해 스크립트 글자가 그대로 뜰 때가 있다 → `install-script.mjs`가 다시 연다
 - 개발 서버가 `dist/*.user.js`를 손대지 않고 내준다 (`vite.config.js`의 `distUserScripts`). Vite 기본 처리로는 코드에서 받을 때 소스맵이 덧붙는다

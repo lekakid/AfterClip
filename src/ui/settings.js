@@ -31,7 +31,10 @@ const CSS = `
   .hint.warn { color: #fc6; }
   input, select { font: inherit; color: #eee; background: #2b2d31; border: 1px solid #444; border-radius: 4px;
                   padding: 4px 6px; box-sizing: border-box; }
-  input[type=number] { width: 100px; }
+  /* 줄의 입력 칸은 칸을 꽉 채우지 않고 왼쪽에 둔다. 숫자·선택·단축키 칸은 같은 너비(150px)에서 시작하고 긴 선택지만 넓어진다 */
+  .row > input, .row > select, .row > .hk, .row > label { justify-self: start; }
+  .row > input[type=number] { width: 150px; }
+  .row > select { min-width: 150px; }
   input:focus, select:focus { outline: 2px solid #3a6ff7; outline-offset: -1px; }
   .hk { display: flex; gap: 6px; }
   .hk input { width: 150px; cursor: pointer; }

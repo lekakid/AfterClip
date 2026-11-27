@@ -4,6 +4,7 @@ import { createApp } from './app.js';
 import { downloadFile } from './exporter.js';
 import { createFrameBridge, createTopBridge } from './frames.js';
 import { ReplayManager } from './manager.js';
+import { createTabLink } from './tabs.js';
 import { normalizeSiteModes, siteModeOf, siteOf } from './sites.js';
 
 const TAG = '[AfterClip]';
@@ -61,6 +62,22 @@ function start(onLoad = true) {
     : null;
   // iframe은 최상위에 저장을 맡긴다 (frames.js 참고). 최상위와 연결되지 않았으면 직접 저장한다
   let frameBridge = null;
+  // 다른 탭(따로 띄운 창)의 영상을 저장·스크린샷 단축키로 다룬다 (tabs.js). 최상위끼리만 주고받는다
+  const otherTab = IS_TOP && typeof GM_addValueChangeListener === 'function'
+    ? createTabLink({
+      load: () => GM_getValue('videoTabs', {}),
+      store: (map) => GM_setValue('videoTabs', map),
+      listen: (fn) => GM_addValueChangeListener('videoTabs', (_name, _old, value) => fn(value)),
+      sendCommand: (msg) => GM_setValue('tabCommand', msg),
+      listenCommand: (fn) => GM_addValueChangeListener('tabCommand', (_name, _old, value) => fn(value)),
+      sendShot: (msg) => GM_setValue('tabShot', msg),
+      listenShot: (fn) => GM_addValueChangeListener('tabShot', (_name, _old, value) => fn(value)),
+      isRecording: () => manager.recording || !!topBridge?.recording(),
+      hover: () => app?.hoverState() ?? { save: false, shot: false },
+      onSave: () => app.remoteSave(),
+      onShot: () => app.remoteShot(),
+    })
+    : null;
   const frameDownload = (data, name) => frameBridge?.sendFile(data, name) || downloadFile(data, name);
   app = createApp({
     manager,
@@ -79,6 +96,7 @@ function start(onLoad = true) {
     delegateHovered: topBridge?.delegateHovered,
     shotHovered: topBridge?.shotHovered,
     shotCopied: topBridge?.shotCopied,
+    otherTab,
     // 영상 위 버튼 줄 위치: 사이트(프레임의 호스트)별
     loadPositions: () => GM_getValue('overlayPositions', {}),
     savePositions: (map) => GM_setValue('overlayPositions', map),

@@ -243,10 +243,10 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, draft:
     {
       name: '단축키',
       content: [
-        row('녹화 저장', saveKey.box, saveKey.hint, hint('녹화 중인 영상 위에서만')),
+        row('녹화 저장', saveKey.box, saveKey.hint, hint('녹화 중인 영상 위에서만 (다른 창의 영상도)')),
         row('저장 단축키 동작', saveAction),
         row('녹화 시작/중단', recKey.box, recKey.hint, hint('마우스 아래 영상. 중단해도 남은 녹화는 버튼으로 저장')),
-        row('스크린샷', shotKey.box, shotKey.hint, hint('항상 클립보드에 복사')),
+        row('스크린샷', shotKey.box, shotKey.hint, hint('항상 클립보드에 복사 (다른 창의 영상도)')),
         note('단축키는 마우스가 영상 위에 있을 때만 동작합니다. 같은 조합은 두 곳에 쓸 수 없습니다.'),
       ],
       reset() {

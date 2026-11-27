@@ -405,6 +405,8 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
   return {
     hovered: (kind = 'save') => !!pick({ hovered: true, recording: kind === 'save' }),
     delegate: (kind) => send(kind, pick()),
+    /** 녹화 중인 iframe이 있는지 */
+    recording: () => !!pick(),
     delegateHovered: (kind) => send(kind, pick({ hovered: true, recording: kind === 'save' })),
     /** 마우스 아래 iframe 영상의 지금 화면 PNG를 받는다. 그런 iframe이 없으면 null */
     shotHovered() {

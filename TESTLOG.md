@@ -2,6 +2,21 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-28 다른 창의 영상 스크린샷 단축키 (Chrome 158 Tampermonkey 시험 프로필, 개발 서버 설치본)
+- 창 A `test/embed.html`(YouTube iframe 1280x720, 녹화 안 함) + 창 B `test/blank.html`, 키는 B에 CDP로, 커서는 실제 커서
+- 커서를 A 영상 위로 옮기고 B에서 Ctrl+C → B가 가로채고 A의 iframe PNG(1280x720, 613KB)가 클립보드에 들어감
+- 커서를 B 안에 두면 가로채지 않음 (클립보드 그대로), B에서 글자를 선택해 두었으면 글자 복사
+- 같은 빌드로 다른 창 저장 단축키 다시 확인: MP4 내려받음
+
+## 2026-11-28 다른 창의 영상을 저장 단축키로 저장 (Chrome 158 Tampermonkey 시험 프로필, 개발 서버 설치본)
+- 창 A `test/embed.html`(YouTube iframe 녹화, 오른쪽 모니터 왼쪽 절반) + 창 B `localhost:3100/`(지원 사이트 아님, 오른쪽 절반), 키는 B에 CDP로, 커서는 실제 커서(`SetCursorPos`)
+- 초점 없는 창도 실제 커서 이동을 받음 (A에 pointermove 6번)
+- 커서를 A 영상 위에 두고 B에서 Ctrl+S → B가 가로채고(`defaultPrevented` true) A가 iframe에 넘겨 1.5초 뒤 MP4(2.5MB) 내려받음
+- 커서를 B 안에 두면 A가 hover false로 올리고 B의 Ctrl+S는 가로채지 않음, 내려받기 없음
+- 창 B를 띄울 때 잠깐 A가 가려져(hidden) 녹화가 끊기고 다시 시작됨 (Chrome 창 가림 판정)
+- 사용자가 직접: 창 B(`test/blank.html`) 클릭 → 마우스를 창 A YouTube iframe 영상 위로 → Ctrl+S 두 번 모두 저장 (21~23MB)
+- 퍼펫티어 가상 마우스(`page.mouse`)로 iframe 위에 올렸다가 치우면 iframe이 마우스가 나간 줄 모르고 hover true로 남는다 → 실제 커서로 시험
+
 ## 2026-11-26 개발 서버 설치본 YouTube (Tampermonkey CSP "Remove entirely", Chrome 158·Firefox 160 시험 프로필)
 - 사용자가 설정 화면에서 직접 "Remove entirely"로 바꾼 뒤 YouTube 시청 페이지(CSP 우회 없음): 두 브라우저 모두 `[vite] connected`·`버전 … 수동 녹화` 로그, 페이지 문맥 GM 왕복·변경 알림 300ms 안, 메뉴·클립보드 있음. `src/defaults.js`를 고치면 최상위 탐색 1번 뒤 다시 시작
 - Chrome 콘솔에 모듈마다 "Unsafe attempt to load URL … Domains, protocols and ports must match" 오류가 찍히지만 스크립트는 돎

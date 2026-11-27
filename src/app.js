@@ -37,6 +37,7 @@ function clipboardAllowed() {
            shotCopied?: (frameId: string) => boolean,
            remoteEditor?: (clip: object, onSaved: (saved: { info: object, snapshot: object | null, mp4?: object }) => void) => Promise<boolean>,
            remoteCopy?: (blob: Blob | Promise<Blob>) => Promise<void> | null,
+           otherTab?: ReturnType<typeof import('./tabs.js').createTabLink>,
  *           loadPositions?: () => object, savePositions?: (map: object) => void,
  *           loadSiteModes?: () => object, saveSiteModes?: (modes: object) => void }} deps
  *   delegate: 이 프레임에 녹화 중인 영상이 없을 때 다른 프레임(iframe)에 일을 넘긴다. 넘겼으면 true
@@ -52,10 +53,11 @@ function clipboardAllowed() {
  *   remoteEditor: (iframe) 편집 창을 최상위에 띄워 달라고 하고 녹화의 사본을 보낸다. 구간 저장은 최상위가 하고 onSaved로 알린다.
  *     최상위가 맡았으면 true, 아니면 이 프레임에 띄운다
  *   remoteCopy: (iframe) 권한 정책에 막혀 클립보드에 쓸 수 없을 때 최상위가 대신 넣게 한다. 연결되지 않았으면 null
+ *   otherTab: (최상위) 마우스가 다른 탭(따로 띄운 창)의 영상 위면 그 탭에 저장·스크린샷을 넘긴다 (tabs.js)
  *   loadPositions/savePositions: 사이트(호스트)별 영상 위 버튼 줄 위치 { [host]: { x, y } }. 없으면 이 페이지에서만 기억
  *   loadSiteModes/saveSiteModes: 사이트별 동작 { [id]: 'off' | 'manual' | 'auto' } (sites.js). 켜고 끄기는 바로 반영(setSiteOn), 자동 녹화는 페이지를 새로 불러올 때 시작
  */
-export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadFile, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied, remoteEditor, remoteCopy,
+export function createApp({ manager, version, loadConfig, saveConfig, copyText, download = downloadFile, onConfigApplied, onSaved, delegate, remoteSettings, settingsInFrame, passive = false, hoveredFrame, delegateHovered, shotHovered, shotCopied, remoteEditor, remoteCopy, otherTab,
   loadPositions = () => ({}), savePositions = () => {}, loadSiteModes = () => ({}), saveSiteModes = () => {} }) {
   let config = loadConfig();
   let saving = false;
@@ -89,10 +91,20 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   // 녹화 저장: 마우스가 녹화 중인 이 프레임의 영상 위면 여기서 저장하고, 녹화 중인 iframe 영상 위면 그 iframe에 넘긴다.
   // 녹화 중이 아니면 가로채지 않는다 (중단하고 남긴 녹화는 버튼으로만 저장). 바로 저장할지 편집 창을 열지는 설정 saveHotkeyAction.
   // 이 프레임에 편집 창이 떠 있으면 고른 구간을 저장한다. 그동안 다른 단축키는 쉰다
+  // 그 밖에 마우스가 다른 탭(따로 띄운 창)의 녹화 중인 영상 위면 그 탭에 넘긴다 (tabs.js)
   const saveHere = () => pointer.onTarget() && manager.recording;
   bindHotkey(
-    () => (isEditorOpen() || saveHere() || hoveredFrame?.('save') ? config.hotkey : ''),
-    () => (isEditorOpen() ? currentEditor().save() : saveHere() ? save() : delegateHovered?.('save')),
+    () => (isEditorOpen() || saveHere() || hoveredFrame?.('save') || otherTab?.hasOther('save') ? config.hotkey : ''),
+    () => {
+      if (isEditorOpen()) currentEditor().save();
+      else if (saveHere()) save();
+      else if (hoveredFrame?.('save')) delegateHovered('save');
+      else {
+        const host = otherTab?.saveOther();
+        if (host != null) toast(`다른 창의 녹화를 저장함
+${host}`);
+      }
+    },
   );
   // 녹화 시작/중단: 마우스 아래 영상 (iframe 영상이면 그 iframe에 넘긴다)
   bindHotkey(
@@ -103,10 +115,15 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
       else delegateHovered?.('toggle');
     },
   );
-  // 스크린샷 단축키는 항상 클립보드에 넣는다. 글자를 선택해 두었으면 원래 복사
+  // 스크린샷 단축키는 항상 클립보드에 넣는다. 글자를 선택해 두었으면 원래 복사.
+  // 마우스가 iframe 영상 위면 그 iframe의, 다른 탭(따로 띄운 창)의 영상 위면 그 탭의 이미지를 받아 여기서 넣는다
   bindHotkey(
-    () => (!isEditorOpen() && (pointer.onTarget() || hoveredFrame?.('shot')) ? config.screenshotHotkey : ''),
-    () => (pointer.onTarget() ? hotkeyShot() : frameShot()),
+    () => (!isEditorOpen() && (pointer.onTarget() || hoveredFrame?.('shot') || otherTab?.hasOther('shot')) ? config.screenshotHotkey : ''),
+    () => {
+      if (pointer.onTarget()) hotkeyShot();
+      else if (hoveredFrame?.('shot')) frameShot(() => shotHovered?.(), (p) => shotCopied?.(p.frameId));
+      else frameShot(() => otherTab?.shotOther(), (p) => (otherTab.shotCopied(p), true));
+    },
     { passIf: hasTextSelection },
   );
 
@@ -126,14 +143,16 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
   }
 
   /**
-   * (최상위) 마우스 아래 iframe 영상의 스크린샷을 이 프레임에서 클립보드에 넣는다.
-   * 키를 받은 것은 이 프레임이라 iframe에는 초점도 사용자 활성화도 없어 iframe은 클립보드에 쓰지 못한다.
-   * 그래서 여기서 바로 클립보드 쓰기를 시작하고(ClipboardItem에 Promise), 이미지는 iframe에서 받아 채운다.
+   * (최상위) 마우스 아래 iframe 영상(이나 다른 탭의 영상)의 스크린샷을 이 프레임에서 클립보드에 넣는다.
+   * 키를 받은 것은 이 프레임이라 그쪽에는 초점도 사용자 활성화도 없어 클립보드에 쓰지 못한다.
+   * 그래서 여기서 바로 클립보드 쓰기를 시작하고(ClipboardItem에 Promise), 이미지는 그쪽에서 받아 채운다.
+   * @param {() => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & object) | null | undefined} request 이미지 요청
+   * @param {(pending: object) => boolean} notify 복사했다고 그쪽에 알린다 (그쪽 영상 구석에 알림). 못 알렸으면 false
    */
-  async function frameShot() {
+  async function frameShot(request, notify) {
     let pending = null;
     const result = await shoot(() => {
-      pending = shotHovered?.();
+      pending = request();
       if (!pending) throw new Error('영상이 없음');
       const shot = {
         width: 0,
@@ -146,7 +165,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
       return shot;
     }, { clipboard: true });
     // 결과는 그 iframe이 자기 영상 구석에 띄운다
-    if (result === 'clipboard' && !shotCopied?.(pending.frameId)) toast(SHOT_COPIED);
+    if (result === 'clipboard' && !notify(pending)) toast(SHOT_COPIED);
   }
 
   /**
@@ -518,6 +537,28 @@ ${e.message}`, { error: true });
       return currentEditor();
     },
     toggle,
+    /**
+     * 마우스가 녹화 중인 영상(save)·녹화 대상 영상(shot) 위인지 (이 프레임이나 iframe). 편집 창이 떠 있으면 둘 다 false.
+     * 다른 탭에 알린다 (tabs.js)
+     */
+    hoverState() {
+      if (isEditorOpen()) return { save: false, shot: false };
+      return { save: saveHere() || !!hoveredFrame?.('save'), shot: pointer.onTarget() || !!hoveredFrame?.('shot') };
+    },
+    /** 다른 탭에서 스크린샷 단축키를 눌렀다: 마우스 아래 영상의 PNG와 복사됐을 때 알림. 영상이 없으면 null */
+    remoteShot() {
+      if (isEditorOpen()) return null;
+      if (pointer.onTarget()) return { png: capturePng(), copied: () => shotFeedback('clipboard') };
+      const pending = shotHovered?.();
+      if (!pending) return null;
+      return { png: pending, copied: () => shotCopied?.(pending.frameId) || toast(SHOT_COPIED) };
+    },
+    /** 다른 탭에서 저장 단축키를 눌렀다: 마우스 아래 녹화 중인 영상을 저장한다 */
+    remoteSave() {
+      if (isEditorOpen()) return;
+      if (saveHere()) save();
+      else delegateHovered?.('save');
+    },
     frameEditorAnswer,
     openFrameEditor,
     /** 마우스가 녹화 대상 영상 위에 있는지와 그 변화 (iframe이 최상위에 알린다) */

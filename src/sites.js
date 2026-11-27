@@ -24,6 +24,7 @@ export const SITES = [
   { id: 'youtube', name: 'YouTube', hosts: ['*.youtube.com', '*.youtube-nocookie.com'] },
   { id: 'twitch', name: 'Twitch', hosts: ['*.twitch.tv'] },
   { id: 'kick', name: 'Kick', hosts: ['*.kick.com'] },
+  { id: 'twitcasting', name: '트위캐스 (TwitCasting)', hosts: ['*.twitcasting.tv'] },
   { id: 'vimeo', name: 'Vimeo', hosts: ['*.vimeo.com'] },
   // SNS
   { id: 'x', name: 'X (트위터)', hosts: ['*.x.com', '*.twitter.com'] },

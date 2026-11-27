@@ -63,7 +63,7 @@ Tampermonkey 메뉴의 "설정"이나 영상 위 설정 버튼으로 엽니다.
 
 ## 지원 사이트
 
-네이버(치지직·TV·스포츠), SOOP(아프리카TV), 다음·카카오TV, YouTube, Twitch, Kick, Vimeo, X(트위터), Instagram, TikTok, Reddit, Bilibili, Facebook, Dailymotion, Streamable
+네이버(치지직·TV·스포츠), SOOP(아프리카TV), 다음·카카오TV, YouTube, Twitch, Kick, 트위캐스(TwitCasting), Vimeo, X(트위터), Instagram, TikTok, Reddit, Bilibili, Facebook, Dailymotion, Streamable
 
 다른 사이트에 박힌 위 사이트의 영상(예: 블로그 안의 YouTube 임베드)도 녹화할 수 있습니다.
 

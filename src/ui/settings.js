@@ -1,8 +1,8 @@
-import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, autoBitrate } from '../defaults.js';
+import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, autoBitrate } from '../prefs/defaults.js';
 import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
-import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, hostPattern, normalizeCustomSites, normalizeSiteModes, siteCovering, siteOf } from '../sites.js';
+import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, hostPattern, normalizeCustomSites, normalizeSiteModes, siteCovering, siteOf } from '../prefs/sites.js';
 
 /**
  * 설정 창. 화면 가운데에 뜨고, 저장하면 onSave(새 설정)를 부른다.

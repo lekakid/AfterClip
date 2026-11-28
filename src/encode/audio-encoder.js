@@ -1,5 +1,5 @@
 import { EncodedPacket } from 'mediabunny';
-import { isConfigSupported, isReclaimError } from './video-encoder.js';
+import { isConfigSupported, isReclaimError } from './common.js';
 
 // [WebCodecs 코덱 문자열, Mediabunny 코덱 이름] — AAC 우선, 안 되면 Opus
 const CANDIDATES = [

@@ -1,4 +1,4 @@
-import { loadConfig } from './config.js';
+import { loadConfig } from '../prefs/config.js';
 import { findTargetVideo } from './detector.js';
 import { ReplaySession, precheck } from './replay-session.js';
 

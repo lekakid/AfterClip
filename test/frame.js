@@ -1,9 +1,9 @@
 // iframe 속 영상 시험의 최상위 프레임. 실제 스크립트의 main.js처럼 최상위 쪽 연결(createTopBridge)을 붙인다.
 // ?child=… 뒤의 파라미터는 그대로 iframe(test/replay.html)에 넘긴다.
-import { ReplayManager } from '../src/manager.js';
+import { ReplayManager } from '../src/record/manager.js';
 import { createApp } from '../src/app.js';
-import { createTopBridge } from '../src/frames.js';
-import { DEFAULTS } from '../src/defaults.js';
+import { createTopBridge } from '../src/link/frames.js';
+import { DEFAULTS } from '../src/prefs/defaults.js';
 
 const params = new URLSearchParams(location.search);
 params.set('child', '1');

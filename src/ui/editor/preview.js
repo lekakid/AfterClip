@@ -27,7 +27,7 @@ export class ClipPlayer {
   }
 
   /**
-   * @param {import('../replay-session.js').Clip} clip
+   * @param {import('../../record/replay-session.js').Clip} clip
    * @param {HTMLCanvasElement} canvas
    * @param {{ onTime?: (t: number) => void, onEnd?: () => void, onError?: (e: Error) => void }} [opts]
    *   onTime: 그린 프레임의 시각. onEnd: 재생이 끝까지 감

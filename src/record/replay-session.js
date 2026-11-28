@@ -1,14 +1,13 @@
-import { PlaybackClock } from './capture/clock.js';
-import { VideoFrameSource } from './capture/video-source.js';
-import { AudioTrackSource } from './capture/audio-source.js';
-import { ElementAudioSource } from './capture/element-audio-source.js';
-import { RecorderAudioSource } from './capture/recorder-audio-source.js';
-import { AvcEncoder, pickAvcConfig } from './encode/video-encoder.js';
-import { AudioEncoderWrapper } from './encode/audio-encoder.js';
+import { PlaybackClock } from '../capture/clock.js';
+import { VideoFrameSource } from '../capture/video-source.js';
+import { AudioTrackSource } from '../capture/audio-source.js';
+import { ElementAudioSource } from '../capture/element-audio-source.js';
+import { RecorderAudioSource } from '../capture/recorder-audio-source.js';
+import { AvcEncoder, pickAvcConfig } from '../encode/video-encoder.js';
+import { AudioEncoderWrapper } from '../encode/audio-encoder.js';
 import { ReplayBuffer, sliceSnapshot } from './ring-buffer.js';
-import { muxMp4 } from './mux/mp4.js';
-import { analyzePackets } from './diagnose.js';
-import { autoBitrate } from './defaults.js';
+import { packSnapshot } from '../mux/pack.js';
+import { autoBitrate } from '../prefs/defaults.js';
 
 const TAG = '[AfterClip]';
 const even = (n) => Math.max(2, Math.round(n / 2) * 2);
@@ -21,49 +20,6 @@ export class UnrecordableError extends Error {
     super(reason);
     this.name = 'UnrecordableError';
   }
-}
-
-/**
- * 꺼낸 구간(snapshot 모양)을 MP4로 묶고 저장 정보를 만든다. 세션이 없어도 된다 (iframe 녹화를 받은 최상위 편집 창).
- * @param {{ video: object[], audio: object[], duration: number }} snap
- * @param {{ video: VideoDecoderConfig, audio: AudioDecoderConfig | null, audioCodec: string | null }} tracks
- * @param {{ extra: object, audio: { issue: string | null, silent: boolean }, status: () => object }} about
- *   extra: 저장 정보 앞에 붙일 값, audio: 소리 상태(ReplaySession #audioState), status: 세션 상태
- */
-export async function packSnapshot(snap, tracks, { extra, audio, status }) {
-  const { blob, gopFix } = await muxMp4({
-    video: { packets: snap.video, decoderConfig: tracks.video },
-    audio: tracks.audio && snap.audio.length
-      ? { packets: snap.audio, decoderConfig: tracks.audio, codec: tracks.audioCodec }
-      : null,
-  });
-  const base = snap.video[0].timestamp;
-  return {
-    blob, // MP4 (Blob)
-    // 패킷 분석은 진단 로그용이라 디버그 빌드에만 있다 (배포 빌드는 null)
-    snapshot: __DEBUG_BUILD__
-      ? { video: analyzePackets(snap.video, base), audio: analyzePackets(snap.audio, base) }
-      : null,
-    info: {
-      ...extra, // requestedSec, audioWaitMs(저장 시 소리가 따라오길 기다린 시간), edited(편집 창에서 고른 구간)
-      gopFix, // GOP 경계에서 순서가 어긋난 프레임을 옮긴 통계 (Firefox B-프레임)
-      durationSec: +snap.duration.toFixed(2),
-      hasAudio: !!tracks.audio && snap.audio.length > 0,
-      audioNote: audioNoteOf(snap, audio),
-      mp4MB: +(blob.size / 1048576).toFixed(1),
-      ...status(),
-    },
-  };
-}
-
-/** 저장한 파일에 소리가 없거나 부족할 때, 사용자에게 보여 줄 이유 (정상이면 null) */
-function audioNoteOf(snap, { issue, silent }) {
-  if (issue) return issue;
-  if (!snap.audio.length) return '저장 구간에 소리가 없음';
-  const covered = snap.audio.at(-1).timestamp + snap.audio.at(-1).duration - snap.audio[0].timestamp;
-  if (covered < snap.duration - 2) return `소리가 일부만 있음 (${covered.toFixed(1)}초 / ${snap.duration.toFixed(1)}초)`;
-  if (silent) return '최근 소리가 무음으로 들어오고 있음';
-  return null;
 }
 
 /** 녹화를 시작하기 전에 알 수 있는 녹화 불가 이유 (없으면 null) */
@@ -432,7 +388,7 @@ export class ReplaySession {
   }
 
   /**
-   * 저장 구간과 관계없는 소리 상태 (audioNoteOf가 구간과 함께 본다).
+   * 저장 구간과 관계없는 소리 상태 (mux/pack.js의 audioNoteOf가 구간과 함께 본다).
    * issue: 소리를 녹화하지 못한 이유 (없으면 null), silent: 최근 소리가 무음으로 들어옴
    */
   #audioState(audioConfig) {

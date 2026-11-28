@@ -35,10 +35,10 @@
  *     둘이 맞을 때만 저장한다. 페이지가 최상위를 시켜 아무 파일이나 내려받게 할 수 없다.
  */
 import { EncodedPacket } from 'mediabunny';
-import { fullscreenTarget } from './ui/layer.js';
-import { packSnapshot } from './replay-session.js';
-import { sliceSnapshot } from './ring-buffer.js';
-import { makeFileName } from './exporter.js';
+import { fullscreenTarget } from '../ui/layer.js';
+import { packSnapshot } from '../mux/pack.js';
+import { sliceSnapshot } from '../record/ring-buffer.js';
+import { makeFileName } from '../output/download.js';
 
 const KEY = '__afterclip';
 const STATUS_MS = 1000;
@@ -448,7 +448,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
 
 /**
  * iframe 쪽. 녹화 대상이 생기면 최상위에 상태를 보고하고, 자기에게 온 명령을 처리한다.
- * @param {{ bus: Bus, manager: import('./manager.js').ReplayManager,
+ * @param {{ bus: Bus, manager: import('../record/manager.js').ReplayManager,
  *           app: { save: (opts?: object) => Promise<void>, toggle: () => void, showSettings: (opts?: object) => void,
  *                  settingsFullscreenExit: () => void,
  *                  capturePng: (opts?: { compressed?: boolean }) => Promise<{ buffer: ArrayBuffer, width: number, height: number }>, shotCopied: () => void,

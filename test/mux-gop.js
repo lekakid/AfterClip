@@ -3,7 +3,7 @@
 // 보정이 쌓이지 않는지(MP4 끝 시각이 원래와 같은지)도 본다.
 import { EncodedPacket } from 'mediabunny';
 import { muxMp4 } from '../src/mux/mp4.js';
-import { inspectMp4 } from '../src/diagnose.js';
+import { inspectMp4 } from '../src/output/diagnose.js';
 
 /** 10초(키프레임 1초마다) 영상을 인코딩해 패킷과 decoderConfig를 돌려준다 */
 async function encode() {
@@ -50,8 +50,8 @@ export async function run(lateMs = 0.02, earlyMs = 0) {
   const last = broken.at(-1);
   const inputEnd = +(last.timestamp + last.duration - base).toFixed(4);
   try {
-    const { buffer, gopFix } = await muxMp4({ video: { packets: broken, decoderConfig } });
-    const mp4 = await inspectMp4(buffer);
+    const { blob, gopFix } = await muxMp4({ video: { packets: broken, decoderConfig } });
+    const mp4 = await inspectMp4(blob);
     return { ok: true, gopFix, count: mp4.video.count, inputEnd, mp4End: mp4.video.end, mp4Duration: mp4.video.duration };
   } catch (e) {
     return { ok: false, error: e.message };

@@ -12,6 +12,39 @@ export const ROOT = process.env.AFTERCLIP_PROFILES ?? path.join(os.homedir(), '.
 export const DOWNLOADS = path.join(ROOT, 'downloads');
 
 /**
+ * Firefox가 시험 중에 띄우는 안내를 끄는 설정 (firefox.mjs의 user.js, puppeteer.launch의 extraPrefsFirefox에 함께 넣는다).
+ * "작업 표시줄에 고정"·"기본 브라우저로 설정" 같은 안내(Windows 알림·전면 안내·정보 표시줄)는
+ * 원격 설정·실험(Nimbus)으로 받은 메시지를 ASRouter가 띄우므로 메시지 제공자와 실험을 모두 끈다
+ */
+export const QUIET_FIREFOX_PREFS = {
+  'browser.shell.checkDefaultBrowser': false,
+  'browser.shell.skipDefaultBrowserCheckOnFirstRun': true,
+  'browser.shell.didSkipDefaultBrowserCheckOnFirstRun': true,
+  'default-browser-agent.enabled': false, // Windows 알림으로 기본 브라우저를 묻는 예약 작업
+  'browser.aboutwelcome.enabled': false,
+  'browser.startup.upgradeDialog.enabled': false,
+  'browser.startup.homepage_override.mstone': 'ignore',
+  'startup.homepage_welcome_url': '',
+  'startup.homepage_welcome_url.additional': '',
+  // ASRouter 메시지 (작업 표시줄 고정 안내·추천·새 기능 소개)
+  'browser.newtabpage.activity-stream.asrouter.providers.cfr': '',
+  'browser.newtabpage.activity-stream.asrouter.providers.message-groups': '',
+  'browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments': '',
+  'browser.newtabpage.activity-stream.asrouter.providers.onboarding': '',
+  'browser.newtabpage.activity-stream.asrouter.providers.snippets': '',
+  'browser.newtabpage.activity-stream.asrouter.providers.whats-new-panel': '',
+  'browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons': false,
+  'browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features': false,
+  'browser.messaging-system.whatsNewPanel.enabled': false,
+  'messaging-system.rsexperimentloader.enabled': false,
+  // 실험·연구 (메시지를 실어 보낼 수 있음)
+  'app.normandy.enabled': false,
+  'app.shield.optoutstudies.enabled': false,
+  'nimbus.rollouts.enabled': false,
+  'datareporting.policy.dataSubmissionPolicyBypassNotification': true,
+};
+
+/**
  * 시험에 쓰는 개발 서버 포트. 3100은 사용자가 직접 띄우는 `pnpm dev`의 것이므로 쓰지 않고,
  * `pnpm dev:test`(tools/dev-test.mjs)가 3101부터 골라 띄운 이 작업 폴더의 포트를 읽는다. AFTERCLIP_DEV_PORT 환경 변수가 있으면 그 값.
  * 시험용 서버가 없으면 오류를 낸다 (사용자 서버나 다른 작업 폴더의 서버에 잘못 붙지 않게)

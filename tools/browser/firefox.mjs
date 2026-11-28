@@ -21,7 +21,7 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
-import { DOWNLOADS, ROOT, makeWithBrowser, openPage } from './profiles.mjs';
+import { DOWNLOADS, QUIET_FIREFOX_PREFS, ROOT, makeWithBrowser, openPage } from './profiles.mjs';
 import { acquireLock, afterStop, describeLock, mayStop } from './lock.mjs';
 
 export const PROFILE = path.join(ROOT, 'firefox');
@@ -36,11 +36,7 @@ const PREFS = {
   // 개발 서버 설치본이 사이트에서 http://127.0.0.1:<시험 서버 포트> 모듈을 불러올 때 로컬 네트워크 접근 프롬프트에서 멈추지 않게
   'network.lna.enabled': false,
   'network.lna.blocking': false,
-  'browser.shell.checkDefaultBrowser': false,
-  'browser.aboutwelcome.enabled': false,
-  'startup.homepage_welcome_url': '',
-  'browser.startup.homepage_override.mstone': 'ignore',
-  'datareporting.policy.dataSubmissionPolicyBypassNotification': true,
+  ...QUIET_FIREFOX_PREFS, // 작업 표시줄 고정·기본 브라우저 안내 끄기
   'browser.tabs.warnOnClose': false,
   'browser.warnOnQuit': false,
   // 띄울 때 첫 탭을 about:home이 아니라 빈 탭으로 (openPage가 시험 탭으로 쓴다. about:home에서 이동하면 BiDi 탐색이 끝나지 않을 때가 있다)

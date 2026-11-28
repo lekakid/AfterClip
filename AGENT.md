@@ -130,7 +130,7 @@ MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 
   - 창은 **오른쪽 모니터(DISPLAY1, x=1920~3839, 1920×1080)** 에 띄우고, 띄운 뒤 `screenX`가 1920인지 확인한다. 주 모니터(DISPLAY2, x=0)는 사용자가 쓴다. `tools/browser/` 스크립트도 이 위치로 띄운다
 - Firefox (WebDriver BiDi)
   - Firefox 동작(싱크, fps, 소리 파이프라인)을 잴 때 쓴다
-  - `puppeteer.launch({ browser: 'firefox', executablePath: 'C:\\Program Files\\Mozilla Firefox\\firefox.exe', headless: false, userDataDir, defaultViewport: null, extraPrefsFirefox: { 'media.autoplay.default': 0, 'media.autoplay.blocking_policy': 0 } })` (Firefox 160. `extraPrefsFirefox`는 자동 재생 허용)
+  - `puppeteer.launch({ browser: 'firefox', executablePath: 'C:\\Program Files\\Mozilla Firefox\\firefox.exe', headless: false, userDataDir, defaultViewport: null, extraPrefsFirefox: { ...QUIET_FIREFOX_PREFS, 'media.autoplay.default': 0, 'media.autoplay.blocking_policy': 0 } })` (Firefox 160. `extraPrefsFirefox`는 자동 재생 허용. `QUIET_FIREFOX_PREFS`(`profiles.mjs`)는 작업 표시줄 고정·기본 브라우저 안내(Windows 알림 포함)를 끈다)
   - 창 위치 실행 옵션이 없으므로, 새 프로필 폴더에 `xulstore.json`을 `{"chrome://browser/content/browser.xhtml":{"main-window":{"screenX":"1920","screenY":"0","width":"1600","height":"1000","sizemode":"normal"}}}`로 써 두고 `userDataDir`로 넘긴다
   - **`puppeteer.launch`로 띄운 Firefox는 `requestFullscreen()`이 거부된다** (`document.hasFocus()`가 false. OS 전경 창으로 올리거나 `focusmanager.testmode`를 꺼도 같음). 전체 화면 시험은 `tools/browser/firefox.mjs`의 `start()`·`connect()`로 전용 프로필에서 하고, 버튼을 붙여 `click()`으로 요청한다 (Chrome은 `page.bringToFront()` 뒤 같은 방법으로 됨). CDP·BiDi의 Escape 입력은 전체 화면을 풀지 못하므로 해제는 `document.exitFullscreen()`으로 재현한다
 - Chrome

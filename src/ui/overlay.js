@@ -51,6 +51,7 @@ const CSS = `
   button:disabled { opacity: .4; cursor: default; }
   button:hover:not(:disabled) { filter: brightness(1.2); }
   svg { width: 16px; height: 16px; display: block; }
+  .sep { width: 1px; height: 18px; background: rgba(255,255,255,.25); flex: none; }
   .grip { display: flex; align-items: center; justify-content: center; width: 14px; height: 26px; color: #999;
           cursor: grab; touch-action: none; border-radius: 4px; }
   .grip:hover { color: #fff; background: rgba(255,255,255,.1); }
@@ -177,7 +178,8 @@ export class Overlay {
     });
     this.shotFlash = null; // 버튼 모양을 되돌릴 타이머
     this.setBtn = el('button', { title: '설정', ariaLabel: '설정', onclick: () => onSettings() }, icon('gear'));
-    this.bar = el('div', { className: 'bar' }, this.grip, this.dot, this.label, this.recBtn, this.saveBtn, this.shotBtn, this.setBtn);
+    this.bar = el('div', { className: 'bar' }, this.grip, this.dot, this.label, this.recBtn, this.saveBtn,
+      el('span', { className: 'sep' }), this.shotBtn, el('span', { className: 'sep' }), this.setBtn);
     this.layer.root.append(this.bar);
     // 버튼 줄 위에 마우스가 있는 동안은 사라지지 않게. 벗어나면 그 자리가 영상 위인지 다시 본다
     this.bar.addEventListener('pointerenter', () => (this.hovered = true));

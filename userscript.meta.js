@@ -14,6 +14,7 @@ export default function userscriptMeta({ version, debug }) {
     // 모든 페이지에서 돈다. 기능을 켤 사이트는 src/sites.js에서 고른다 (그 밖의 최상위는 iframe 연결만)
     match: ['*://*/*'],
     'run-at': 'document-idle',
-    grant: ['GM_getValue', 'GM_setValue', 'GM_addValueChangeListener', 'GM_setClipboard'],
+    // GM_xmlhttpRequest: 다른 탭이 만든 스크린샷 blob URL을 읽는다 (Chrome만, src/tabs.js)
+    grant: ['GM_getValue', 'GM_setValue', 'GM_addValueChangeListener', 'GM_setClipboard', 'GM_xmlhttpRequest'],
   };
 }

@@ -1,10 +1,12 @@
-import { GM_addValueChangeListener, GM_getValue, GM_registerMenuCommand, GM_setClipboard, GM_setValue } from '$';
+import { GM_addValueChangeListener, GM_getValue, GM_info, GM_registerMenuCommand, GM_setClipboard, GM_setValue, GM_xmlhttpRequest } from '$';
 import { DEFAULTS, loadConfig, normalizeConfig, saveConfig } from './config.js';
 import { createApp } from './app.js';
 import { downloadFile } from './exporter.js';
+import { toast } from './ui/toast.js';
 import { createFrameBridge, createTopBridge } from './frames.js';
 import { ReplayManager } from './manager.js';
-import { normalizeSiteModes, siteModeOf, siteOf } from './sites.js';
+import { createTabLink } from './tabs.js';
+import { normalizeCustomSites, normalizeSiteModes, setCustomSites, siteModeOf } from './sites.js';
 
 const TAG = '[AfterClip]';
 // package.json 버전 (vite.config.js에서 주입). 로그로 어느 빌드가 돌고 있는지 확인한다.
@@ -14,14 +16,55 @@ const IS_TOP = window.top === window.self;
 // 스크립트는 모든 페이지에서 돌고, 기능은 지원 사이트(sites.js) 중 설정에서 '사용 안 함'으로 두지 않은 곳에서만 켠다.
 // 사이트별 동작(사용 안 함·수동·자동) 중 켜고 끄기는 바로 반영한다 (onSiteModes). 자동 녹화는 페이지를 불러올 때만 켠다:
 // 자동이 아니던 사이트를 자동으로 바꿔도 이 페이지에서는 녹화 대기로 두고, 새로 불러오면 녹화를 켠 채 시작한다
+// 사용자가 추가한 사이트(GM 저장소 customSites)도 지원 사이트로 다룬다. 추가·삭제도 바로 반영한다 (onSiteModes)
+setCustomSites(GM_getValue('customSites', []));
 const loadSiteModes = () => normalizeSiteModes(GM_getValue('siteModes', {}));
-const IN_SITES = !!siteOf(location.hostname);
 const isOn = (mode) => !!mode && mode !== 'off';
 let siteMode = siteModeOf(location.hostname, loadSiteModes());
 const SUPPORTED = isOn(siteMode);
 
-// 프레임 사이 명령 통로 (frames.js 참고). 페이지가 읽거나 쓸 수 없는 GM 저장소를 쓴다
-const bus = {
+/** 스크립트 관리자 이름 (GM_info.scriptHandler. 예: 'Tampermonkey', 'AdGuard'). 알 수 없으면 '' */
+const HANDLER = (() => {
+  try {
+    return String(GM_info?.scriptHandler ?? '');
+  } catch {
+    return '';
+  }
+})();
+/**
+ * AdGuard에서는 돌지 않는다: GM_addValueChangeListener가 없어 프레임·탭 연결과 다른 탭의 설정 변경 반영이 안 되고,
+ * GM_xmlhttpRequest는 브라우저 밖 프록시(local.adguard.org)가 받아 와 blob URL을 읽지 못한다.
+ * 지원 사이트의 최상위에만 안내를 띄운다 (@match가 모든 페이지라 그 밖에서는 조용히)
+ */
+const IS_ADGUARD = /adguard/i.test(HANDLER);
+/**
+ * GM 저장소 변경 알림. 없으면 프레임 사이 명령(bus)·다른 탭 연결·다른 탭에서 바꾼 설정 반영을 쓰지 않는다.
+ * 각 프레임은 연결되지 않은 iframe처럼 혼자 동작한다 (AdGuard 말고도 이것이 없는 스크립트 관리자가 시작하다 멈추지 않게)
+ */
+const HAS_LISTENER = typeof GM_addValueChangeListener === 'function';
+
+/**
+ * 다른 탭이 만든 blob URL을 읽는다 (다른 탭 스크린샷, tabs.js). Chrome Tampermonkey는 blob URL을 확장 쪽(offscreen 문서)에서
+ * 읽어 출처가 달라도 받는다. Firefox는 확장도 다른 출처의 blob URL을 읽을 수 없고(Firefox 출처 검사), Tampermonkey는
+ * 탭 안에서 읽다 실패하면 콜백 없이 멈추므로 쓰지 않는다 (base64를 GM 저장소에 싣는 원래 방법).
+ * @returns {((url: string) => Promise<ArrayBuffer>) | undefined}
+ */
+const fetchBlob = typeof GM_xmlhttpRequest === 'function' && !/Firefox\//.test(navigator.userAgent)
+  ? (url) => new Promise((resolve, reject) => {
+    GM_xmlhttpRequest({
+      url,
+      method: 'GET',
+      responseType: 'arraybuffer',
+      onload: (r) => (r.response instanceof ArrayBuffer ? resolve(r.response) : reject(new Error(`blob을 받지 못함 (${r.status})`))),
+      onerror: () => reject(new Error('blob을 읽지 못함')),
+      ontimeout: () => reject(new Error('blob 읽기 시간 초과')),
+    });
+  })
+  : undefined;
+
+// 프레임 사이 명령 통로 (frames.js 참고). 페이지가 읽거나 쓸 수 없는 GM 저장소를 쓴다.
+// 변경 알림이 없으면 명령을 받을 수 없어 프레임을 잇지 않는다 (postMessage만으로는 페이지가 명령을 흉내 낼 수 있음)
+const bus = HAS_LISTENER && {
   send: (msg) => GM_setValue('frameCommand', msg),
   listen: (fn) => GM_addValueChangeListener('frameCommand', (_name, _old, value) => fn(value)),
 };
@@ -39,13 +82,13 @@ function start(onLoad = true) {
   const on = isOn(siteMode);
   const passive = !on;
   const auto = onLoad && siteMode === 'auto';
-  if (on) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`, auto ? '자동 녹화' : '수동 녹화');
+  if (on) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`, auto ? '자동 녹화' : '수동 녹화', HANDLER, HAS_LISTENER ? '' : '(변경 알림 없음: 프레임·탭 연결 안 함)');
 
   const manager = new ReplayManager({ mode: auto ? 'auto' : 'manual', enabled: on });
   manager.init();
 
   let connected = !passive;
-  const topBridge = IS_TOP
+  const topBridge = IS_TOP && bus
     ? createTopBridge({
       bus,
       download: downloadFile,
@@ -61,6 +104,23 @@ function start(onLoad = true) {
     : null;
   // iframe은 최상위에 저장을 맡긴다 (frames.js 참고). 최상위와 연결되지 않았으면 직접 저장한다
   let frameBridge = null;
+  // 다른 탭(따로 띄운 창)의 영상을 저장·스크린샷 단축키로 다룬다 (tabs.js). 최상위끼리만 주고받는다
+  const otherTab = IS_TOP && HAS_LISTENER
+    ? createTabLink({
+      load: () => GM_getValue('videoTabs', {}),
+      store: (map) => GM_setValue('videoTabs', map),
+      listen: (fn) => GM_addValueChangeListener('videoTabs', (_name, _old, value) => fn(value)),
+      sendCommand: (msg) => GM_setValue('tabCommand', msg),
+      listenCommand: (fn) => GM_addValueChangeListener('tabCommand', (_name, _old, value) => fn(value)),
+      sendShot: (msg) => GM_setValue('tabShot', msg),
+      listenShot: (fn) => GM_addValueChangeListener('tabShot', (_name, _old, value) => fn(value)),
+      fetchBlob,
+      isRecording: () => manager.recording || !!topBridge?.recording(),
+      hover: () => app?.hoverState() ?? { save: false, shot: false },
+      onSave: () => app.remoteSave(),
+      onShot: (opts) => app.remoteShot(opts),
+    })
+    : null;
   const frameDownload = (data, name) => frameBridge?.sendFile(data, name) || downloadFile(data, name);
   app = createApp({
     manager,
@@ -79,14 +139,21 @@ function start(onLoad = true) {
     delegateHovered: topBridge?.delegateHovered,
     shotHovered: topBridge?.shotHovered,
     shotCopied: topBridge?.shotCopied,
+    otherTab,
     // 영상 위 버튼 줄 위치: 사이트(프레임의 호스트)별
     loadPositions: () => GM_getValue('overlayPositions', {}),
     savePositions: (map) => GM_setValue('overlayPositions', map),
     // 사이트별 동작 (설정 창)
     loadSiteModes,
     saveSiteModes: (modes) => GM_setValue('siteModes', normalizeSiteModes(modes)),
+    loadCustomSites: () => normalizeCustomSites(GM_getValue('customSites', [])),
+    // 사이트 목록을 먼저 바꿔 두고 저장한다 (곧이어 저장하는 siteModes가 새 사이트를 빼지 않게)
+    saveCustomSites: (list) => {
+      setCustomSites(list);
+      GM_setValue('customSites', normalizeCustomSites(list));
+    },
   });
-  if (!IS_TOP) frameBridge = createFrameBridge({ bus, manager, app });
+  if (!IS_TOP && bus) frameBridge = createFrameBridge({ bus, manager, app });
 
   // Tampermonkey 메뉴에는 "설정"만 둔다. 영상 위 버튼을 숨겼거나 사이트를 껐으면 설정 창을 열 곳이 이것뿐이라
   // 지원 사이트가 아닌 페이지에서도 등록한다. 최상위만 등록한다 (iframe마다 등록하면 메뉴가 겹친다)
@@ -94,7 +161,7 @@ function start(onLoad = true) {
 
   // 다른 탭이나 같은 탭의 다른 프레임에서 설정을 바꾸면 반영한다.
   // (같은 탭의 다른 프레임에서 바꾼 경우에도 remote가 true인지 확실하지 않으므로 값을 비교한다)
-  if (typeof GM_addValueChangeListener === 'function') {
+  if (HAS_LISTENER) {
     GM_addValueChangeListener('config', (_name, _old, value) => {
       const next = normalizeConfig({ ...DEFAULTS, ...value });
       if (Object.keys(next).some((k) => next[k] !== app.config[k])) app.applyConfig(next);
@@ -103,13 +170,20 @@ function start(onLoad = true) {
   }
 }
 
-if (SUPPORTED || IS_TOP) start();
+if (IS_ADGUARD) {
+  if (IS_TOP && SUPPORTED) {
+    console.warn(TAG, `버전 ${VERSION}`, 'AdGuard에서는 동작하지 않음');
+    toast('AfterClip은 AdGuard에서 동작하지 않습니다\nTampermonkey에 설치해 주세요', { error: true, duration: 10_000 });
+  }
+} else if (SUPPORTED || IS_TOP) {
+  start();
+}
 
 /**
- * 설정 창(이 탭이나 다른 탭)에서 사이트별 동작이 바뀌었다. 이 프레임의 사이트를 바로 켜거나 끈다.
- * 사용 안 함으로 불러와 아무것도 하지 않던 iframe은 켜질 때 시작한다 (최상위와 연결).
+ * 설정 창(이 탭이나 다른 탭)에서 사이트별 동작이나 사용자 사이트 목록이 바뀌었다. 이 프레임의 사이트를 바로 켜거나 끈다.
+ * 사용 안 함이거나 목록에 없어 아무것도 하지 않던 iframe은 켜질 때 시작한다 (최상위와 연결).
  */
-function onSiteModes(value) {
+function onSiteModes(value = GM_getValue('siteModes', {})) {
   const next = siteModeOf(location.hostname, normalizeSiteModes(value));
   const was = isOn(siteMode);
   siteMode = next;
@@ -122,8 +196,13 @@ function onSiteModes(value) {
   app.setSiteOn(now);
   if (now) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`);
 }
-if (IN_SITES && typeof GM_addValueChangeListener === 'function') {
+// 목록에 없는 페이지도 듣는다 (사용자가 이 사이트를 추가하면 바로 켠다)
+if (HAS_LISTENER && !IS_ADGUARD) {
   GM_addValueChangeListener('siteModes', (_name, _old, value) => onSiteModes(value));
+  GM_addValueChangeListener('customSites', (_name, _old, value) => {
+    setCustomSites(value);
+    onSiteModes();
+  });
 }
 
 // 개발 서버: 코드를 고치면 모듈만 바꿔 끼우지 않고 페이지를 새로 고친다.

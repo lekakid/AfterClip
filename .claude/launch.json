@@ -3,8 +3,8 @@
   "configurations": [
     {
       "name": "dev",
-      "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--", "--no-open"],
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["dev", "--no-open"],
       "port": 3100
     }
   ]

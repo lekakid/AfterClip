@@ -2,6 +2,84 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-28 AdGuard에서는 돌지 않고 안내만 (변경 알림 없는 관리자 대비 포함)
+- Chrome(`puppeteer.launch`), `test/blank.html` 최상위(localhost, 사용자 사이트로 추가) + iframe(127.0.0.1)에 빌드본을 직접 넣고 GM API는 `GM_getValue`·`GM_setValue`·`GM_setClipboard`·`GM_xmlhttpRequest`·`GM_info`만 줌 (`GM_addValueChangeListener` 없음)
+  - 고치기 전: 최상위·iframe 모두 `_GM_addValueChangeListener is not a function`으로 시작 중 멈춤 (최상위는 `createApp` 전이라 버튼·단축키 없음)
+  - scriptHandler `AdGuard`: 최상위에만 알림 "AfterClip은 AdGuard에서 동작하지 않습니다 / Tampermonkey에 설치해 주세요"와 경고 로그, 녹화·버튼 없음. iframe은 아무것도 안 띄움
+  - 그 밖의 이름: 둘 다 예외 없이 시작, 로그 `… (변경 알림 없음: 프레임·탭 연결 안 함)`
+- 실제 AdGuard for Windows에서는 재지 않음 (AdGuard는 localhost에 스크립트를 넣지 않음)
+- 빌드: `AfterClip.user.js` 452.2KB
+
+## 2026-11-28 다른 창 스크린샷을 Chrome은 blob URL로 (Chrome 158·Firefox 161 Tampermonkey 시험 프로필)
+- 미리 잰 것 (시험용 유저스크립트, `localhost` 탭이 만든 blob → `127.0.0.1` 탭이 `GM_xmlhttpRequest`): Chrome 1MB 0.13초·8MB 0.2초·33MB 0.3~0.37초, 내용 일치. base64를 GM 저장소에 실으면 33MB 1.5~2.1초 (보내는 탭 base64 0.25초 + `GM_setValue` 0.23초). Firefox는 다른 출처면 콜백 없이 멈춤, 같은 출처는 0.34~1.1초
+- 창 A YouTube(1280x720) 위에 마우스, 창 B `test/blank.html`에서 Ctrl+C (키는 CDP·BiDi)
+  - Chrome 개발 서버 설치본·디버그 빌드: 압축 없는 PNG 2.6MB를 blob URL로 130~157ms에 받아 클립보드에 넣음 (클립보드에서 꺼낸 PNG 1280x720)
+  - Firefox 개발 서버 설치본: 예전처럼 base64 (1920x1080, 단축키부터 복사까지 212~245ms)
+  - 영상이 아직 멈춰 있을 때(`paused=true`) 첫 Ctrl+C는 B가 가로채지 않음 (A가 shot으로 오르기 전). 2초 뒤부터는 됨
+- `tabs.js` 두 탭 흉내 (Node): blob 성공 123ms / blob 읽기 실패 → base64 141ms / blob 읽기 멈춤 → 2.5초 뒤 base64 / fetchBlob 없음(Firefox) → base64, 모두 내용 일치·복사 알림 1번
+- 빌드: `AfterClip.user.js` 451.6KB
+
+## 2026-11-28 Firefox 영상 프레임을 rAF + mozPaintedFrames로 (Firefox 160, puppeteer 새 프로필, 개발 서버)
+- 원인 측정 (30fps 영상 10초, 144Hz 모니터): 그린 프레임 300/300·버림 0, rVFC 246번(`presentedFrames` +2가 54번, 간격 35·42ms), 재생만 하는 복제 영상 247번, Chrome 300번. `layout.frame_rate` 60: 241번. 매 rAF로 보면 `mozPaintedFrames` 변화 180/180, `currentTime` 변화 148/180, 그때 `new VideoFrame` 픽셀 180장 모두 다름
+- `test/replay.html?record=20` (기준: `media.video_stats.enabled=false`면 예전처럼 rVFC만)
+  - Firefox 30fps: `capturedFps` 30 (`frameVia` raf 597·rvfc 2), 삐 소리 20개 `oddIntervals` 없음, 싱크 0ms. 기준 24.5fps·−30ms
+  - Firefox `fps=60&clip=40`: 58.8fps·`fpsChanges` 1, `oddIntervals` 없음, 싱크 +14ms(0~+28). 기준 24.7fps(60으로 못 올라감)·−24ms
+  - Firefox `load=250&every=400`: 30fps 원본 13.8fps(기준 10.7), 60fps 원본 24.4fps(기준 11.4). 싱크가 −200ms와 0ms를 오가는 것은 기준도 같음
+  - Chrome (rVFC 그대로): 30fps 30·싱크 −88ms, 60fps 59.6·`fpsChanges` 1·−83ms
+  - Firefox `manager=1&switchAt=8`: 소스 교체 뒤 29.8fps(raf 180). `ui=1&mode=manual&fps=60`: 켜기·끄기·다시 켜기 뒤 저장 58.9fps
+
+## 2026-11-28 클립보드 스크린샷을 압축 없는 PNG로 (Chrome 158, 디버그 빌드·`test/replay.html`)
+- node zlib 검증: 1x1·7x3·640x360·1921x1081·21846x2(한 행이 stored 블록보다 김)·3840x2160 모두 청크 CRC 맞음, inflate(Adler-32) 맞음, 값 같음. 4K 계산 145ms (CRC 4바이트씩, Adler-32는 행 변환 반복에 합침)
+- `test/replay.html` 영상을 멈추고 비교: 압축 없는 PNG·파일 PNG(toBlob)·앱 경로 클립보드에서 꺼낸 이미지 모두 원본과 다른 픽셀 0 (360p·1080p·4K). 4K 압축 없는 PNG 23.7MB 250ms. 교차 출처(`cross=1`): 바로 SecurityError, "스크린샷 실패: … 교차 출처…" 알림
+- 녹화하며 1초마다 앱 경로로 클립보드에 (`ui=1&record=40&noise=1`): 1080p 29.9fps·빈 구간 0·`oddIntervals` 없음(한 장 중앙 79ms), 4K 29fps·빈 구간 0·`oddIntervals` 1곳(1.11초, 반복 이음매, 한 장 중앙 298ms)
+- YouTube 4K Ctrl+C (Tampermonkey): 327~460ms, 우리 코드 멈춤 최대 58~90ms (첫 `getImageData` 42~69ms). CRC·Adler-32를 바이트마다 계산할 때는 507~581ms, 조각을 25ms로 늘려도 438~547ms
+- YouTube 720p 추천 영상 이동 뒤 Ctrl+C 8번: 53~642ms (642ms는 넘어간 지 0.3초, 그 사이 YouTube 긴 작업 0.33초). 앞선 10ms·바이트 CRC 빌드로 녹화 안 함 98~523ms, 녹화 중 72~393ms
+- `check-embed-shot.mjs` (YouTube iframe, 최상위가 대신 넣음): 버튼·Ctrl+C 모두 1280x720 이미지
+
+## 2026-11-28 스크린샷: 압축 없는 PNG(클립보드용) 비교 (Chrome 158, 시험 도구로 페이지에서 직접 인코딩)
+- 압축 없는 PNG: `getImageData` 20행쯤씩 → 행마다 필터 0 + RGB → zlib stored 블록 + Adler-32 → IDAT 조각마다 CRC32, 10ms마다 쉼. Chrome 클립보드가 받아 다시 압축해 넣음 (꺼낸 이미지 크기·무작위 픽셀 2000개가 원본과 같음, 세 방식 모두)
+- YouTube 한가할 때 (전체 = 키 → 클립보드 완료, 멈춤 = 우리 코드가 한 번에 멈춘 최대. 녹화 안 함 / 녹화 중)
+  - 720p: toBlob 46~67 / 67~80ms·멈춤 0, toDataURL 74~90 / 56~88ms·멈춤 31~57ms, 압축 없음 34~61 / 39~50ms·멈춤 11~20ms (2.6MB)
+  - 1080p: toBlob 83~120 / 150~215ms, toDataURL 132~167 / 110~201ms·멈춤 65~130ms, 압축 없음 80~98 / 96~111ms·멈춤 15~24ms (5.9MB)
+  - 4K: toBlob 254~420 / 558~762ms, toDataURL 480~533 / 241~339ms·멈춤 140~369ms, 압축 없음 263~361 / 282~357ms·멈춤 40~67ms (23.7MB, 클립보드 쓰기 69~90ms)
+- YouTube 추천 영상으로 넘어간 뒤 0.8·1.5·2.5초: toBlob 54~871ms(PNG가 최대 0.85초 밀림), toDataURL 48~416ms, 압축 없음 42~328ms. 압축 없음·toDataURL의 0.2~0.4초는 PNG가 끝난 뒤 클립보드 쓰기 완료가 YouTube 긴 작업을 기다린 것. 0.3초에는 새 영상이 없어(0x0) 실패할 때가 있음
+- `test/replay.html?ui=1&record=40&noise=1`, 녹화하며 1초마다 클립보드에 (기준값은 아래 toDataURL 절)
+  - 1080p (`src=1080&clip=50`): 30fps·빈 구간 0·`oddIntervals` 없음, 한 장 중앙 71ms, 멈춤 최대 47ms
+  - 4K (`src=2160&clip=20&loop=1`, 24.9MB): 28.9fps·빈 구간 0·`oddIntervals` 1곳(1.29초, 반복 이음매), 한 장 중앙 259ms, 멈춤 최대 77ms, 클립보드 쓰기 최대 408ms
+
+## 2026-11-28 스크린샷 PNG를 toDataURL로 (Chrome 158 Tampermonkey 시험 프로필, 디버그 빌드)
+- YouTube 720p, 오른쪽 추천 영상을 클릭해 SPA로 넘어간 뒤 0.3·0.8·1.5·2.5초에 Ctrl+C, 8번씩
+  - toBlob: 50~1801ms (넘어간 직후 YouTube 긴 작업 0.3~0.5초가 이어지는 동안 PNG가 1.6초 밀림. 확장 프로그램 몫은 Tampermonkey 20ms·HoloSub 1ms)
+  - toDataURL, 녹화 안 함: 46~253ms (PNG 20~43ms). 녹화 중: 67~215ms (PNG 22~40ms)
+  - 넘어간 지 0.3초면 새 영상이 아직 없어 "아직 표시된 화면이 없음"이나 단축키를 가로채지 않을 때가 있음 (예전과 같음)
+- 같은 페이지 영상 프레임 PNG: toDataURL 720p 22~26ms·1080p 48~101ms 멈춤 + base64 풀기 5~33ms. toBlob은 한가할 때 720p 23~33ms·1080p 58~152ms
+- 메인 스레드를 50ms 작업으로 채웠을 때 1280x720: toBlob 223~333ms, CompressionStream 직접 PNG 143~169ms(그중 압축이 메인 스레드에서 79~103ms 멈춤), Worker convertToBlob 55ms (YouTube CSP에서는 Worker를 만들 수 없음)
+- 녹화하며 1초마다 스크린샷, 원본을 노이즈로 채워 PNG를 크게 (`test/replay.html?ui=1&record=40&noise=1`, `src=1080&clip=50` / `src=2160&clip=20&loop=1`, 출력 720p)
+  - 1080p (PNG 6.1MB, 한 장 110~215ms): toDataURL 28fps·빈 구간 0·`oddIntervals` 없음 / toBlob 29.8fps·같음 / 찍지 않음 30fps
+  - 4K (PNG 24.5MB, 한 장 약 0.41초): toDataURL은 찍을 때마다 메인 스레드가 0.3초 넘게 멈춰 시계가 그 구간을 잘라 냄 → 삐 소리 간격 0.66~0.74초(24곳), 28.5fps / toBlob 29.1fps·`oddIntervals` 1곳(1.25초) / 찍지 않음 29.8fps·1곳(1.10초, 반복 재생 이음매)
+- `test/replay.html?ui=1&record=40` (puppeteer Chrome): 녹화하며 0.4초마다 스크린샷 83장(중앙 11ms·최대 52ms) → 영상 903프레임 30.10초·빈 구간 0, 삐 소리 30개 `oddIntervals` 없음, 싱크 -91ms (스크린샷 없이 -89ms). `noise=1`로 PNG 680KB 81장: 버린 프레임 0, 빈 구간 0, 삐 소리 간격 정상
+
+## 2026-11-28 사용자 사이트 추가 (Chrome 158 Tampermonkey 시험 프로필, 개발 서버 설치본)
+- `test/embed.html`(최상위 localhost는 목록에 없음) YouTube iframe 영상 위 설정 버튼 → 최상위 설정 창
+- 입력 확인: `bad host` → 안내, `https://m.youtube.com/watch`·`*.youtube.com` → "이미 목록에 있습니다: YouTube", `Sub.Example.org:8080/x` → `sub.example.org`로 추가, 그 뒤 `*.example.org`도 추가됨
+- "이 사이트 (localhost)" → 저장: 최상위가 바로 켜짐(`사이트를 켬 (녹화 대기)`), 새로 고치면 `수동 녹화`로 시작
+- localhost를 지우고 저장: 바로 꺼짐(`사이트를 끔`), 새로 고치면 passive(iframe을 돕는 최상위)
+
+## 2026-11-28 다른 창의 영상 스크린샷 단축키 (Chrome 158 Tampermonkey 시험 프로필, 개발 서버 설치본)
+- 창 A `test/embed.html`(YouTube iframe 1280x720, 녹화 안 함) + 창 B `test/blank.html`, 키는 B에 CDP로, 커서는 실제 커서
+- 커서를 A 영상 위로 옮기고 B에서 Ctrl+C → B가 가로채고 A의 iframe PNG(1280x720, 613KB)가 클립보드에 들어감
+- 커서를 B 안에 두면 가로채지 않음 (클립보드 그대로), B에서 글자를 선택해 두었으면 글자 복사
+- 같은 빌드로 다른 창 저장 단축키 다시 확인: MP4 내려받음
+
+## 2026-11-28 다른 창의 영상을 저장 단축키로 저장 (Chrome 158 Tampermonkey 시험 프로필, 개발 서버 설치본)
+- 창 A `test/embed.html`(YouTube iframe 녹화, 오른쪽 모니터 왼쪽 절반) + 창 B `localhost:3100/`(지원 사이트 아님, 오른쪽 절반), 키는 B에 CDP로, 커서는 실제 커서(`SetCursorPos`)
+- 초점 없는 창도 실제 커서 이동을 받음 (A에 pointermove 6번)
+- 커서를 A 영상 위에 두고 B에서 Ctrl+S → B가 가로채고(`defaultPrevented` true) A가 iframe에 넘겨 1.5초 뒤 MP4(2.5MB) 내려받음
+- 커서를 B 안에 두면 A가 hover false로 올리고 B의 Ctrl+S는 가로채지 않음, 내려받기 없음
+- 창 B를 띄울 때 잠깐 A가 가려져(hidden) 녹화가 끊기고 다시 시작됨 (Chrome 창 가림 판정)
+- 사용자가 직접: 창 B(`test/blank.html`) 클릭 → 마우스를 창 A YouTube iframe 영상 위로 → Ctrl+S 두 번 모두 저장 (21~23MB)
+- 퍼펫티어 가상 마우스(`page.mouse`)로 iframe 위에 올렸다가 치우면 iframe이 마우스가 나간 줄 모르고 hover true로 남는다 → 실제 커서로 시험
+
 ## 2026-11-26 개발 서버 설치본 YouTube (Tampermonkey CSP "Remove entirely", Chrome 158·Firefox 160 시험 프로필)
 - 사용자가 설정 화면에서 직접 "Remove entirely"로 바꾼 뒤 YouTube 시청 페이지(CSP 우회 없음): 두 브라우저 모두 `[vite] connected`·`버전 … 수동 녹화` 로그, 페이지 문맥 GM 왕복·변경 알림 300ms 안, 메뉴·클립보드 있음. `src/defaults.js`를 고치면 최상위 탐색 1번 뒤 다시 시작
 - Chrome 콘솔에 모듈마다 "Unsafe attempt to load URL … Domains, protocols and ports must match" 오류가 찍히지만 스크립트는 돎

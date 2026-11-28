@@ -31,6 +31,8 @@
 
 마우스가 영상 위에 있을 때만 동작합니다. 설정에서 바꾸거나 끌 수 있습니다.
 
+녹화 저장·스크린샷 단축키는 다른 창에 띄운 영상에도 먹습니다. 다른 창에서 작업하다가 마우스만 그 영상 위에 올리고 누르면 됩니다. 같은 창의 뒤쪽 탭은 숨겨지면 녹화가 멈추므로 해당하지 않습니다.
+
 | 키 | 동작 |
 | --- | --- |
 | Ctrl+S | 녹화 저장 (녹화 중일 때만. 설정에서 편집 창 열기로 바꿀 수 있음) |
@@ -61,7 +63,7 @@ Tampermonkey 메뉴의 "설정"이나 영상 위 설정 버튼으로 엽니다.
 
 ## 지원 사이트
 
-네이버(치지직·TV·스포츠), SOOP(아프리카TV), 다음·카카오TV, YouTube, Twitch, Kick, Vimeo, X(트위터), Instagram, TikTok, Reddit, Bilibili, Facebook, Dailymotion, Streamable
+네이버(치지직·TV·스포츠), SOOP(아프리카TV), 다음·카카오TV, YouTube, Twitch, Kick, 트위캐스(TwitCasting), Vimeo, X(트위터), Instagram, TikTok, Reddit, Bilibili, Facebook, Dailymotion, Streamable
 
 다른 사이트에 박힌 위 사이트의 영상(예: 블로그 안의 YouTube 임베드)도 녹화할 수 있습니다.
 
@@ -76,10 +78,11 @@ Tampermonkey 메뉴의 "설정"이나 영상 위 설정 버튼으로 엽니다.
 ## 개발
 
 ```sh
-npm install
-npm run dev          # 개발 서버 (포트 3100), 시험 페이지 http://localhost:3100/test/replay.html
-npm run build        # 배포 빌드 dist/AfterClip.user.js
-npm run build:debug  # 진단 기능이 든 디버그 빌드
+pnpm install
+pnpm dev          # 개발 서버 (포트 3100), 시험 페이지 http://localhost:3100/test/replay.html
+pnpm dev:test     # 자동화 시험용 개발 서버 (3101번부터 빈 포트)
+pnpm build        # 배포 빌드 dist/AfterClip.user.js
+pnpm build:debug  # 진단 기능이 든 디버그 빌드
 ```
 
 `main`에 푸시하면 GitHub Actions가 배포 빌드를 release로 올립니다. `package.json` 버전이 바뀌었을 때만 새 release가 만들어집니다.

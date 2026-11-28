@@ -2,10 +2,10 @@
 // iframe 영상 위 스크린샷 버튼과 iframe 초점 Ctrl+C가 클립보드에 이미지를 넣는지 본다 (Chrome, test/embed.html).
 //   node tools/browser/check-embed-shot.mjs
 process.stdout.on('error', () => {});
-import { openPage, releasePage } from './profiles.mjs';
+import { devOrigin, openPage, releasePage } from './profiles.mjs';
 const { connect } = await import('./chrome.mjs');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const ORIGIN = 'http://localhost:3100';
+const ORIGIN = devOrigin();
 
 const browser = await connect();
 let page = null;

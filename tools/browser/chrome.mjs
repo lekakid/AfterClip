@@ -11,11 +11,13 @@
 // puppeteer.launch 대신 chrome.exe를 직접 띄우고 디버그 포트로 붙는다:
 // - puppeteer 기본 옵션(--disable-extensions, --enable-automation)이 없어 확장·웹 스토어 설치가 평소처럼 된다
 // - 시험 스크립트가 끝나도 창과 프로필(Tampermonkey, 설치한 스크립트)이 그대로 남는다
+// connect()는 시험 브라우저 잠금(lock.mjs)을 잡는다. 다른 작업 폴더가 쓰는 중이면 오류를 낸다.
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { ROOT, makeWithBrowser, openPage } from './profiles.mjs';
+import { acquireLock, afterStop, describeLock, mayStop } from './lock.mjs';
 
 export const PROFILE = path.join(ROOT, 'chrome');
 export const PORT = 9333;
@@ -42,7 +44,7 @@ export async function start() {
     '--autoplay-policy=no-user-gesture-required',
     '--no-first-run',
     '--no-default-browser-check',
-    // 개발 서버 설치본(npm run dev)은 페이지에서 http://127.0.0.1:3100 모듈을 불러온다. 로컬 네트워크 접근 검사가 켜져 있으면
+    // 개발 서버 설치본은 페이지에서 http://127.0.0.1:<시험 서버 포트> 모듈을 불러온다. 로컬 네트워크 접근 검사가 켜져 있으면
     // https 사이트 → 127.0.0.1 요청이 막히거나 허용 프롬프트에서 멈춘다
     '--disable-features=LocalNetworkAccessChecks',
     'about:blank',
@@ -55,22 +57,27 @@ export async function start() {
   throw new Error('Chrome 디버그 포트에 연결하지 못함');
 }
 
-/** 떠 있는 전용 프로필 Chrome에 붙는다 (없으면 띄운다) */
+/** 잠금 없이 붙는다 (상태 보기·닫기용) */
+const rawConnect = () => puppeteer.connect({ browserURL: BROWSER_URL, defaultViewport: null });
+
+/** 떠 있는 전용 프로필 Chrome에 붙는다 (없으면 띄운다). 시험 브라우저 잠금을 잡는다 */
 export async function connect() {
+  acquireLock('chrome');
   await start();
-  return puppeteer.connect({ browserURL: BROWSER_URL, defaultViewport: null });
+  return rawConnect();
 }
 
-/** 브라우저를 닫는다 */
+/** 브라우저를 닫고 잠금을 푼다. browser가 없으면 잠금 없이 붙어서 닫는다 */
 export async function shutdown(browser) {
-  await browser.close();
+  await (browser ?? (await rawConnect())).close();
+  afterStop('chrome');
 }
 
 /** 붙어서 fn(browser)를 부르고 끊는다 (profiles.mjs의 makeWithBrowser) */
 export const withBrowser = makeWithBrowser({ connect });
 
 async function main() {
-  const [cmd = 'status', ...urls] = process.argv.slice(2);
+  const [cmd = 'status', ...urls] = process.argv.slice(2).filter((a) => a !== '--'); // `pnpm 스크립트 -- …`의 `--`는 버린다
   if (cmd === 'start') {
     const launched = await start();
     const browser = await connect();
@@ -82,14 +89,15 @@ async function main() {
     console.log(launched ? '새로 띄움' : '이미 떠 있음', PROFILE, '창 위치', w);
     browser.disconnect();
   } else if (cmd === 'status') {
-    if (!(await alive())) return console.log('꺼져 있음');
-    const browser = await connect();
+    if (!(await alive())) return console.log('꺼져 있음', describeLock('chrome'));
+    const browser = await rawConnect();
     for (const t of browser.targets()) console.log(t.type().padEnd(16), t.url());
+    console.log(describeLock('chrome'));
     browser.disconnect();
   } else if (cmd === 'stop') {
     if (!(await alive())) return console.log('꺼져 있음');
-    const browser = await connect();
-    await shutdown(await connect());
+    if (!mayStop('chrome', process.argv.includes('--force'))) return;
+    await shutdown();
     console.log('닫음');
   } else {
     console.log('명령: start [url...] | status | stop');

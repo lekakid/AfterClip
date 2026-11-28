@@ -1,15 +1,19 @@
 // 유저스크립트를 전용 프로필의 Tampermonkey에 설치·업데이트한다 (설치 페이지의 버튼을 대신 누름)
 //   node tools/browser/install-script.mjs [--firefox] [--dev] [url]   기본: Chrome, 개발 서버의 디버그 빌드
-//   --dev: 개발 서버 설치본 (코드를 개발 서버에서 바로 불러오고, 고치면 페이지를 새로 고침). 서버를 켤 때마다 다시 설치할 필요 없다
-// 개발 서버(3100)가 켜져 있어야 한다. 빌드한 뒤 다시 실행하면 새 버전으로 바뀐다.
+//   --dev: 개발 서버 설치본 (코드를 개발 서버에서 바로 불러오고, 고치면 페이지를 새로 고침). 시험 서버를 다른 포트로 다시 띄우면 다시 설치한다
+// 이 작업 폴더의 시험용 개발 서버(`pnpm dev:test`, 3101번부터)가 켜져 있어야 한다. 사용자가 띄운 3100 서버는 쓰지 않는다.
+// 빌드한 뒤 다시 실행하면 새 버전으로 바뀐다.
+// 붙을 때 시험 브라우저 잠금을 잡는다(connect). 다른 작업 폴더가 쓰는 중이면 설치하지 않는다:
+// 설치하면 그 세션의 스크립트를 덮어쓰기 때문이다. 설치에 성공하면 누구 것인지 적어 둔다(lock.mjs의 recordInstall).
 // 출력을 받는 쪽이 먼저 닫혀도(| head 등) 죽지 않게 한다: 죽으면 끊지 못해 Firefox 세션이 남는다
 process.stdout.on('error', () => {});
-import { openPage, releasePage } from './profiles.mjs';
+import { devInstallUrl, devOrigin, devPort, openPage, releasePage } from './profiles.mjs';
+import { recordInstall } from './lock.mjs';
 const args = process.argv.slice(2);
 const firefox = args.includes('--firefox');
 const dev = args.includes('--dev');
 const url = args.find((a) => !a.startsWith('--'))
-  ?? (dev ? 'http://127.0.0.1:3100/__vite-plugin-monkey.install.user.js' : 'http://localhost:3100/dist/AfterClip.debug.user.js');
+  ?? (dev ? devInstallUrl() : `${devOrigin()}/dist/AfterClip.debug.user.js`);
 const { connect } = await import(firefox ? './firefox.mjs' : './chrome.mjs');
 
 const ASK_RE = /^(chrome|moz)-extension:\/\/[^/]+\/ask\.html/;
@@ -76,6 +80,7 @@ try {
     throw new Error(sawAsk ? '설치 페이지에서 설치 버튼을 찾지 못함' : 'Tampermonkey 설치 페이지가 열리지 않음');
   }
   console.log('누름:', label, firefox ? '(Firefox)' : '(Chrome)');
+  recordInstall(firefox ? 'firefox' : 'chrome', devPort());
   await new Promise((r) => setTimeout(r, 1500));
 } finally {
   // 설치 탭(Tampermonkey가 연 탭)은 닫히고, 마지막 탭이면 빈 탭으로 남는다. 브라우저는 닫지 않는다 (turn-end.mjs, node tools/browser/stop.mjs)

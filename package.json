@@ -5,8 +5,11 @@
   "license": "MIT",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@12.23.0",
   "scripts": {
     "dev": "vite",
+    "dev:test": "node tools/dev-test.mjs",
+    "dev:test:stop": "node tools/dev-test.mjs stop",
     "build": "vite build",
     "build:debug": "vite build --mode debug",
     "preview": "vite preview",

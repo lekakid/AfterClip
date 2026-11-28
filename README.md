@@ -78,10 +78,11 @@ Tampermonkey 메뉴의 "설정"이나 영상 위 설정 버튼으로 엽니다.
 ## 개발
 
 ```sh
-npm install
-npm run dev          # 개발 서버 (포트 3100), 시험 페이지 http://localhost:3100/test/replay.html
-npm run build        # 배포 빌드 dist/AfterClip.user.js
-npm run build:debug  # 진단 기능이 든 디버그 빌드
+pnpm install
+pnpm dev          # 개발 서버 (포트 3100), 시험 페이지 http://localhost:3100/test/replay.html
+pnpm dev:test     # 자동화 시험용 개발 서버 (3101번부터 빈 포트)
+pnpm build        # 배포 빌드 dist/AfterClip.user.js
+pnpm build:debug  # 진단 기능이 든 디버그 빌드
 ```
 
 `main`에 푸시하면 GitHub Actions가 배포 빌드를 release로 올립니다. `package.json` 버전이 바뀌었을 때만 새 release가 만들어집니다.

@@ -4,7 +4,7 @@
 // 내려받은 파일은 <프로필 루트>/downloads/<브라우저>/ 에 생긴다. 새로 생긴 .mp4 경로를 출력한다.
 import fs from 'node:fs';
 import path from 'node:path';
-import { DOWNLOADS, openPage, releasePage } from './profiles.mjs';
+import { DOWNLOADS, devOrigin, openPage, releasePage } from './profiles.mjs';
 
 // 출력을 받는 쪽이 먼저 닫혀도(| head 등) 죽지 않게 한다: 죽으면 끊지 못해 Firefox 세션이 남는다
 process.stdout.on('error', () => {});
@@ -33,7 +33,7 @@ try {
       console.log(`  [${m.frame?.()?.url?.().slice(0, 30) ?? ''}]`, t.slice(0, 220));
     }
   });
-  await page.goto('http://localhost:3100/test/embed.html', { waitUntil: 'domcontentloaded' });
+  await page.goto(`${devOrigin()}/test/embed.html`, { waitUntil: 'domcontentloaded' });
   console.log(`녹화 ${recordSec}초 기다림`);
   await new Promise((r) => setTimeout(r, recordSec * 1000));
 

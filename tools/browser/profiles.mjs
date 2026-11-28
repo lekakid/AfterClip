@@ -1,5 +1,4 @@
 // 시험 브라우저 공용 도우미 (chrome.mjs·firefox.mjs·시험 스크립트)
-// ArcaHoloAssistant의 tools/browser/profiles.mjs와 같은 방식이다:
 // - 프로필(브라우저 데이터)은 용량이 커서 저장소 밖 ~/.browser-test-profiles/afterclip 에 둔다 (AFTERCLIP_PROFILES 환경 변수로 바꿀 수 있다)
 // - 시험 스크립트는 브라우저를 닫지 않는다. 닫을지는 에이전트가 턴이 끝날 때 정한다 (turn-end.mjs, node tools/browser/stop.mjs)
 // - 탭은 openPage(browser)로 얻고 releasePage(browser, page)로 치운다. 띄울 때 생긴 빈 탭을 시험 탭으로 쓰고,
@@ -7,9 +6,29 @@
 
 import os from 'node:os';
 import path from 'node:path';
+import { USER_PORT, readState } from '../dev-test.mjs';
 
 export const ROOT = process.env.AFTERCLIP_PROFILES ?? path.join(os.homedir(), '.browser-test-profiles', 'afterclip');
 export const DOWNLOADS = path.join(ROOT, 'downloads');
+
+/**
+ * 시험에 쓰는 개발 서버 포트. 3100은 사용자가 직접 띄우는 `pnpm dev`의 것이므로 쓰지 않고,
+ * `pnpm dev:test`(tools/dev-test.mjs)가 3101부터 골라 띄운 이 작업 폴더의 포트를 읽는다. AFTERCLIP_DEV_PORT 환경 변수가 있으면 그 값.
+ * 시험용 서버가 없으면 오류를 낸다 (사용자 서버나 다른 작업 폴더의 서버에 잘못 붙지 않게)
+ */
+export function devPort() {
+  const fixed = Number(process.env.AFTERCLIP_DEV_PORT);
+  if (fixed && fixed !== USER_PORT) return fixed;
+  const s = readState();
+  if (s) return s.port;
+  throw new Error('시험용 개발 서버가 꺼져 있다. 먼저 `pnpm dev:test`를 백그라운드로 띄운다 (3101번부터)');
+}
+
+/** 시험용 개발 서버 주소. 교차 출처 시험(localhost ↔ 127.0.0.1)처럼 호스트를 바꿀 때는 host를 준다 */
+export const devOrigin = (host = 'localhost') => `http://${host}:${devPort()}`;
+
+/** 시험용 개발 서버가 내주는 설치본 (vite-plugin-monkey 개발 모드) */
+export const devInstallUrl = () => `${devOrigin('127.0.0.1')}/__vite-plugin-monkey.install.user.js`;
 
 /** 출력을 받는 쪽이 먼저 닫혀도(| head 등) 죽지 않게 한다: 죽으면 끊지 못해 Firefox 세션이 남는다 */
 export function ignoreBrokenPipe() {

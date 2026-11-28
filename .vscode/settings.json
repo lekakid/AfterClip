@@ -3,8 +3,9 @@
   "explorer.fileNesting.enabled": true,
   "explorer.fileNesting.expand": false,
   "explorer.fileNesting.patterns": {
-    "package.json": "package-lock.json",
+    "package.json": "pnpm-lock.yaml, pnpm-workspace.yaml, .npmrc",
     "vite.config.js": "userscript.meta.js",
+    "README.md": "LICENSE",
     "AGENT.md": "CLAUDE.md, PROGRESS.md, TESTLOG.md",
     ".gitignore": ".gitattributes"
   }

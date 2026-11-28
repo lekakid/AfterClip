@@ -14,6 +14,7 @@
 // chrome.mjs와 같이 firefox.exe를 직접 띄우고 원격 포트(WebDriver BiDi)로 붙는다.
 // puppeteer.launch가 넣는 설정(확장 업데이트 끄기 등) 없이 평소처럼 확장을 설치·사용하고, 스크립트가 끝나도 창과 프로필이 남는다.
 // 사용자의 Firefox(-P develop)와 함께 떠 있어도 된다 (-no-remote, 다른 프로필 폴더).
+// connect()는 시험 브라우저 잠금(lock.mjs)을 잡는다. 다른 작업 폴더가 쓰는 중이면 오류를 낸다. tryConnect()는 잠금 없이 붙는다 (상태 보기·닫기용).
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
@@ -21,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
 import { DOWNLOADS, ROOT, makeWithBrowser, openPage } from './profiles.mjs';
+import { acquireLock, afterStop, describeLock, mayStop } from './lock.mjs';
 
 export const PROFILE = path.join(ROOT, 'firefox');
 export const PORT = 9334;
@@ -31,7 +33,7 @@ const WS = `ws://127.0.0.1:${PORT}/session`;
 const PREFS = {
   'media.autoplay.default': 0, // 자동 재생 허용
   'media.autoplay.blocking_policy': 0,
-  // 개발 서버 설치본이 사이트에서 http://127.0.0.1:3100 모듈을 불러올 때 로컬 네트워크 접근 프롬프트에서 멈추지 않게
+  // 개발 서버 설치본이 사이트에서 http://127.0.0.1:<시험 서버 포트> 모듈을 불러올 때 로컬 네트워크 접근 프롬프트에서 멈추지 않게
   'network.lna.enabled': false,
   'network.lna.blocking': false,
   'browser.shell.checkDefaultBrowser': false,
@@ -128,10 +130,12 @@ export async function shutdown(browser) {
   for (let i = 0; i < 15 && (await portOpen()); i++) await sleep(200);
   if (await portOpen()) kill();
   for (let i = 0; i < 25 && (await portOpen()); i++) await sleep(200);
+  afterStop('firefox');
 }
 
 /** 떠 있는 전용 프로필 Firefox에 붙는다 (없으면 띄운다) */
 export async function connect() {
+  acquireLock('firefox');
   await start();
   // 막 띄운 직후에는 BiDi가 준비되지 않았을 수 있어 잠깐 다시 시도한다
   for (let i = 0; i < 25; i++) {
@@ -143,7 +147,7 @@ export async function connect() {
 }
 
 async function main() {
-  const [cmd = 'status', ...urls] = process.argv.slice(2);
+  const [cmd = 'status', ...urls] = process.argv.slice(2).filter((a) => a !== '--'); // `pnpm 스크립트 -- …`의 `--`는 버린다
   if (cmd === 'start') {
     const launched = await start();
     await withBrowser(async (browser) => {
@@ -156,16 +160,19 @@ async function main() {
     });
   } else if (cmd === 'status') {
     const browser = await tryConnect();
-    if (!browser) return console.log('꺼져 있음');
+    if (!browser) return console.log('꺼져 있음', describeLock('firefox'));
     for (const p of await browser.pages()) console.log(p.url());
+    console.log(describeLock('firefox'));
     browser.disconnect();
   } else if (cmd === 'stop' || cmd === 'restart') {
+    if (!mayStop('firefox', process.argv.includes('--force'))) return;
     if (await portOpen()) {
       // 세션이 바쁘면 붙지 못하므로 shutdown이 프로세스를 끝낸다
       await shutdown(await tryConnect().catch(() => null));
       console.log('닫음');
     } else console.log('꺼져 있음');
     if (cmd === 'restart') {
+      acquireLock('firefox');
       await start();
       console.log('다시 띄움');
     }

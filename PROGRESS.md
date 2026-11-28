@@ -47,7 +47,7 @@ AfterClip: 페이지의 `<video>`를 녹화해 두고, 요청하면 최근 N초�
 - 다른 탭·프레임의 설정 변경 반영, 기본값과 다른 항목만 저장, 예전 설정은 형식·범위로 보정
 
 ### 빌드
-- 배포 빌드(`npm run build`)와 디버그 빌드(`npm run build:debug`, 진단 기능 포함)
+- 배포 빌드(`pnpm build`)와 디버그 빌드(`pnpm build:debug`, 진단 기능 포함)
 - 메타데이터는 `userscript.meta.js`, `@version`은 `package.json` 버전. MIT 라이선스, 사용자 안내는 README.md
 - 배포: `main` 푸시 → GitHub Actions가 버전이 바뀌었을 때만 release로 올림, 설치본은 최신 release로 자동 업데이트
 

@@ -11,7 +11,7 @@ const BUILD_VERSION = pkg.version;
 /**
  * 개발 서버 전용: 빌드한 유저스크립트(dist/*.user.js)를 손대지 않고 내준다.
  * Vite가 코드에서 요청한 .js에 소스맵을 덧붙이므로(Tampermonkey는 스크립트를 코드로 받아 감) 그 전에 가로챈다.
- * 시험용 Chrome 프로필에서 http://localhost:3100/dist/AfterClip.debug.user.js 를 열어 설치한다.
+ * 시험용 Chrome 프로필에서 http://localhost:<시험 서버 포트>/dist/AfterClip.debug.user.js 를 열어 설치한다 (tools/browser/install-script.mjs).
  */
 function distUserScripts() {
   return {
@@ -112,7 +112,10 @@ export default defineConfig(({ command, mode }) => {
   const repo = !debug && process.env.GITHUB_ACTIONS === 'true' ? process.env.GITHUB_REPOSITORY : '';
   const releaseUrl = repo ? `https://github.com/${repo}/releases/latest/download` : '';
   return {
+    // 시험용 개발 서버(tools/dev-test.mjs)는 의존성 캐시를 따로 둔다 (사용자 서버 3100의 node_modules/.vite를 건드리지 않게)
+    ...(process.env.AFTERCLIP_VITE_CACHE_DIR && { cacheDir: process.env.AFTERCLIP_VITE_CACHE_DIR }),
     server: {
+      // 사용자가 띄우는 `pnpm dev`. 자동화 시험은 `pnpm dev:test`가 3101부터 빈 포트로 띄운다
       port: 3100,
     },
     build: {

@@ -10,6 +10,10 @@
 - 기능을 고친 뒤에는 `test/replay.html`로 재현·검증하고, 수치(길이, 빈 구간, 삐 소리 간격)로 확인한다.
 - **Claude 앱(데스크톱)의 브라우저 창에서는 시험하지 않는다.** 시험은 모두 설치된 Chrome·Firefox를 `puppeteer-core`로 띄워 직접 잰다 띄우는 방법은 아래 "실제 브라우저 시험 (Firefox·Chrome)" 절과 "Tampermonkey 실제 환경 시험" 절에 있다.
 - 커밋과 푸시는 요청받았을 때만 한다.
+- 패키지 관리자는 **pnpm**이다(`package.json`의 `packageManager`). 워크트리마다 설치가 오래 걸리지 않게 패키지는 공용 store(`pnpm store path`)에 한 번만 받고 작업 폴더에는 하드 링크로 건다. `npm install`은 쓰지 않는다(`package-lock.json`이 다시 생긴다).
+  - 스크립트는 `pnpm <스크립트> [인자]`로 부른다. pnpm은 `--`를 스크립트에 그대로 넘기므로 `npm run`처럼 `--`를 붙이지 않는다. 패키지에 딸린 실행 파일은 `npx` 대신 `pnpm exec`로 부른다.
+  - `git config core.longpaths true`를 켜 두었다. pnpm의 `node_modules`는 경로가 깊어 이 설정이 없으면 `git worktree remove`가 "Filename too long"으로 실패한다. 새로 clone할 때는 `git clone -c core.symlinks=true -c core.longpaths=true`로 받는다.
+- 여러 세션이 함께 작업할 때는 맨 아래 "여러 세션이 동시에 작업할 때"를 따른다.
 - **이 안내 문서는 `AGENT.md`를 고친다.** `CLAUDE.md`는 `AGENT.md`를 가리키는 심볼릭 링크라, `CLAUDE.md`를 `sed -i` 등으로 고치면 링크가 일반 파일로 바뀐다. 고친 뒤 `CLAUDE.md`가 여전히 링크인지(`ls -l CLAUDE.md` → `CLAUDE.md -> AGENT.md`) 확인한다.
 - PROGRESS.md 갱신
   - "지금 되는 것"은 기능 영역별로 지금 동작을 한 줄씩만 적는다. 기능을 바꾸면 그 영역의 줄을 고치고, 새 줄은 새 기능일 때만 붙인다.
@@ -18,13 +22,14 @@
 
 ## 명령
 
-- `npm run dev`: 개발 서버 (포트 3100). `.claude/launch.json`의 `dev` 설정과 같다. 시험은 3100에서만 한다. `preview_start`로 띄우면 Claude 앱 브라우저 창에 탭이 열리지만 그 탭에서는 시험하지 않는다. 3100이 사용 중이라 다른 포트가 배정되면 그 포트에서 시험하지 말고 사용자에게 알린다.
-  - 개발 서버 설치본: `http://127.0.0.1:3100/__vite-plugin-monkey.install.user.js`(`install-script.mjs --dev`). Tampermonkey의 스크립트가 페이지에 `<script type=module>`로 개발 서버의 `src/main.js`를 끼워 넣어, 한 번 설치하면 빌드·재설치 없이 고친 코드가 돈다. `src`를 고치면 **페이지를 새로 고친다** (`main.js`의 `import.meta.hot.decline()`. 녹화 중인 인코더·캡처 트랙·Web Audio 그래프(`createMediaElementSource`는 요소마다 한 번)를 새 코드로 옮길 수 없어 모듈만 바꿔 끼우지 않음). 이름·namespace가 같아(`server.prefix: false`) 설치한 빌드를 덮어쓴다. 시험이 끝나면 `install-script.mjs`로 디버그 빌드를 다시 설치해 둔다 (다른 시험이 YouTube 등에서 스크립트를 기대함)
+- `pnpm dev`: 개발 서버 (포트 3100). **사용자가 직접 띄우는 서버**라 에이전트는 끄거나 시험에 쓰지 않는다. `.claude/launch.json`의 `dev` 설정과 같다. `preview_start`로 띄우면 Claude 앱 브라우저 창에 탭이 열리지만 그 탭에서는 시험하지 않는다.
+- `pnpm dev:test`: **자동화 시험용** 개발 서버. 3101부터 빈 포트를 골라 띄우고 포트를 `node_modules/.cache/afterclip-dev-test.json`에 적는다 (`tools/dev-test.mjs`. `status`, `stop`은 `pnpm dev:test:stop`). 시험할 때는 백그라운드로 띄우고, 시험 도구(`tools/browser/profiles.mjs`의 `devPort`·`devOrigin`)가 이 작업 폴더에서 띄운 포트를 읽어 쓴다. 시험 서버가 없으면 시험 도구는 오류를 내고 멈춘다 (사용자 서버나 다른 작업 폴더의 서버에 붙지 않게). 의존성 캐시는 `node_modules/.vite-test`로 사용자 서버와 나눈다. 포트를 정해 쓰려면 `AFTERCLIP_DEV_PORT` (3100은 받지 않음). 아래에서 `<시험 서버>`는 `http://localhost:<이 포트>`다
+  - 개발 서버 설치본: `http://127.0.0.1:<시험 서버 포트>/__vite-plugin-monkey.install.user.js`(`install-script.mjs --dev`). 시험 서버를 다른 포트로 다시 띄웠으면 다시 설치한다. Tampermonkey의 스크립트가 페이지에 `<script type=module>`로 개발 서버의 `src/main.js`를 끼워 넣어, 한 번 설치하면 빌드·재설치 없이 고친 코드가 돈다. `src`를 고치면 **페이지를 새로 고친다** (`main.js`의 `import.meta.hot.decline()`. 녹화 중인 인코더·캡처 트랙·Web Audio 그래프(`createMediaElementSource`는 요소마다 한 번)를 새 코드로 옮길 수 없어 모듈만 바꿔 끼우지 않음). 이름·namespace가 같아(`server.prefix: false`) 설치한 빌드를 덮어쓴다. 시험이 끝나면 시험 서버를 내리기 전에 `pnpm build:debug` → `install-script.mjs`로 디버그 빌드를 다시 설치해 둔다 (다른 시험이 YouTube 등에서 스크립트를 기대함. 순서는 "여러 세션이 동시에 작업할 때"의 마무리)
   - 코드가 Tampermonkey 샌드박스가 아니라 **페이지 문맥**에서 돈다. GM API는 설치본이 `document['__monkeyWindow-<머리글 해시>']`에 넘긴 샌드박스 창에서 `$` 모듈이 꺼내 쓴다 (Chrome·Firefox 모두 저장소 읽기·쓰기·변경 알림·메뉴·클립보드 확인). 그래서 개발 서버는 머리글 버전을 `<package.json 버전>.0`으로 고정한다 (서버를 켤 때마다 버전이 바뀌면 설치본과 해시가 어긋나 `GM_*`가 `undefined`). 같은 이유로 `noCacheMonkeyClient`가 `$` 모듈을 `no-cache`로 내보낸다 (Vite 기본 `immutable`이면 옛 해시의 모듈이 캐시에 남음). `userscript.meta.js`를 바꾸면 다시 설치한다
-  - **페이지 CSP가 있는 사이트(YouTube·임베드 포함)에서는 Tampermonkey 상급자 설정 "사이트에 만약 콘텐츠 보안 정책(CSP)가 있다면 거기에 Tampermonkey 추가"가 "Remove entirely"여야 개발 서버 설치본이 돈다** (Chrome·Firefox. "자동"이면 CSP가 `127.0.0.1:3100` 모듈을 막는다). 두 시험 프로필은 지금 "Remove entirely"다. 예전에 스크립트로 바꿨을 때는 나중에 "자동"으로 돌아가 있었으므로, 막히면 먼저 이 값을 확인한다. Chrome 콘솔에 모듈마다 "Unsafe attempt to load URL … Domains, protocols and ports must match" 오류가 찍혀도 모듈은 불러와 돈다
-- `npm run build`: 배포 빌드 `dist/AfterClip.user.js` 생성. `@version`은 `package.json` 버전 그대로다 (Tampermonkey는 버전이 올라가야 업데이트로 인식하므로 배포할 때 올린다).
-- 배포: `main`에 푸시하면 GitHub Actions(`.github/workflows/release.yml`)가 배포 빌드를 만들어 release `v버전`으로 올린다 (`AfterClip.user.js`·`.meta.js`). 그 버전의 release가 이미 있으면 건너뛰므로, 배포하려면 `package.json` 버전을 올려 푸시한다. Actions에서 빌드할 때만 `@updateURL`(`.meta.js`)·`@downloadURL`이 `https://github.com/<저장소>/releases/latest/download/…`로 들어가고, 로컬·디버그 빌드에는 없다.
-- `npm run build:debug`: 디버그 빌드 `dist/AfterClip.debug.user.js` 생성. 스크립트 이름·namespace가 같아 설치하면 배포 빌드를 덮어쓴다 (둘이 함께 돌지 않음).
+  - **페이지 CSP가 있는 사이트(YouTube·임베드 포함)에서는 Tampermonkey 상급자 설정 "사이트에 만약 콘텐츠 보안 정책(CSP)가 있다면 거기에 Tampermonkey 추가"가 "Remove entirely"여야 개발 서버 설치본이 돈다** (Chrome·Firefox. "자동"이면 CSP가 `127.0.0.1:<포트>` 모듈을 막는다). 두 시험 프로필은 지금 "Remove entirely"다. 예전에 스크립트로 바꿨을 때는 나중에 "자동"으로 돌아가 있었으므로, 막히면 먼저 이 값을 확인한다. Chrome 콘솔에 모듈마다 "Unsafe attempt to load URL … Domains, protocols and ports must match" 오류가 찍혀도 모듈은 불러와 돈다
+- `pnpm build`: 배포 빌드 `dist/AfterClip.user.js` 생성. `@version`은 `package.json` 버전 그대로다 (Tampermonkey는 버전이 올라가야 업데이트로 인식하므로 배포할 때 올린다).
+- 배포: `main`에 푸시하면 GitHub Actions(`.github/workflows/release.yml`, pnpm 버전은 `packageManager`를 따름)가 배포 빌드를 만들어 release `v버전`으로 올린다 (`AfterClip.user.js`·`.meta.js`). 그 버전의 release가 이미 있으면 건너뛰므로, 배포하려면 `package.json` 버전을 올려 푸시한다. Actions에서 빌드할 때만 `@updateURL`(`.meta.js`)·`@downloadURL`이 `https://github.com/<저장소>/releases/latest/download/…`로 들어가고, 로컬·디버그 빌드에는 없다.
+- `pnpm build:debug`: 디버그 빌드 `dist/AfterClip.debug.user.js` 생성. 스크립트 이름·namespace가 같아 설치하면 배포 빌드를 덮어쓴다 (둘이 함께 돌지 않음).
   - 코드에서는 `__DEBUG_BUILD__`(vite.config.js `define`)로 나눈다. 개발 서버(시험 페이지)와 디버그 빌드는 `true`, 배포 빌드는 `false`라 그 분기 코드가 빠진다.
   - 디버그 빌드에만 있는 것: 설정 창 "디버그 모드"(저장 뒤 MP4 재분석·진단 로그 복사), `diagnose.js`(Mediabunny 읽기 기능), 저장 정보의 패킷 분석(`snapshot`). 스크린샷 PNG(ArrayBuffer)는 배포 빌드만 iframe에서 최상위로 transfer한다 (MP4는 Blob이라 두 빌드 모두 복사 없이 보냄).
 - 콘솔의 `[AfterClip] 버전 …` 줄과 상태·저장 로그의 `version`으로 어느 빌드가 돌고 있는지 확인한다.
@@ -71,11 +76,13 @@ src/
 test/replay.html     개발 서버용 재현 시험 페이지
 test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 replay.html을 iframe으로 띄움 (파라미터는 그대로 넘김)
 test/blank.html      영상 없는 페이지 (다른 창 영상 저장·스크린샷 시험에서 초점을 둘 창. 개발 서버 `/`는 Tampermonkey 설치 페이지로 넘어가므로 쓰지 않음)
+tools/dev-test.mjs   자동화 시험용 개발 서버 (3101부터 빈 포트, 작업 폴더마다 따로)
+tools/browser/       시험 브라우저 도구 ("Tampermonkey 실제 환경 시험")
 ```
 
 ## 재현 시험 페이지
 
-`npm run dev` 후 `http://localhost:3100/test/replay.html`을 열고 "시작"을 누른다. 90초짜리 시험 영상(화면에 시간 표시, 1초마다 0.1초 삐 소리)을 만들어 재생하고, `record`초 녹화한 뒤 최근 30초를 저장해 분석한다.
+`pnpm dev:test` 후 `<시험 서버>/test/replay.html`을 열고 "시작"을 누른다. 90초짜리 시험 영상(화면에 시간 표시, 1초마다 0.1초 삐 소리)을 만들어 재생하고, `record`초 녹화한 뒤 최근 30초를 저장해 분석한다.
 
 | 파라미터                                  | 뜻                                                                                                                                                                           |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -115,8 +122,9 @@ MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 
 
 - 공통
   - Firefox·Chrome 동작은 사용자에게 수치를 부탁하지 않고 직접 잰다
-  - `puppeteer-core`는 이 저장소의 `devDependencies`다. scratchpad에서 짠 스크립트는 `createRequire('C:/Users/Home/Documents/Repository/50_Userscript/AfterClip/')('puppeteer-core')`로 불러오고, 도구는 `tools/browser/*.mjs`를 절대 경로(`pathToFileURL`)로 import한다
-  - 실행 전 개발 서버(3100)가 켜져 있어야 하고, 시험 중에는 띄운 창이 가려지지 않아야 한다
+  - `puppeteer-core`는 이 저장소의 `devDependencies`다. scratchpad에서 짠 스크립트는 `createRequire('<작업 폴더>/')('puppeteer-core')`로 불러오고, 도구는 `<작업 폴더>/tools/browser/*.mjs`를 절대 경로(`pathToFileURL`)로 import한다. `<작업 폴더>`는 지금 세션의 작업 폴더(워크트리)다. 다른 작업 폴더의 도구를 부르면 그쪽 시험 서버·잠금을 쓰게 된다
+  - 시험 페이지 주소는 `profiles.mjs`의 `devOrigin()`(교차 출처는 `devOrigin('127.0.0.1')`)으로 얻는다. 포트를 적어 넣지 않는다
+  - 실행 전 이 작업 폴더의 시험 서버(`pnpm dev:test`)가 켜져 있어야 하고, 시험 중에는 띄운 창이 가려지지 않아야 한다
   - 시험 중 상태(`#status`)를 주기적으로 출력하고, 진행이 멈추면 스스로 끝내게 짠다
   - 사용자의 Firefox(`-P develop`)는 건드리지 않는다. 남은 프로세스를 정리할 때 시험용으로 띄운 프로필 것만 본다
   - 창은 **오른쪽 모니터(DISPLAY1, x=1920~3839, 1920×1080)** 에 띄우고, 띄운 뒤 `screenX`가 1920인지 확인한다. 주 모니터(DISPLAY2, x=0)는 사용자가 쓴다. `tools/browser/` 스크립트도 이 위치로 띄운다
@@ -131,23 +139,23 @@ MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 
 
 ### Tampermonkey 실제 환경 시험 (Chrome·Firefox 전용 프로필)
 
-빌드한 유저스크립트를 실제 사이트에서 Tampermonkey로 돌려 볼 때 쓴다. 도구 스크립트는 저장소의 `tools/browser/`에, 프로필(브라우저 데이터)은 용량이 커서 저장소 밖 `C:\Users\Home\.browser-test-profiles\afterclip\`에 둔다 (`profiles.mjs`의 `ROOT`, 환경 변수 `AFTERCLIP_PROFILES`로 바꿀 수 있다). `.browser-test-profiles\`는 ArcaHoloAssistant 시험 프로필 `arcaholoassistant\`도 함께 담는다 (그 도구는 그 저장소의 `tools/browser/`, 포트 9335·9336이라 같이 떠 있어도 된다). 개발 서버(3100)가 켜져 있어야 스크립트를 설치할 수 있다. 명령은 저장소 루트에서 `node tools/browser/<스크립트>` 또는 `npm run browser:chrome|firefox|install|check|stop -- <인자>`로 실행한다.
+빌드한 유저스크립트를 실제 사이트에서 Tampermonkey로 돌려 볼 때 쓴다. 도구 스크립트는 저장소의 `tools/browser/`에, 프로필(브라우저 데이터)은 용량이 커서 저장소 밖 `C:\Users\Home\.browser-test-profiles\afterclip\`에 둔다 (`profiles.mjs`의 `ROOT`, 환경 변수 `AFTERCLIP_PROFILES`로 바꿀 수 있다). 이 작업 폴더의 시험 서버(`pnpm dev:test`)가 켜져 있어야 스크립트를 설치할 수 있다. 명령은 저장소 루트에서 `node tools/browser/<스크립트>` 또는 `pnpm browser:chrome|firefox|install|check|stop <인자>`로 실행한다.
 
 - 프로필 `afterclip\chrome\`, `afterclip\firefox\`: 전용 프로필. 둘 다 Tampermonkey가 설치돼 있다. Tampermonkey 설치(Chrome 웹 스토어 "Chrome에 추가", 확장 세부정보 "사용자 스크립트 허용", Firefox AMO "Firefox에 추가")는 사용자가 직접 눌렀고 프로필에 남는다. 프로필을 지우면 다시 사용자에게 부탁해야 한다. Firefox 프로필의 `user.js`(자동 재생 허용 등)와 `xulstore.json`(창 위치)은 `firefox.mjs`가 띄울 때마다 다시 쓴다
 - `tools/browser/` 스크립트
-  - `node tools/browser/chrome.mjs start [url...]` / `status` / `stop`: chrome.exe를 직접 띄우고 디버그 포트 9333으로 연결한다 (puppeteer.launch의 기본 옵션 `--disable-extensions`가 확장을 끄기 때문)
-  - `node tools/browser/firefox.mjs start [url...]` / `status` / `stop` / `restart`: firefox.exe(`-no-remote -profile`)를 직접 띄우고 WebDriver BiDi 포트 9334로 연결한다. `stop`은 명령줄에 이 프로필 경로가 있는 프로세스만 끝낸다
-  - `node tools/browser/stop.mjs [--chrome | --firefox]`: 시험 브라우저를 닫는다 (기본은 둘 다, 꺼져 있으면 건너뜀)
-  - `node tools/browser/install-script.mjs [--firefox] [--dev] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼까지 누름, 사용자 확인 불필요). 기본은 디버그 빌드. 빌드한 뒤 다시 실행한다. 배포 빌드는 `http://localhost:3100/dist/AfterClip.user.js`, `--dev`는 개발 서버 설치본(버전 `….0`)
+  - `node tools/browser/chrome.mjs start [url...]` / `status`(탭·잠금) / `stop`: chrome.exe를 직접 띄우고 디버그 포트 9333으로 연결한다 (puppeteer.launch의 기본 옵션 `--disable-extensions`가 확장을 끄기 때문)
+  - `node tools/browser/firefox.mjs start [url...]` / `status`(탭·잠금) / `stop` / `restart`: firefox.exe(`-no-remote -profile`)를 직접 띄우고 WebDriver BiDi 포트 9334로 연결한다. `stop`은 명령줄에 이 프로필 경로가 있는 프로세스만 끝낸다
+  - `node tools/browser/stop.mjs [--chrome | --firefox] [--force]`: 시험 브라우저를 닫는다 (기본은 둘 다, 꺼져 있으면 건너뜀, 다른 작업 폴더가 잠금을 잡았으면 `--force` 없이는 건너뜀)
+  - `node tools/browser/install-script.mjs [--firefox] [--dev] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼까지 누름, 사용자 확인 불필요). 기본은 이 작업 폴더에서 빌드한 디버그 빌드(`<시험 서버>/dist/AfterClip.debug.user.js`). 빌드한 뒤 다시 실행한다. 배포 빌드는 `<시험 서버>/dist/AfterClip.user.js`, `--dev`는 개발 서버 설치본(버전 `….0`). 다른 작업 폴더가 잠금을 잡고 있으면 설치하지 않는다
   - 개발 서버 설치본이 https 사이트에서 `127.0.0.1`을 부르므로 시험 프로필은 로컬 네트워크 접근 검사를 끈다 (`chrome.mjs` `--disable-features=LocalNetworkAccessChecks`, `firefox.mjs` `network.lna.*`)
   - `node tools/browser/check-site.mjs [--firefox] [--keep] [url] [초]`: 지원 사이트를 열어 `[AfterClip]` 콘솔 로그와 video 상태를 출력한다. 끝나면 연 탭을 치운다 (`--keep`이면 남김)
   - `node tools/browser/check-embed-shot.mjs`: `test/embed.html`(Chrome)에서 YouTube iframe 영상 위 스크린샷 버튼과 iframe 초점 Ctrl+C가 클립보드에 이미지를 넣는지 본다 (iframe은 `clipboard-write`가 막혀 최상위가 대신 씀)
   - `node tools/browser/check-embed.mjs [--firefox] [녹화초]`: `test/embed.html`(지원 사이트가 아닌 최상위 localhost + YouTube iframe)을 열고, 최상위에 포커스를 두고 마우스는 iframe 위에서 Ctrl+S → iframe 녹화본이 최상위로 넘어와 내려받아지는지 본다. 파일은 `afterclip\downloads\chrome\`·`afterclip\downloads\firefox\`에 생긴다 (Chrome은 CDP로, Firefox는 프로필 설정으로 폴더를 정함). 녹화가 이미 돌고 있어야 한다: 프로필의 YouTube 동작이 수동이면 영상 위 녹화 시작 버튼을 먼저 누른다
-- 시험 스크립트는 `withBrowser(async (browser) => { … })`(`chrome.mjs`·`firefox.mjs`)로 붙는다. `connect()`를 직접 쓰면 **오류가 나도 `browser.disconnect()`를 부르도록 try/finally**로 감싼다. 출력을 `| head`로 자르면 쓰기 오류로 죽어 끊지 못하므로 `process.stdout.on('error', () => {})`를 둔다. Firefox BiDi는 세션을 하나만 열고, 끊지 않고 죽은 스크립트의 세션은 Firefox를 다시 띄울 때까지 남아 다음 연결이 "Maximum number of active sessions"로 막힌다 → `node tools/browser/firefox.mjs restart`
-- 탭은 `browser.newPage()` 대신 `profiles.mjs`의 `openPage(browser)`로 얻고, 다 쓰면 `releasePage(browser, page)`로 치운다. 브라우저를 띄울 때 생긴 빈 탭을 시험 탭으로 쓰고, 마지막 탭은 닫지 않고 빈 탭으로 되돌린다 (빈 탭만 남은 창이 따로 남지 않게. ArcaHoloAssistant `tools/browser/`와 같은 방식)
+- 시험 스크립트는 `withBrowser(async (browser) => { … })`(`chrome.mjs`·`firefox.mjs`)로 붙는다. 붙을 때 시험 브라우저 잠금을 잡는다 ("여러 세션이 동시에 작업할 때"). `connect()`를 직접 쓰면 **오류가 나도 `browser.disconnect()`를 부르도록 try/finally**로 감싼다. 출력을 `| head`로 자르면 쓰기 오류로 죽어 끊지 못하므로 `process.stdout.on('error', () => {})`를 둔다. Firefox BiDi는 세션을 하나만 열고, 끊지 않고 죽은 스크립트의 세션은 Firefox를 다시 띄울 때까지 남아 다음 연결이 "Maximum number of active sessions"로 막힌다 → `node tools/browser/firefox.mjs restart`
+- 탭은 `browser.newPage()` 대신 `profiles.mjs`의 `openPage(browser)`로 얻고, 다 쓰면 `releasePage(browser, page)`로 치운다. 브라우저를 띄울 때 생긴 빈 탭을 시험 탭으로 쓰고, 마지막 탭은 닫지 않고 빈 탭으로 되돌린다 (빈 탭만 남은 창이 따로 남지 않게)
 - **시험 스크립트는 브라우저를 닫지 않는다. 닫을지는 에이전트가 턴이 끝날 때 정한다.** 사용자가 화면 확인·조작으로 거들어야 할 때 창이 닫히면 안 되기 때문이다
-  - `.claude/settings.json`의 Stop 훅(`tools/browser/turn-end.mjs`)이 턴 끝에 시험 브라우저(9333·9334)가 떠 있으면 한 번 종료를 막고 알린다. 꺼져 있으면 아무것도 하지 않는다
-  - 사용자가 거들어야 하면(화면을 보거나 조작해 달라고 함, 띄워 두라고 함 등) 그대로 두고 그 이유를 응답에 적는다. 그 밖에는 `node tools/browser/stop.mjs`로 닫는다
+  - `.claude/settings.json`의 Stop 훅(`tools/browser/turn-end.mjs`)이 턴 끝에 시험 브라우저(9333·9334)가 떠 있으면 한 번 종료를 막고 알린다. 꺼져 있거나 다른 작업 폴더가 잠금을 잡은 브라우저면 아무것도 하지 않는다
+  - 사용자가 거들어야 하면(화면을 보거나 조작해 달라고 함, 띄워 두라고 함 등) 그대로 두고 그 이유를 응답에 적는다. 그 밖에는 `pnpm browser:stop`으로 닫는다
 - Firefox BiDi로 확장 페이지(`moz-extension://…`, Tampermonkey 설치 창)에서 스크립트를 실행하려면 환경 변수 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`로 띄워야 한다 (Firefox 160. 없으면 "System access is required"). `firefox.mjs`가 넣어 띄운다. 확장 페이지 주소는 `about:blank`로 알려질 때가 있어 탭 안의 `location.href`로 찾는다
 - **Firefox BiDi 입력(`page.mouse`·`page.keyboard`)은 Fission이 켜져 있으면 교차 출처 iframe에 닿지 않는다** (이벤트가 최상위 문서에만 옴). iframe 영상 위 버튼·단축키(마우스가 영상 위여야 함)를 시험할 때는 `RR_NO_FISSION=1 node tools/browser/firefox.mjs restart`로 시험 프로필의 Fission을 끄고, 끝나면 `node tools/browser/firefox.mjs restart`로 되돌린다. `check-embed.mjs --firefox`도 이렇게 띄워야 한다
 - **puppeteer의 Firefox BiDi `evaluate`·`$eval`은 사용자 활성화를 준다** (부를 때마다 `navigator.userActivation`이 켜짐). 자동 재생 정책(사용자 동작 전 AudioContext 정지)을 시험할 때는 `evaluateOnNewDocument`로 페이지 안에서 진행하고 콘솔로만 읽는다. Firefox의 `media.autoplay.block-webaudio`는 `media.autoplay.default`가 0(모두 허용)이면 적용되지 않는다 → 1(Firefox 기본, 소리 있는 자동 재생 차단)
@@ -218,3 +226,47 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 - 재생 시계는 흐른 구간을 기록해 두어, 늦게 도착한 소리(MediaRecorder)의 실제 경과 시간 기준 시각도 녹화 시간으로 바꾼다 (`clock.mapWall`). 시계가 멈춰 있던 때의 소리는 버린다.
 - 편집 창은 연 순간의 버퍼 전체를 패킷 참조로 잡는다 (복사 없음). 녹화는 그대로 이어지고, 창이 떠 있는 동안 링 버퍼에서 밀려난 패킷만큼 메모리를 더 쓴다 (최대 버퍼 2배). iframe 영상은 최상위에 사본을 넘긴 뒤 iframe이 잡은 것을 놓으므로 iframe 버퍼 1배 + 최상위 사본 1배다 (`savedByTop`·`markSaved`는 잡은 녹화를 참조하지 않게 따로 만든다). 구간 저장은 다시 인코딩하지 않으므로 시작이 키프레임(1초 간격)에 맞춰진다.
 - 영상 실패는 세션 전체를 멈추고, 소리 실패는 영상만 계속 녹화한다. 저장 결과의 `info.audioNote`에 소리가 없거나 부족한 이유가 담긴다.
+
+## 여러 세션이 동시에 작업할 때
+
+- **세션마다 git 워크트리 하나·기능 브랜치 하나**를 쓴다. 한 작업 폴더에서 두 세션이 브랜치를 바꾸거나 같은 파일을 고치지 않는다. 메인 작업 폴더는 `develop`에 두고 브랜치를 바꾸지 않는다.
+  - 기능 브랜치는 `develop`에서 만들고, 끝나면 `develop`에 **스쿼시 머지**(`git merge --squash`)한다. `main`은 푸시하면 바로 배포되므로 기능 브랜치를 바로 합치지 않는다. 머지한 브랜치와 워크트리는 지운다.
+  - 워크트리는 `.claude/worktrees/<이름>`에 만든다(`.gitignore`에 있다). 새 워크트리에는 `node_modules`가 없으므로 먼저 `pnpm install`을 한다. 시험 서버(`dev:test`)의 포트·상태 파일은 작업 폴더마다 따로라 서로 섞이지 않는다.
+- 작업 하나를 마칠 때
+  1. 기능을 바꿨으면 같은 작업 안에서 PROGRESS.md·TESTLOG.md를 갱신한다 ("규칙").
+  2. 커밋한다 (요청받았을 때).
+  3. 시험 브라우저에 개발 서버 설치본(`--dev`)을 설치했으면, 시험 서버를 내리기 전에 디버그 빌드로 되돌린다: `pnpm build:debug` → `pnpm browser:install` (`--firefox`도 썼으면 그쪽도). 설치 도구는 시험 서버로 파일을 받으므로 서버를 내린 뒤에는 설치할 수 없다. 개발 서버 설치본은 서버가 꺼지면 돌지 않아, 남겨 두면 다른 시험이 YouTube 등에서 스크립트를 기대할 때 실패한다.
+  4. 띄운 시험 서버를 `pnpm dev:test:stop`으로 내린다 (이 작업 폴더가 잡은 시험 브라우저 잠금도 함께 풀린다).
+  5. 시험 브라우저는 사용자가 거들어야 하는 경우가 아니면 `pnpm browser:stop`으로 닫는다.
+
+### 사용자가 다른 워크트리의 브랜치를 볼 때
+
+메인 작업 폴더를 detached HEAD로 바꾼다. 한 브랜치는 한 워크트리에서만 체크아웃할 수 있어 `git switch <브랜치>`는 막히기 때문이다. 메인 작업 폴더에서 띄운 `pnpm dev`(3100)와 이미 설치한 Tampermonkey 스크립트를 그대로 쓸 수 있다.
+
+```bash
+git worktree list                 # 브랜치와 워크트리 폴더 확인
+git switch --detach <브랜치>      # 그 브랜치의 마지막 커밋을 본다
+git switch develop                # 다 봤으면 develop으로 돌아온다
+```
+
+- detached HEAD에는 **커밋된 내용만** 보인다. 에이전트는 사용자에게 확인을 부탁하기 전에 작업을 커밋하고, 브랜치 이름과 위 명령을 함께 알린다.
+- 이것은 사용자가 보기 위한 예외다. 에이전트는 메인 작업 폴더의 HEAD를 바꾸지 않고, detached 상태에서 고치거나 커밋하지 않는다 (고칠 것은 그 브랜치의 워크트리에서). 메인 작업 폴더가 detached HEAD이면 사용자가 검토 중인 것이니 그대로 둔다.
+- 브랜치에서 `package.json` 의존성이 바뀌었으면 `pnpm install`, 머리글·버전이 바뀌었으면 Tampermonkey 스크립트를 다시 설치해야 한다. `develop`으로 돌아온 뒤에도 마찬가지다.
+- 코드만 훑어볼 때는 바꿀 필요 없이 `git diff develop...<브랜치>`나 워크트리 폴더를 직접 연다.
+
+### 시험 브라우저 잠금
+
+Tampermonkey 전용 프로필(Chrome 9333·Firefox 9334)은 한 번에 한 작업 폴더만 쓴다. 시험 프로필의 Tampermonkey에는 스크립트가 하나만 설치되어(이름이 같아 덮어씀), 다른 세션이 설치하면 내 시험이 그 세션의 코드로 돌아가기 때문이다. `tools/browser/lock.mjs`가 브라우저마다 잠금을 둔다 (`<프로필 폴더>\locks\`).
+
+- `chrome.mjs`·`firefox.mjs`의 `connect()`(`withBrowser` 포함)가 붙을 때 잠금을 잡는다. 다른 작업 폴더가 잡고 있으면 오류를 내고 멈춘다. 그때는 다른 브라우저(Chrome ↔ `--firefox`)를 쓰거나 그 세션이 끝나기를 기다린다. 끝난 것을 확인했을 때만 `AFTERCLIP_LOCK_STEAL=1`로 가져온다.
+- 잡은 작업 폴더의 시험 서버가 떠 있거나 30분 안에 썼으면 살아 있는 잠금으로 본다. 둘 다 아니면 버려진 잠금으로 보고 가져간다.
+- 잠금은 `pnpm dev:test:stop`(이 작업 폴더의 잠금 모두)이나 `pnpm browser:stop`(닫은 브라우저)으로 풀린다.
+- `browser:stop`·`firefox.mjs restart`와 Stop 훅은 다른 작업 폴더가 잡은 브라우저를 닫거나 알리지 않는다 (억지로 닫을 때만 `--force`).
+- 잠금을 잡았을 때 다른 작업 폴더가 설치한 스크립트가 남아 있으면 알린다. 그러면 `pnpm browser:install`로 다시 설치한다.
+- `puppeteer.launch`로 새 프로필을 띄우는 시험("실제 브라우저 시험")은 잠금이 없다. 여러 세션이 함께 띄우면 창이 같은 자리에 겹쳐 가려지므로(전체 화면·초점 시험이 흔들림) 수치를 잴 때는 한 번에 하나만 띄운다.
+
+### 머지 충돌 줄이기
+
+- **버전**(`package.json`)은 기능 브랜치에서 올리지 않는다. `develop`에 머지한 뒤 배포할 때 올린다.
+- 스쿼시 머지 전에 `develop`을 rebase해 PROGRESS.md·TESTLOG.md·AGENT.md 등의 충돌을 브랜치 쪽에서 푼다. TESTLOG.md는 맨 위에 붙이므로 자주 겹친다.
+- 여러 기능이 함께 쓰는 파일(`app.js`·`manager.js`·`replay-session.js`·`defaults.js`·`ui/settings.js` 등)을 크게 바꿔야 하면 그 변경을 먼저 작은 브랜치로 `develop`에 넣고, 다른 세션은 rebase해 받는다. 두 세션이 같은 공용 파일을 동시에 고치지 않는다.

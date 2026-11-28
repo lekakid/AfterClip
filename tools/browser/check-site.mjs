@@ -6,8 +6,10 @@ process.stdout.on('error', () => {});
 import { openPage, releasePage } from './profiles.mjs';
 const args = process.argv.slice(2);
 const firefox = args.includes('--firefox');
-const [url = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', secArg = '12'] = args.filter((a) => !a.startsWith('--'));
-const sec = Number(secArg);
+// 주소와 초는 순서와 상관없이 받는다: 숫자만 있으면 초, 아니면 주소 (`check-site.mjs 15`도 기본 주소로 15초)
+const rest = args.filter((a) => !a.startsWith('--'));
+const url = rest.find((a) => !/^\d+(\.\d+)?$/.test(a)) ?? 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+const sec = Number(rest.find((a) => /^\d+(\.\d+)?$/.test(a)) ?? 12);
 const { connect } = await import(firefox ? './firefox.mjs' : './chrome.mjs');
 const keep = args.includes('--keep'); // 끝나도 탭을 남긴다 (눈으로 볼 때)
 const browser = await connect();

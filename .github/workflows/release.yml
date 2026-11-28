@@ -20,14 +20,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # 버전은 package.json의 packageManager를 따른다
+      - uses: pnpm/action-setup@v6
+
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
+          cache: pnpm
 
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
 
-      - run: npm run build
+      - run: pnpm build
 
       - name: 버전 읽기
         id: version

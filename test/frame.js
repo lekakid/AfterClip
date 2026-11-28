@@ -10,10 +10,14 @@ params.set('child', '1');
 // ?noclip=1 : iframe의 클립보드 쓰기를 권한 정책으로 막는다 (allow 속성에 clipboard-write가 없는 교차 출처 iframe 흉내)
 if (params.has('noclip')) document.getElementById('child').allow += "; clipboard-write 'none'";
 document.getElementById('child').src = `./replay.html?${params}`;
+// ?h=360 : iframe 높이(px). 낮은 iframe에 뜬 편집 창(안내를 빼고 줄임) 확인용
+if (params.has('h')) document.getElementById('child').style.height = `${Number(params.get('h'))}px`;
 
 // 실제 스크립트는 GM 저장소를 쓰지만, 시험 페이지에서는 같은 출처 BroadcastChannel로 흉내 낸다
 const bc = new BroadcastChannel('afterclip-bus');
 const bus = { send: (m) => bc.postMessage(m), listen: (fn) => bc.addEventListener('message', (e) => fn(e.data)) };
+// ?nobridge=1 : 최상위에 스크립트가 없는 페이지 흉내 (최상위 쪽 연결을 붙이지 않는다 → iframe이 편집 창·저장을 스스로 함)
+const NOBRIDGE = params.has('nobridge');
 
 const cfg = { ...DEFAULTS };
 // ?passive=1 : 지원 사이트가 아닌 최상위 흉내 (녹화하지 않고 iframe만 돕는다, main.js 참고)
@@ -23,7 +27,7 @@ if (!PASSIVE) manager.init();
 window.__topConnects = 0;
 // iframe이 보낸 파일을 최상위가 저장한 기록 (실제로 내려받지는 않는다)
 window.__topDownloads = [];
-const bridge = createTopBridge({
+const bridge = NOBRIDGE ? null : createTopBridge({
   bus,
   download: (data, name) => {
     // MP4는 Blob, PNG는 ArrayBuffer
@@ -54,14 +58,14 @@ window.__top = createApp({
   saveConfig: (next) => ({ ...Object.assign(cfg, next) }),
   copyText: () => {},
   download: () => window.__topSelfSaves++, // 최상위에는 영상이 없으므로 불리면 안 된다
-  delegate: bridge.delegate,
-  settingsInFrame: bridge.settingsIn,
+  delegate: bridge?.delegate,
+  settingsInFrame: bridge?.settingsIn,
   passive: PASSIVE,
-  hoveredFrame: bridge.hovered,
-  delegateHovered: bridge.delegateHovered,
-  shotHovered: bridge.shotHovered,
-  shotCopied: bridge.shotCopied,
+  hoveredFrame: bridge?.hovered,
+  delegateHovered: bridge?.delegateHovered,
+  shotHovered: bridge?.shotHovered,
+  shotCopied: bridge?.shotCopied,
 });
 setInterval(() => {
-  document.getElementById('status').textContent = `iframe 보고: ${JSON.stringify(bridge.frames())}`;
+  document.getElementById('status').textContent = `iframe 보고: ${JSON.stringify(bridge?.frames() ?? '연결 안 함')}`;
 }, 1000);

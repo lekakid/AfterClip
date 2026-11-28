@@ -2,6 +2,16 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-28 편집 창 위치 (iframe 전체 화면·passive)
+- 고친 코드 없음. 시험 페이지에 `test/frame.html?nobridge=1`(최상위에 스크립트 없음)·`h=360`(iframe 높이) 추가
+- `test/frame.html?record=15` 15초 녹화 뒤 iframe `__app.edit()`, 구간 3~9초 저장 (Chrome `puppeteer.launch`, Firefox는 passive·nobridge `puppeteer.launch`, 전체 화면은 전용 프로필)
+  - passive(`passive=1`): 두 브라우저 모두 최상위에 뜸(0.3초), 최상위 `__topDownloads`에 MP4, iframe `__result`에 `edited`·`frameHost`, 6초·삐 소리 `oddIntervals` 없음, 싱크 Chrome −87ms·Firefox 0ms
+  - `<iframe>` 요소 전체 화면(최상위가 요청)·iframe 안 문서 전체 화면: 두 브라우저 모두 iframe 안에 뜸(`__topEditorOpened` 0), 1920 폭 창, 저장·닫기 버튼 hit test 통과, 구간 재생(소리 있음, `lagMs` 평균 1~2ms), 6초 저장, 전체 화면 유지, 삐 소리 정상, 싱크 Chrome −71~−91ms·Firefox −1~−8ms
+  - 연결 없는 낮은 iframe(`nobridge=1&h=360`): iframe 안에 뜸(연결 대기로 1.6~1.8초), 544×344 창이 iframe 안에 들어감·안내 숨김·미리보기 302×170, 저장·싱크 정상
+- Firefox 전용 프로필도 BiDi로 띄운 창은 `document.hasFocus()`가 false라 `requestFullscreen()`이 거부됨 (OS 전경으로 올려도 같음). 창 안에 OS 마우스 클릭(`SetCursorPos`+`mouse_event`)을 한 번 넣으면 초점이 들어가 전체 화면이 됨
+- 실제 환경(Firefox Tampermonkey, Fission 끔, `test/embed.html` YouTube iframe, 디버그 빌드 1.1.0): 저장 버튼 오른쪽 클릭 → 최상위에 편집 창(9.5MB 받음), 재생 버튼 클릭으로 시간 진행, 구간 저장 클릭 1.4초 뒤 최상위가 13.98초 MP4(9.56MB) 내려받음, iframe 로그에 저장 정보(`frameHost` www.youtube.com, 소리 있음). YouTube 전체 화면(플레이어 전체 화면 버튼 클릭, iframe 안 요소가 전체 화면) + 저장 버튼 오른쪽 클릭 → iframe 안에 편집 창(0.6초, 1920×1080 화면에 960×759 창, 미리보기 그려짐), 재생 클릭으로 시간 진행, 구간 저장 클릭 1.5초 뒤 16.04초 MP4(10.89MB, 소리 있음)를 iframe이 묶어 최상위가 내려받음, 전체 화면 유지
+- 실제 환경 Chrome(Tampermonkey 전용 프로필, 같은 시험): passive → 최상위에 편집 창(0.6초), 재생 진행, 구간 저장 1.2초 뒤 최상위가 18.93초 MP4(1080p 60fps, 32.12MB, 소리 있음) 내려받음, iframe에 저장 정보(`frameHost` www.youtube.com). YouTube 전체 화면 → iframe 안에 편집 창(0.7초), 재생 진행, 구간 저장 1.2초 뒤 22.56초 MP4(36MB)를 iframe이 묶어 최상위가 내려받음, 전체 화면 유지
+
 ## 2026-11-28 배포 빌드 minify
 - 빌드: `AfterClip.user.js` 452.2KB → 272.1KB (gzip 84.9KB). 머리글·`@grant` 그대로. 디버그 빌드는 줄이지 않음 (700.7KB)
 - Chrome Tampermonkey 시험 프로필에 배포 빌드를 설치해 YouTube에서 `[AfterClip] 버전 1.1.0  수동 녹화 Tampermonkey` 로그 확인 (녹화·저장은 재지 않음)

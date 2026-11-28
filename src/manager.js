@@ -40,7 +40,7 @@ function probe(video) {
  *
  * 녹화 켜기(armed): 수동 사이트는 꺼진 채(대기) 시작해 arm()으로 켜고, 자동 사이트는 켜진 채 시작한다 (sites.js).
  * 꺼져 있어도 녹화 대상은 골라 두고(스크린샷·단축키·버튼 상태에 씀), 녹화할 수 있는지 미리 확인한다 (probe).
- * disarm()은 녹화를 멈추되 버퍼를 남긴다(held). disarm({ discard: true })(시작/중단 버튼 오른쪽 클릭)는 남기지 않고 비운다. 저장처럼 소리가 영상 끝까지 들어오길 최대 1초 기다려 끝을 맞춘다 (ReplaySession.finish). 남긴 버퍼는 저장하거나, 다시 녹화를 켜거나, 대상·소스가 바뀌면 비운다.
+ * disarm()은 녹화를 멈추되 버퍼를 남긴다(held). disarm({ discard: true })(시작/중단 버튼 오른쪽 클릭)는 남기지 않고 비운다. 남긴 버퍼는 clearHeld()(녹화가 꺼진 시작 버튼 오른쪽 클릭)로도 비운다. 저장처럼 소리가 영상 끝까지 들어오길 최대 1초 기다려 끝을 맞춘다 (ReplaySession.finish). 남긴 버퍼는 저장하거나, 다시 녹화를 켜거나, 대상·소스가 바뀌면 비운다.
  *
  * 대상 전환 규칙: 새로 재생된 video가 지금 대상보다 크거나, 지금 대상이 끝났거나 DOM에서 빠졌을 때만 바꾼다.
  * (YouTube 썸네일 미리보기 같은 작은 영상 때문에 버퍼를 잃지 않도록)
@@ -194,6 +194,17 @@ export class ReplayManager {
     s.finish('녹화를 중단함').then(() => {
       if (this.held === s && !s.hasKept) this.held = null;
     });
+    return true;
+  }
+
+  /**
+   * 중단하고 남긴 버퍼를 비운다 (녹화 꺼진 시작/중단 버튼 오른쪽 클릭).
+   * @returns {boolean} 비운 것이 있었는지
+   */
+  clearHeld() {
+    if (this.armed || !this.held) return false;
+    this.#dropHeld();
+    console.log(TAG, '남은 녹화를 비움');
     return true;
   }
 

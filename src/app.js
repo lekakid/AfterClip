@@ -74,6 +74,7 @@ export function createApp({ manager, version, loadConfig, saveConfig, copyText, 
     getBrief: () => manager.brief(),
     getConfig: () => config,
     onToggle: (video, opts) => toggle(video, opts),
+    onClearHeld: () => clearHeld(),
     onSave: (opts) => save(opts),
     onScreenshot: (video, opts) => screenshot(video, opts),
     onSettings: () => showSettings(),
@@ -186,6 +187,12 @@ ${host}`);
     } else {
       toast(`이 영상은 녹화할 수 없음\n${manager.unavailableReason ?? ''}`, { error: true });
     }
+  }
+
+  /** 중단하고 남긴 녹화를 비운다 (녹화가 꺼진 시작/중단 버튼 오른쪽 클릭). 저장 중이면 비우지 않는다 */
+  function clearHeld() {
+    if (passive || saving) return;
+    if (manager.clearHeld()) toast('남은 녹화를 비움');
   }
 
   /**

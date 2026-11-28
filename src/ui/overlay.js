@@ -247,8 +247,13 @@ export class Overlay {
     this.revealOnly = on;
   }
 
-  setSaving(saving) {
+  /**
+   * @param {boolean} saving
+   * @param {string} [label] 상태 글자 (기본 '저장 중…'. 편집 창을 여는 동안은 '준비 중…')
+   */
+  setSaving(saving, label = '저장 중…') {
     this.saving = saving;
+    this.savingLabel = label;
     // 숨김 설정이면 단축키로 저장해도 새로 띄우지 않는다 (저장 결과는 알림으로)
     if (saving && this.enabled && !this.isBlocked() && (!this.revealOnly || this.layer.shown)) {
       // 단축키·메뉴로 저장하면 마우스가 영상 위에 없을 수 있다 → 녹화 중인 영상에 띄운다
@@ -485,7 +490,9 @@ export class Overlay {
     let mode = '';
     let tip;
     if (this.saving && isTarget) {
-      [text, mode, tip] = ['저장 중…', 'saving', '저장 중'];
+      text = this.savingLabel;
+      mode = 'saving';
+      tip = text === '저장 중…' ? '저장 중' : '편집 창을 여는 중';
     } else if (b.state === 'recording') {
       const sec = Math.min(b.bufferedSec, b.targetSec);
       text = `${Math.floor(sec)}초`;

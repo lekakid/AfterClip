@@ -199,7 +199,7 @@ ${host}`);
     if (saving) return;
     if (!manager.canSave && delegate?.('save')) return; // 녹화 중인 iframe이 없으면 아래에서 이유를 알린다
     saving = true;
-    overlay.setSaving(true);
+    overlay.setSaving(true, edit ? '준비 중…' : undefined);
     try {
       if (edit) {
         await openClipEditor(title);

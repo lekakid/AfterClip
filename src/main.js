@@ -1,7 +1,8 @@
-import { GM_addValueChangeListener, GM_getValue, GM_registerMenuCommand, GM_setClipboard, GM_setValue, GM_xmlhttpRequest } from '$';
+import { GM_addValueChangeListener, GM_getValue, GM_info, GM_registerMenuCommand, GM_setClipboard, GM_setValue, GM_xmlhttpRequest } from '$';
 import { DEFAULTS, loadConfig, normalizeConfig, saveConfig } from './config.js';
 import { createApp } from './app.js';
 import { downloadFile } from './exporter.js';
+import { toast } from './ui/toast.js';
 import { createFrameBridge, createTopBridge } from './frames.js';
 import { ReplayManager } from './manager.js';
 import { createTabLink } from './tabs.js';
@@ -22,6 +23,26 @@ const isOn = (mode) => !!mode && mode !== 'off';
 let siteMode = siteModeOf(location.hostname, loadSiteModes());
 const SUPPORTED = isOn(siteMode);
 
+/** 스크립트 관리자 이름 (GM_info.scriptHandler. 예: 'Tampermonkey', 'AdGuard'). 알 수 없으면 '' */
+const HANDLER = (() => {
+  try {
+    return String(GM_info?.scriptHandler ?? '');
+  } catch {
+    return '';
+  }
+})();
+/**
+ * AdGuard에서는 돌지 않는다: GM_addValueChangeListener가 없어 프레임·탭 연결과 다른 탭의 설정 변경 반영이 안 되고,
+ * GM_xmlhttpRequest는 브라우저 밖 프록시(local.adguard.org)가 받아 와 blob URL을 읽지 못한다.
+ * 지원 사이트의 최상위에만 안내를 띄운다 (@match가 모든 페이지라 그 밖에서는 조용히)
+ */
+const IS_ADGUARD = /adguard/i.test(HANDLER);
+/**
+ * GM 저장소 변경 알림. 없으면 프레임 사이 명령(bus)·다른 탭 연결·다른 탭에서 바꾼 설정 반영을 쓰지 않는다.
+ * 각 프레임은 연결되지 않은 iframe처럼 혼자 동작한다 (AdGuard 말고도 이것이 없는 스크립트 관리자가 시작하다 멈추지 않게)
+ */
+const HAS_LISTENER = typeof GM_addValueChangeListener === 'function';
+
 /**
  * 다른 탭이 만든 blob URL을 읽는다 (다른 탭 스크린샷, tabs.js). Chrome Tampermonkey는 blob URL을 확장 쪽(offscreen 문서)에서
  * 읽어 출처가 달라도 받는다. Firefox는 확장도 다른 출처의 blob URL을 읽을 수 없고(Firefox 출처 검사), Tampermonkey는
@@ -41,8 +62,9 @@ const fetchBlob = typeof GM_xmlhttpRequest === 'function' && !/Firefox\//.test(n
   })
   : undefined;
 
-// 프레임 사이 명령 통로 (frames.js 참고). 페이지가 읽거나 쓸 수 없는 GM 저장소를 쓴다
-const bus = {
+// 프레임 사이 명령 통로 (frames.js 참고). 페이지가 읽거나 쓸 수 없는 GM 저장소를 쓴다.
+// 변경 알림이 없으면 명령을 받을 수 없어 프레임을 잇지 않는다 (postMessage만으로는 페이지가 명령을 흉내 낼 수 있음)
+const bus = HAS_LISTENER && {
   send: (msg) => GM_setValue('frameCommand', msg),
   listen: (fn) => GM_addValueChangeListener('frameCommand', (_name, _old, value) => fn(value)),
 };
@@ -60,13 +82,13 @@ function start(onLoad = true) {
   const on = isOn(siteMode);
   const passive = !on;
   const auto = onLoad && siteMode === 'auto';
-  if (on) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`, auto ? '자동 녹화' : '수동 녹화');
+  if (on) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`, auto ? '자동 녹화' : '수동 녹화', HANDLER, HAS_LISTENER ? '' : '(변경 알림 없음: 프레임·탭 연결 안 함)');
 
   const manager = new ReplayManager({ mode: auto ? 'auto' : 'manual', enabled: on });
   manager.init();
 
   let connected = !passive;
-  const topBridge = IS_TOP
+  const topBridge = IS_TOP && bus
     ? createTopBridge({
       bus,
       download: downloadFile,
@@ -83,7 +105,7 @@ function start(onLoad = true) {
   // iframe은 최상위에 저장을 맡긴다 (frames.js 참고). 최상위와 연결되지 않았으면 직접 저장한다
   let frameBridge = null;
   // 다른 탭(따로 띄운 창)의 영상을 저장·스크린샷 단축키로 다룬다 (tabs.js). 최상위끼리만 주고받는다
-  const otherTab = IS_TOP && typeof GM_addValueChangeListener === 'function'
+  const otherTab = IS_TOP && HAS_LISTENER
     ? createTabLink({
       load: () => GM_getValue('videoTabs', {}),
       store: (map) => GM_setValue('videoTabs', map),
@@ -131,7 +153,7 @@ function start(onLoad = true) {
       GM_setValue('customSites', normalizeCustomSites(list));
     },
   });
-  if (!IS_TOP) frameBridge = createFrameBridge({ bus, manager, app });
+  if (!IS_TOP && bus) frameBridge = createFrameBridge({ bus, manager, app });
 
   // Tampermonkey 메뉴에는 "설정"만 둔다. 영상 위 버튼을 숨겼거나 사이트를 껐으면 설정 창을 열 곳이 이것뿐이라
   // 지원 사이트가 아닌 페이지에서도 등록한다. 최상위만 등록한다 (iframe마다 등록하면 메뉴가 겹친다)
@@ -139,7 +161,7 @@ function start(onLoad = true) {
 
   // 다른 탭이나 같은 탭의 다른 프레임에서 설정을 바꾸면 반영한다.
   // (같은 탭의 다른 프레임에서 바꾼 경우에도 remote가 true인지 확실하지 않으므로 값을 비교한다)
-  if (typeof GM_addValueChangeListener === 'function') {
+  if (HAS_LISTENER) {
     GM_addValueChangeListener('config', (_name, _old, value) => {
       const next = normalizeConfig({ ...DEFAULTS, ...value });
       if (Object.keys(next).some((k) => next[k] !== app.config[k])) app.applyConfig(next);
@@ -148,7 +170,14 @@ function start(onLoad = true) {
   }
 }
 
-if (SUPPORTED || IS_TOP) start();
+if (IS_ADGUARD) {
+  if (IS_TOP && SUPPORTED) {
+    console.warn(TAG, `버전 ${VERSION}`, 'AdGuard에서는 동작하지 않음');
+    toast('AfterClip은 AdGuard에서 동작하지 않습니다\nTampermonkey에 설치해 주세요', { error: true, duration: 10_000 });
+  }
+} else if (SUPPORTED || IS_TOP) {
+  start();
+}
 
 /**
  * 설정 창(이 탭이나 다른 탭)에서 사이트별 동작이나 사용자 사이트 목록이 바뀌었다. 이 프레임의 사이트를 바로 켜거나 끈다.
@@ -168,7 +197,7 @@ function onSiteModes(value = GM_getValue('siteModes', {})) {
   if (now) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`);
 }
 // 목록에 없는 페이지도 듣는다 (사용자가 이 사이트를 추가하면 바로 켠다)
-if (typeof GM_addValueChangeListener === 'function') {
+if (HAS_LISTENER && !IS_ADGUARD) {
   GM_addValueChangeListener('siteModes', (_name, _old, value) => onSiteModes(value));
   GM_addValueChangeListener('customSites', (_name, _old, value) => {
     setCustomSites(value);

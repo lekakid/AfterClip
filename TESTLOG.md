@@ -2,6 +2,14 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-28 AdGuard에서는 돌지 않고 안내만 (변경 알림 없는 관리자 대비 포함)
+- Chrome(`puppeteer.launch`), `test/blank.html` 최상위(localhost, 사용자 사이트로 추가) + iframe(127.0.0.1)에 빌드본을 직접 넣고 GM API는 `GM_getValue`·`GM_setValue`·`GM_setClipboard`·`GM_xmlhttpRequest`·`GM_info`만 줌 (`GM_addValueChangeListener` 없음)
+  - 고치기 전: 최상위·iframe 모두 `_GM_addValueChangeListener is not a function`으로 시작 중 멈춤 (최상위는 `createApp` 전이라 버튼·단축키 없음)
+  - scriptHandler `AdGuard`: 최상위에만 알림 "AfterClip은 AdGuard에서 동작하지 않습니다 / Tampermonkey에 설치해 주세요"와 경고 로그, 녹화·버튼 없음. iframe은 아무것도 안 띄움
+  - 그 밖의 이름: 둘 다 예외 없이 시작, 로그 `… (변경 알림 없음: 프레임·탭 연결 안 함)`
+- 실제 AdGuard for Windows에서는 재지 않음 (AdGuard는 localhost에 스크립트를 넣지 않음)
+- 빌드: `AfterClip.user.js` 452.2KB
+
 ## 2026-11-28 다른 창 스크린샷을 Chrome은 blob URL로 (Chrome 158·Firefox 161 Tampermonkey 시험 프로필)
 - 미리 잰 것 (시험용 유저스크립트, `localhost` 탭이 만든 blob → `127.0.0.1` 탭이 `GM_xmlhttpRequest`): Chrome 1MB 0.13초·8MB 0.2초·33MB 0.3~0.37초, 내용 일치. base64를 GM 저장소에 실으면 33MB 1.5~2.1초 (보내는 탭 base64 0.25초 + `GM_setValue` 0.23초). Firefox는 다른 출처면 콜백 없이 멈춤, 같은 출처는 0.34~1.1초
 - 창 A YouTube(1280x720) 위에 마우스, 창 B `test/blank.html`에서 Ctrl+C (키는 CDP·BiDi)

@@ -66,7 +66,7 @@ src/
   diagnose.js        패킷 분석, MP4 다시 읽어 검증 (진단용)
   ui/layer.js        Shadow DOM + popover 최상위 레이어 (전체 화면 대응, 입력이 페이지로 새지 않게)
   ui/toast.js        페이지를 멈추지 않는 알림
-  ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 시작/중단·녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 설정에서 숨기면 Shift를 누른 채 올릴 때만 뜸 (메뉴가 없는 AdGuard 등에서도 설정 창을 열 수 있게). 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치. 버튼 줄이 안 보일 때 단축키 스크린샷 결과는 영상 오른쪽 아래에 짧게 띄우고, 버튼 줄 자리와 겹치면 다른 구석(왼쪽 아래 → 오른쪽 위 → 왼쪽 위)으로
+  ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 시작/중단·녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 설정에서 숨기면 Shift를 누른 채 올릴 때만 뜸 (메뉴가 없는 스크립트 관리자에서도 설정 창을 열 수 있게). 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치. 버튼 줄이 안 보일 때 단축키 스크린샷 결과는 영상 오른쪽 아래에 짧게 띄우고, 버튼 줄 자리와 겹치면 다른 구석(왼쪽 아래 → 오른쪽 위 → 왼쪽 위)으로
   ui/settings.js     설정 창. 탭: 일반(영상 위 버튼·사이트별 동작·사이트 추가/삭제)·녹화·스크린샷·단축키. 저장·취소는 모든 탭 공통, "이 탭 기본값"은 보고 있는 탭만. 탭 내용을 한 칸에 겹쳐 창 높이를 가장 긴 탭에 맞춤 (저장 버튼·스크린샷 버튼의 클릭·오른쪽 클릭 동작 바꾸기 포함)
   ui/editor.js       녹화 편집 창: 미리보기, 썸네일 타임라인, 시작·끝 손잡이(시작은 키프레임에 맞춤, 끝은 프레임 단위), 시간 입력, 구간 재생(소리 포함, 음소거 버튼), 예상 크기. 최상위에 띄움 (iframe 영상이면 frames.js로 녹화를 받아서, iframe이 전체 화면이거나 최상위와 연결되지 않았으면 iframe 안. 낮은 창은 안내를 빼고 줄임). 키: Space·←/→(Shift 1초)·I/O·M·Enter·Esc
   ui/preview.js      편집 창 미리보기 ClipPlayer: 잡아 둔 H.264 패킷을 VideoDecoder로 캔버스에 (blob URL·MP4 사본 없음). 옮기기는 그 GOP 키프레임부터 그 프레임까지 디코딩, 재생은 이어서 디코딩하며 소리 시각(없으면 실제 시간)에 맞춰 그림, 썸네일은 키프레임만
@@ -223,6 +223,7 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 - **Chrome은 확장 페이지가 어느 출처의 blob URL이든 읽는다.** Chrome Tampermonkey(5.5)는 `GM_xmlhttpRequest`의 blob URL을 확장 쪽(offscreen 문서)에 넘겨 읽으므로 다른 출처 탭이 만든 blob도 받는다 (`@connect` 없이, 4K 압축 없는 PNG 33MB 0.3~0.4초).
 - **Firefox는 확장 페이지도 다른 출처의 blob URL을 읽지 못한다**: blob URL은 만든 출처를 포함(`Subsumes`)하는 쪽만 읽을 수 있고(`ContentPrincipal::MayLoadInternal`), 확장 호스트 권한(`AddonAllowsLoad`)은 그 뒤라 보지 않는다. 브라우저 콘솔에 "보안 오류: …의 내용은 blob:…(으)로부터 읽을 수 없습니다". 그래서 Firefox Tampermonkey(5.5)는 blob URL을 탭 안에서 `fetch`하고, 실패하면 처리하지 않아 `onerror`·`ontimeout` 없이 멈춘다.
 - **AdGuard for Windows의 `GM_xmlhttpRequest`는 blob URL을 같은 출처 탭에서도 읽지 못한다** (상태 500). 요청을 `local.adguard.org`로 보내 브라우저 밖 프록시가 받아 오기 때문이다. AdGuard는 localhost·LAN 주소 페이지에는 스크립트를 넣지 않는다.
+- **AdGuard에는 `GM_addValueChangeListener`가 없다.** 프레임 사이 명령(bus)·다른 탭 연결·다른 탭의 설정 변경 반영이 모두 이것에 기댄다. 그래서 `main.js`는 `GM_info.scriptHandler`가 AdGuard면 아무것도 시작하지 않고 지원 사이트 최상위에 "Tampermonkey에 설치해 주세요" 알림만 띄운다. 다른 스크립트 관리자에 이것이 없으면(`HAS_LISTENER`) 브리지·탭 연결을 만들지 않고 프레임마다 연결되지 않은 iframe처럼 따로 돈다 (부르면 최상위가 `createApp` 전에 예외로 멈췄다).
 
 ## 설계 요점
 

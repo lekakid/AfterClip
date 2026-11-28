@@ -369,6 +369,7 @@ export class ReplaySession {
       fps: this.fps ?? null, // 인코더에 준 framerate (30으로 시작, 더 많이 받으면 60)
       fpsChanges: this.fpsChanges ?? 0, // 녹화 중 framerate를 올린 횟수 (0 또는 1)
       // 버퍼에 실제로 담긴 fps. fps와 크게 다르면 actualMbps가 그 비율만큼 어긋난다
+      frameVia: this.videoSource ? { ...this.videoSource.via } : null, // 새 프레임을 안 경로별 수 (Firefox raf, 그 밖 rvfc)
       capturedFps: dur > 0 ? +(this.buffer.gops.reduce((n, g) => n + g.packets.length, 0) / dur).toFixed(1) : 0,
       alignedSec: this.alignedSec ?? 0, // 소리 시작에 맞추려고 잘라 낸 영상 앞부분(초)
       sourceSize: `${this.video.videoWidth}x${this.video.videoHeight}`, // 지금 원본 해상도

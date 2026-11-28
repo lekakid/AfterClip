@@ -46,7 +46,7 @@ src/
   ring-buffer.js     GOP 단위로 인코딩된 패킷 보관, 최근 N초 꺼내기, 꺼낸 것에서 구간 다시 자르기(sliceSnapshot: 시작은 그 이전 키프레임, 끝은 디코딩 순서로)
   capture/
     clock.js         영상·소리 공통 재생 시계 `PlaybackClock` (동작은 "설계 요점")
-    video-source.js  requestVideoFrameCallback → VideoFrame (원본 크기 그대로, 출력 크기로 맞추는 것은 인코더)
+    video-source.js  새 프레임 → VideoFrame (원본 크기 그대로, 출력 크기로 맞추는 것은 인코더). 새 프레임은 requestVideoFrameCallback으로, Firefox는 매 rAF에서 `mozPaintedFrames`가 늘었을 때 (rAF로 0.25초 못 잡거나 통계가 꺼져 있으면 rVFC). 상태 `frameVia`
     audio-source.js  captureStream + MediaStreamTrackProcessor → AudioData, 트랙 전환·형식 변환·공백 채우기 (Chrome)
     recorder-audio-source.js  Firefox 기본: 캡처 스트림 소리 트랙 → MediaRecorder(Opus), 폴백은 Web Audio 그래프. 인코딩된 패킷을 바로 내놓아 세션의 소리 인코더 자리도 맡음
     webm-opus.js     MediaRecorder WebM 조각에서 Opus 패킷·OpusHead를 꺼내는 스트리밍 파서
@@ -80,6 +80,7 @@ test/blank.html      영상 없는 페이지 (다른 창 영상 저장·스크�
 | 파라미터                                  | 뜻                                                                                                                                                                           |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `record=40`                               | 녹화 시간(초)                                                                                                                                                                |
+| `fps=60`                                  | 시험 영상 fps(기본 30)                                                                                                                                                       |
 | `manager=1`                               | 실제 스크립트처럼 `ReplayManager`를 거친다 (소스 교체 처리 확인용)                                                                                                           |
 | `block=25&blockMs=5000`                   | 녹화 25초 시점에 메인 스레드를 5초 멈춤 (alert 시뮬레이션)                                                                                                                   |
 | `load=250&every=400`                      | 400ms마다 250ms짜리 긴 작업 (YouTube 같은 무거운 페이지 시뮬레이션)                                                                                                          |
@@ -190,7 +191,7 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 
 ### 영상 캡처·인코딩·먹싱
 
-- **Firefox `requestVideoFrameCallback`은 부하가 없어도 표시된 프레임의 약 23%에서 불리지 않는다** → 30fps 원본이 24fps로 담긴다. 페이지가 바쁘면 11fps까지 떨어진다.
+- **Firefox `requestVideoFrameCallback`은 부하가 없어도 화면에 그린 프레임의 약 18%에서 불리지 않는다** (`presentedFrames`가 2씩 뜀). 30fps·60fps 원본 모두 약 24.5fps로 담겼다. 녹화 코드와 무관하고(재생만 하는 영상도 같음), 화면 주사율(60·144Hz)·요청 시점(콜백 안·rAF·setTimeout)·`media.video-queue.send-to-compositor-size`와도 무관하다. `video.currentTime`도 같은 프레임에서만 바뀐다. 반면 `mozPaintedFrames`는 프레임마다 1씩 늘고, 그때 `new VideoFrame(video)`는 매번 다른 프레임이다 → `capture/video-source.js`가 rAF에서 이것으로 잡는다 (`media.video_stats.enabled`가 꺼져 있으면 `mozPaintedFrames`가 늘 0이라 rVFC로).
 - **Firefox에서 1080p 영상을 720p 캔버스(`OffscreenCanvas` 2D)에 그려 `VideoFrame`을 만들면 프레임당 약 16ms가 메인 스레드에 든다** (Chrome 0.3ms. `imageSmoothingQuality`는 두 브라우저 모두 속도·화질 차이 없음). 원본 프레임을 설정 크기가 다른 인코더에 그대로 넣으면 인코더가 맞춰 주고 0.1ms 아래다 (Chrome·Firefox 160 하드웨어·소프트웨어 H.264).
 - **Firefox `new VideoFrame(video).timestamp`는 재생 위치와 무관한 값이다** (수 초씩 차이). 쓰지 않는다.
 - **교차 출처 영상은 `new VideoFrame(video)` 한 장만 만들어 봐도 `SecurityError`가 난다** (Chrome·Firefox 160). 녹화를 켜기 전 녹화 가능 여부 확인(`manager.js` `probe`)에 쓴다.

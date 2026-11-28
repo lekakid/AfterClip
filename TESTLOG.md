@@ -2,6 +2,15 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-28 Firefox 영상 프레임을 rAF + mozPaintedFrames로 (Firefox 160, puppeteer 새 프로필, 개발 서버)
+- 원인 측정 (30fps 영상 10초, 144Hz 모니터): 그린 프레임 300/300·버림 0, rVFC 246번(`presentedFrames` +2가 54번, 간격 35·42ms), 재생만 하는 복제 영상 247번, Chrome 300번. `layout.frame_rate` 60: 241번. 매 rAF로 보면 `mozPaintedFrames` 변화 180/180, `currentTime` 변화 148/180, 그때 `new VideoFrame` 픽셀 180장 모두 다름
+- `test/replay.html?record=20` (기준: `media.video_stats.enabled=false`면 예전처럼 rVFC만)
+  - Firefox 30fps: `capturedFps` 30 (`frameVia` raf 597·rvfc 2), 삐 소리 20개 `oddIntervals` 없음, 싱크 0ms. 기준 24.5fps·−30ms
+  - Firefox `fps=60&clip=40`: 58.8fps·`fpsChanges` 1, `oddIntervals` 없음, 싱크 +14ms(0~+28). 기준 24.7fps(60으로 못 올라감)·−24ms
+  - Firefox `load=250&every=400`: 30fps 원본 13.8fps(기준 10.7), 60fps 원본 24.4fps(기준 11.4). 싱크가 −200ms와 0ms를 오가는 것은 기준도 같음
+  - Chrome (rVFC 그대로): 30fps 30·싱크 −88ms, 60fps 59.6·`fpsChanges` 1·−83ms
+  - Firefox `manager=1&switchAt=8`: 소스 교체 뒤 29.8fps(raf 180). `ui=1&mode=manual&fps=60`: 켜기·끄기·다시 켜기 뒤 저장 58.9fps
+
 ## 2026-11-28 사용자 사이트 추가 (Chrome 158 Tampermonkey 시험 프로필, 개발 서버 설치본)
 - `test/embed.html`(최상위 localhost는 목록에 없음) YouTube iframe 영상 위 설정 버튼 → 최상위 설정 창
 - 입력 확인: `bad host` → 안내, `https://m.youtube.com/watch`·`*.youtube.com` → "이미 목록에 있습니다: YouTube", `Sub.Example.org:8080/x` → `sub.example.org`로 추가, 그 뒤 `*.example.org`도 추가됨

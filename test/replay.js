@@ -12,7 +12,7 @@ const RECORD_SEC = Number(params.get('record') ?? 45); // 녹화할 시간
 const CLIP_SEC = 90; // 시험 영상 길이
 const W = 640;
 const H = 360;
-const FPS = 30;
+const FPS = Number(params.get('fps') ?? 30); // 시험 영상 fps (?fps=60)
 
 const $ = (id) => document.getElementById(id);
 const status = (t) => ($('status').textContent = t);

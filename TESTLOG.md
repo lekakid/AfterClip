@@ -2,6 +2,15 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-28 다른 창 스크린샷을 Chrome은 blob URL로 (Chrome 158·Firefox 161 Tampermonkey 시험 프로필)
+- 미리 잰 것 (시험용 유저스크립트, `localhost` 탭이 만든 blob → `127.0.0.1` 탭이 `GM_xmlhttpRequest`): Chrome 1MB 0.13초·8MB 0.2초·33MB 0.3~0.37초, 내용 일치. base64를 GM 저장소에 실으면 33MB 1.5~2.1초 (보내는 탭 base64 0.25초 + `GM_setValue` 0.23초). Firefox는 다른 출처면 콜백 없이 멈춤, 같은 출처는 0.34~1.1초
+- 창 A YouTube(1280x720) 위에 마우스, 창 B `test/blank.html`에서 Ctrl+C (키는 CDP·BiDi)
+  - Chrome 개발 서버 설치본·디버그 빌드: 압축 없는 PNG 2.6MB를 blob URL로 130~157ms에 받아 클립보드에 넣음 (클립보드에서 꺼낸 PNG 1280x720)
+  - Firefox 개발 서버 설치본: 예전처럼 base64 (1920x1080, 단축키부터 복사까지 212~245ms)
+  - 영상이 아직 멈춰 있을 때(`paused=true`) 첫 Ctrl+C는 B가 가로채지 않음 (A가 shot으로 오르기 전). 2초 뒤부터는 됨
+- `tabs.js` 두 탭 흉내 (Node): blob 성공 123ms / blob 읽기 실패 → base64 141ms / blob 읽기 멈춤 → 2.5초 뒤 base64 / fetchBlob 없음(Firefox) → base64, 모두 내용 일치·복사 알림 1번
+- 빌드: `AfterClip.user.js` 451.6KB
+
 ## 2026-11-28 Firefox 영상 프레임을 rAF + mozPaintedFrames로 (Firefox 160, puppeteer 새 프로필, 개발 서버)
 - 원인 측정 (30fps 영상 10초, 144Hz 모니터): 그린 프레임 300/300·버림 0, rVFC 246번(`presentedFrames` +2가 54번, 간격 35·42ms), 재생만 하는 복제 영상 247번, Chrome 300번. `layout.frame_rate` 60: 241번. 매 rAF로 보면 `mozPaintedFrames` 변화 180/180, `currentTime` 변화 148/180, 그때 `new VideoFrame` 픽셀 180장 모두 다름
 - `test/replay.html?record=20` (기준: `media.video_stats.enabled=false`면 예전처럼 rVFC만)

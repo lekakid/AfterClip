@@ -1,4 +1,4 @@
-import { GM_addValueChangeListener, GM_getValue, GM_registerMenuCommand, GM_setClipboard, GM_setValue } from '$';
+import { GM_addValueChangeListener, GM_getValue, GM_registerMenuCommand, GM_setClipboard, GM_setValue, GM_xmlhttpRequest } from '$';
 import { DEFAULTS, loadConfig, normalizeConfig, saveConfig } from './config.js';
 import { createApp } from './app.js';
 import { downloadFile } from './exporter.js';
@@ -21,6 +21,25 @@ const loadSiteModes = () => normalizeSiteModes(GM_getValue('siteModes', {}));
 const isOn = (mode) => !!mode && mode !== 'off';
 let siteMode = siteModeOf(location.hostname, loadSiteModes());
 const SUPPORTED = isOn(siteMode);
+
+/**
+ * 다른 탭이 만든 blob URL을 읽는다 (다른 탭 스크린샷, tabs.js). Chrome Tampermonkey는 blob URL을 확장 쪽(offscreen 문서)에서
+ * 읽어 출처가 달라도 받는다. Firefox는 확장도 다른 출처의 blob URL을 읽을 수 없고(Firefox 출처 검사), Tampermonkey는
+ * 탭 안에서 읽다 실패하면 콜백 없이 멈추므로 쓰지 않는다 (base64를 GM 저장소에 싣는 원래 방법).
+ * @returns {((url: string) => Promise<ArrayBuffer>) | undefined}
+ */
+const fetchBlob = typeof GM_xmlhttpRequest === 'function' && !/Firefox\//.test(navigator.userAgent)
+  ? (url) => new Promise((resolve, reject) => {
+    GM_xmlhttpRequest({
+      url,
+      method: 'GET',
+      responseType: 'arraybuffer',
+      onload: (r) => (r.response instanceof ArrayBuffer ? resolve(r.response) : reject(new Error(`blob을 받지 못함 (${r.status})`))),
+      onerror: () => reject(new Error('blob을 읽지 못함')),
+      ontimeout: () => reject(new Error('blob 읽기 시간 초과')),
+    });
+  })
+  : undefined;
 
 // 프레임 사이 명령 통로 (frames.js 참고). 페이지가 읽거나 쓸 수 없는 GM 저장소를 쓴다
 const bus = {
@@ -73,10 +92,11 @@ function start(onLoad = true) {
       listenCommand: (fn) => GM_addValueChangeListener('tabCommand', (_name, _old, value) => fn(value)),
       sendShot: (msg) => GM_setValue('tabShot', msg),
       listenShot: (fn) => GM_addValueChangeListener('tabShot', (_name, _old, value) => fn(value)),
+      fetchBlob,
       isRecording: () => manager.recording || !!topBridge?.recording(),
       hover: () => app?.hoverState() ?? { save: false, shot: false },
       onSave: () => app.remoteSave(),
-      onShot: () => app.remoteShot(),
+      onShot: (opts) => app.remoteShot(opts),
     })
     : null;
   const frameDownload = (data, name) => frameBridge?.sendFile(data, name) || downloadFile(data, name);

@@ -556,12 +556,15 @@ ${e.message}`, { error: true });
       if (isEditorOpen()) return { save: false, shot: false };
       return { save: saveHere() || !!hoveredFrame?.('save'), shot: pointer.onTarget() || !!hoveredFrame?.('shot') };
     },
-    /** 다른 탭에서 스크린샷 단축키를 눌렀다: 마우스 아래 영상의 PNG와 복사됐을 때 알림. 영상이 없으면 null */
-    remoteShot() {
+    /**
+     * 다른 탭에서 스크린샷 단축키를 눌렀다: 마우스 아래 영상의 PNG와 복사됐을 때 알림. 영상이 없으면 null.
+     * compressed: GM 저장소에 base64로 실어 보낼 때(Firefox) 압축한 PNG (압축 없으면 4K 약 33MB).
+     * blob URL로 넘길 때(Chrome)는 압축 없는 PNG (페이지가 바빠도 압축을 기다리지 않게. tabs.js)
+     */
+    remoteShot({ compressed = true } = {}) {
       if (isEditorOpen()) return null;
-      // GM 저장소에 base64로 실어 보내므로 압축한 PNG (압축 없으면 4K 약 25MB)
-      if (pointer.onTarget()) return { png: capturePng({ compressed: true }), copied: () => shotFeedback('clipboard') };
-      const pending = shotHovered?.({ compressed: true });
+      if (pointer.onTarget()) return { png: capturePng({ compressed }), copied: () => shotFeedback('clipboard') };
+      const pending = shotHovered?.({ compressed });
       if (!pending) return null;
       return { png: pending, copied: () => shotCopied?.(pending.frameId) || toast(SHOT_COPIED) };
     },

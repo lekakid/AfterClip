@@ -40,7 +40,7 @@
 src/
   main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. Tampermonkey 메뉴는 최상위에 "설정" 하나만, 사이트와 관계없이 모든 최상위에 등록 (사이트를 꺼도 설정 창을 열 수 있게). 설정 변경 반영, 프레임 사이 명령 채널(GM 저장소)
   sites.js           기능을 켤 사이트 목록(SITES, 이름·호스트 묶음)과 사이트별 동작 siteModeOf. 설정 창에서 사이트마다 사용 안 함(off)·수동(manual, 기본)·자동(auto)을 고르고 GM 저장소 `siteModes`에 둔다. 목록에 없는 사이트는 사용자가 호스트로 추가한다 (GM 저장소 `customSites` 호스트 패턴 목록, id `custom:<호스트>`, main.js가 `setCustomSites`로 넣음). 켜고 끄기는 main.js가 (목록에 없는 페이지도) `siteModes`·`customSites` 변화를 듣고 바로 반영(`app.setSiteOn`, 켜면 녹화 대기), 자동 녹화는 페이지를 새로 불러올 때만 켠 채 시작
-  tabs.js            초점이 다른 창에 있어도 마우스 아래 영상을 저장·스크린샷 단축키로 다룸: 녹화 중이거나 마우스가 영상 위인 탭의 최상위가 GM 저장소 `videoTabs`에 마우스가 녹화 중인 영상 위인지(save)·녹화 대상 영상 위인지(shot)를 올리고(iframe 포함. 바뀌면 바로, 아니면 2초마다. 6초 넘게 안 쓰면 없는 것으로 봄), 키를 받은 최상위는 마우스가 자기 영상 위가 아니어도 그런 다른 탭이 있으면 단축키를 가로채 `tabCommand`로 넘긴다 (초점이 없는 창도 마우스 이동은 받는다). 스크린샷은 키를 받은 탭이 클립보드 쓰기를 바로 시작하고, 영상 탭은 PNG를 base64로 `tabShot`에 실어 보낸다 (받으면 바로 지움)
+  tabs.js            초점이 다른 창에 있어도 마우스 아래 영상을 저장·스크린샷 단축키로 다룸: 녹화 중이거나 마우스가 영상 위인 탭의 최상위가 GM 저장소 `videoTabs`에 마우스가 녹화 중인 영상 위인지(save)·녹화 대상 영상 위인지(shot)를 올리고(iframe 포함. 바뀌면 바로, 아니면 2초마다. 6초 넘게 안 쓰면 없는 것으로 봄), 키를 받은 최상위는 마우스가 자기 영상 위가 아니어도 그런 다른 탭이 있으면 단축키를 가로채 `tabCommand`로 넘긴다 (초점이 없는 창도 마우스 이동은 받는다). 스크린샷은 키를 받은 탭이 클립보드 쓰기를 바로 시작하고, 영상 탭이 `tabShot`으로 PNG를 보낸다 (받으면 바로 지움). Chrome은 압축 없는 PNG의 blob URL만 싣고 받는 탭이 `GM_xmlhttpRequest`로 읽는다 (2.5초 안에 못 읽으면 base64로 다시 받음), Firefox는 압축한 PNG를 base64로 싣는다 ("탭 사이 blob URL")
   frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. 스크린샷 단축키는 키를 받은 최상위가 클립보드 쓰기를 시작하고 iframe에서 PNG를 받아 채운다(iframe에는 초점·사용자 활성화가 없음). iframe이 권한 정책(`clipboard-write`)에 막혀 있으면 iframe 버튼·단축키 스크린샷도 PNG를 보내 최상위가 대신 클립보드에 쓴다. iframe은 시작하자마자 최상위와 연결(키 확인)한다. 편집 창은 iframe이 잡은 녹화를 복사해 최상위에 넘기고(iframe은 그 뒤 잡은 녹화를 놓음) 최상위가 미리보기·구간 저장(MP4 묶기·내려받기)을 한 뒤 저장 정보만 iframe에 알린다 (iframe이 전체 화면이거나 최상위와 연결되지 않았으면 iframe 안에 띄우고 iframe이 저장)
   app.js             사용자 기능 연결: 녹화 시작/중단(버튼 오른쪽 클릭은 버퍼를 비우고 중단), 저장(저장 버튼 클릭은 바로 저장·오른쪽 클릭은 편집 창, 설정 saveButtonSwap이면 서로 바꿈, 저장 단축키는 설정 saveHotkeyAction으로 바로 저장(기본)·편집 창, 편집 창이 떠 있으면 저장 단축키는 고른 구간 저장이고 다른 단축키는 쉰다), 스크린샷(버튼 클릭은 클립보드·오른쪽 클릭은 PNG 파일, 설정 screenshotButtonSwap이면 서로 바꿈), 단축키(마우스가 영상 위일 때만. 저장 Ctrl+S는 녹화 중일 때만, 시작/중단은 기본 없음, 스크린샷 Ctrl+C는 항상 클립보드·글자를 선택해 두었으면 가로채지 않음), 영상 위 버튼, 설정 창 (GM API는 넘겨받음)
   defaults.js        설정 기본값, 해상도 선택지(480/720/1080), 저장 길이 상한(5분), 비트레이트 계산(설정 없이 해상도로 정함), 예전 설정 보정 (GM API 없음)
@@ -216,6 +216,13 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 - **YouTube는 페이지 CSP 때문에 blob URL로 AudioWorklet 모듈을 불러올 수 없다.** Worker도 같다: `new Worker(blob URL)`은 Trusted Types에 막히고, 정책을 만들어 넘겨도 `script-src` 허용 목록에 `blob:`·`data:`가 없어 불러오지 못한다 (Tampermonkey CSP 설정 "자동").
 - **Chrome의 `canvas.toBlob`(메인 스레드 `OffscreenCanvas.convertToBlob`도) PNG는 메인 스레드가 한가할 때 조금씩 인코딩한다.** YouTube에서 추천 영상으로 넘어간 직후처럼 페이지가 바쁘면 720p도 1~2초 밀린다. `toDataURL`은 바로 인코딩하지만 그동안 페이지를 멈춰(1080p 약 0.1초, 4K 0.15~0.4초) 4K면 녹화 시계가 그 구간을 잘라 낸다. `CompressionStream`도 압축이 메인 스레드에서 돈다.
 - **Chrome 클립보드(`navigator.clipboard.write`)는 이미지로 `image/png`만 받고, 받은 PNG를 브라우저 프로세스에서 풀어 다시 압축해 넣는다** → 클립보드용 스크린샷은 압축 없는 PNG(zlib stored 블록)를 행 단위로 10ms씩 나눠 만든다 (`exporter.js` `rawPng`. 4K 한 번에 최대 약 70ms, 대부분 첫 `getImageData`). 압축 없는 PNG도 받아 주고 꺼낸 픽셀이 원본과 같다.
+
+### 탭 사이 blob URL
+
+- **페이지는 다른 출처가 만든 blob URL을 읽을 수 없다** (Chrome·Firefox. 같은 출처의 다른 탭은 읽음). 다른 출처 탭 안에 만든 쪽과 같은 출처 iframe을 띄워도 못 읽는다 (최상위 사이트마다 나뉨. Firefox는 `privacy.partition.bloburl_per_partition_key`, 기본 켜짐).
+- **Chrome은 확장 페이지가 어느 출처의 blob URL이든 읽는다.** Chrome Tampermonkey(5.5)는 `GM_xmlhttpRequest`의 blob URL을 확장 쪽(offscreen 문서)에 넘겨 읽으므로 다른 출처 탭이 만든 blob도 받는다 (`@connect` 없이, 4K 압축 없는 PNG 33MB 0.3~0.4초).
+- **Firefox는 확장 페이지도 다른 출처의 blob URL을 읽지 못한다**: blob URL은 만든 출처를 포함(`Subsumes`)하는 쪽만 읽을 수 있고(`ContentPrincipal::MayLoadInternal`), 확장 호스트 권한(`AddonAllowsLoad`)은 그 뒤라 보지 않는다. 브라우저 콘솔에 "보안 오류: …의 내용은 blob:…(으)로부터 읽을 수 없습니다". 그래서 Firefox Tampermonkey(5.5)는 blob URL을 탭 안에서 `fetch`하고, 실패하면 처리하지 않아 `onerror`·`ontimeout` 없이 멈춘다.
+- **AdGuard for Windows의 `GM_xmlhttpRequest`는 blob URL을 같은 출처 탭에서도 읽지 못한다** (상태 500). 요청을 `local.adguard.org`로 보내 브라우저 밖 프록시가 받아 오기 때문이다. AdGuard는 localhost·LAN 주소 페이지에는 스크립트를 넣지 않는다.
 
 ## 설계 요점
 

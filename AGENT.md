@@ -9,7 +9,7 @@
 - UI 라이브러리는 쓰지 않는다. 외부 의존성은 Mediabunny만 쓴다 (추가하려면 먼저 묻는다). 개발 도구(`devDependencies`)는 Vite·vite-plugin-monkey와 시험용 `puppeteer-core`.
 - 기능을 고친 뒤에는 `test/replay.html`로 재현·검증하고, 수치(길이, 빈 구간, 삐 소리 간격)로 확인한다.
 - **Claude 앱(데스크톱)의 브라우저 창에서는 시험하지 않는다.** 시험은 모두 설치된 Chrome·Firefox를 `puppeteer-core`로 띄워 직접 잰다 띄우는 방법은 아래 "실제 브라우저 시험 (Firefox·Chrome)" 절과 "Tampermonkey 실제 환경 시험" 절에 있다.
-- 커밋과 푸시는 요청받았을 때만 한다.
+- 푸시는 요청받았을 때만 한다. 커밋은 `develop`·`main`에서는 요청받았을 때만 하고, **워크트리의 기능 브랜치에서는 요청이 없어도 작업 단위마다 커밋한다** (커밋하지 않은 워크트리 변경은 사용자에게 보이지 않는다. "사용자가 다른 워크트리의 브랜치를 볼 때").
 - 패키지 관리자는 **pnpm**이다(`package.json`의 `packageManager`). 워크트리마다 설치가 오래 걸리지 않게 패키지는 공용 store(`pnpm store path`)에 한 번만 받고 작업 폴더에는 하드 링크로 건다. `npm install`은 쓰지 않는다(`package-lock.json`이 다시 생긴다).
   - 스크립트는 `pnpm <스크립트> [인자]`로 부른다. pnpm은 `--`를 스크립트에 그대로 넘기므로 `npm run`처럼 `--`를 붙이지 않는다. 패키지에 딸린 실행 파일은 `npx` 대신 `pnpm exec`로 부른다.
   - `git config core.longpaths true`를 켜 두었다. pnpm의 `node_modules`는 경로가 깊어 이 설정이 없으면 `git worktree remove`가 "Filename too long"으로 실패한다. 새로 clone할 때는 `git clone -c core.symlinks=true -c core.longpaths=true`로 받는다.
@@ -242,7 +242,7 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
   - 워크트리는 `.claude/worktrees/<이름>`에 만든다(`.gitignore`에 있다). 새 워크트리에는 `node_modules`가 없으므로 먼저 `pnpm install`을 한다. 시험 서버(`dev:test`)의 포트·상태 파일은 작업 폴더마다 따로라 서로 섞이지 않는다.
 - 작업 하나를 마칠 때
   1. 기능을 바꿨으면 같은 작업 안에서 PROGRESS.md·TESTLOG.md를 갱신한다 ("규칙").
-  2. 커밋한다 (요청받았을 때).
+  2. 커밋한다. 워크트리의 기능 브랜치면 요청이 없어도 커밋한다 (사용자는 커밋된 내용만 볼 수 있다). 시험 수치를 잰 뒤에 고친 것도 빠짐없이 커밋해, 턴이 끝날 때 워크트리에 커밋하지 않은 변경이 남지 않게 한다. `develop`에 스쿼시 머지하는 것과 푸시는 요청받았을 때만 한다.
   3. 시험 브라우저에 개발 서버 설치본(`--dev`)을 설치했으면, 시험 서버를 내리기 전에 디버그 빌드로 되돌린다: `pnpm build:debug` → `pnpm browser:install` (`--firefox`도 썼으면 그쪽도). 설치 도구는 시험 서버로 파일을 받으므로 서버를 내린 뒤에는 설치할 수 없다. 개발 서버 설치본은 서버가 꺼지면 돌지 않아, 남겨 두면 다른 시험이 YouTube 등에서 스크립트를 기대할 때 실패한다.
   4. 띄운 시험 서버를 `pnpm dev:test:stop`으로 내린다 (이 작업 폴더가 잡은 시험 브라우저 잠금도 함께 풀린다).
   5. 시험 브라우저는 사용자가 거들어야 하는 경우가 아니면 `pnpm browser:stop`으로 닫는다.
@@ -257,7 +257,7 @@ git switch --detach <브랜치>      # 그 브랜치의 마지막 커밋을 본�
 git switch develop                # 다 봤으면 develop으로 돌아온다
 ```
 
-- detached HEAD에는 **커밋된 내용만** 보인다. 에이전트는 사용자에게 확인을 부탁하기 전에 작업을 커밋하고, 브랜치 이름과 위 명령을 함께 알린다.
+- detached HEAD에는 **커밋된 내용만** 보인다. 그래서 워크트리 작업은 요청이 없어도 커밋해 두고, 사용자에게 확인을 부탁할 때는 브랜치 이름과 위 명령을 함께 알린다.
 - 이것은 사용자가 보기 위한 예외다. 에이전트는 메인 작업 폴더의 HEAD를 바꾸지 않고, detached 상태에서 고치거나 커밋하지 않는다 (고칠 것은 그 브랜치의 워크트리에서). 메인 작업 폴더가 detached HEAD이면 사용자가 검토 중인 것이니 그대로 둔다.
 - 브랜치에서 `package.json` 의존성이 바뀌었으면 `pnpm install`, 머리글·버전이 바뀌었으면 Tampermonkey 스크립트를 다시 설치해야 한다. `develop`으로 돌아온 뒤에도 마찬가지다.
 - 코드만 훑어볼 때는 바꿀 필요 없이 `git diff develop...<브랜치>`나 워크트리 폴더를 직접 연다.

@@ -11,6 +11,37 @@
   - Chrome (rVFC 그대로): 30fps 30·싱크 −88ms, 60fps 59.6·`fpsChanges` 1·−83ms
   - Firefox `manager=1&switchAt=8`: 소스 교체 뒤 29.8fps(raf 180). `ui=1&mode=manual&fps=60`: 켜기·끄기·다시 켜기 뒤 저장 58.9fps
 
+## 2026-11-28 클립보드 스크린샷을 압축 없는 PNG로 (Chrome 158, 디버그 빌드·`test/replay.html`)
+- node zlib 검증: 1x1·7x3·640x360·1921x1081·21846x2(한 행이 stored 블록보다 김)·3840x2160 모두 청크 CRC 맞음, inflate(Adler-32) 맞음, 값 같음. 4K 계산 145ms (CRC 4바이트씩, Adler-32는 행 변환 반복에 합침)
+- `test/replay.html` 영상을 멈추고 비교: 압축 없는 PNG·파일 PNG(toBlob)·앱 경로 클립보드에서 꺼낸 이미지 모두 원본과 다른 픽셀 0 (360p·1080p·4K). 4K 압축 없는 PNG 23.7MB 250ms. 교차 출처(`cross=1`): 바로 SecurityError, "스크린샷 실패: … 교차 출처…" 알림
+- 녹화하며 1초마다 앱 경로로 클립보드에 (`ui=1&record=40&noise=1`): 1080p 29.9fps·빈 구간 0·`oddIntervals` 없음(한 장 중앙 79ms), 4K 29fps·빈 구간 0·`oddIntervals` 1곳(1.11초, 반복 이음매, 한 장 중앙 298ms)
+- YouTube 4K Ctrl+C (Tampermonkey): 327~460ms, 우리 코드 멈춤 최대 58~90ms (첫 `getImageData` 42~69ms). CRC·Adler-32를 바이트마다 계산할 때는 507~581ms, 조각을 25ms로 늘려도 438~547ms
+- YouTube 720p 추천 영상 이동 뒤 Ctrl+C 8번: 53~642ms (642ms는 넘어간 지 0.3초, 그 사이 YouTube 긴 작업 0.33초). 앞선 10ms·바이트 CRC 빌드로 녹화 안 함 98~523ms, 녹화 중 72~393ms
+- `check-embed-shot.mjs` (YouTube iframe, 최상위가 대신 넣음): 버튼·Ctrl+C 모두 1280x720 이미지
+
+## 2026-11-28 스크린샷: 압축 없는 PNG(클립보드용) 비교 (Chrome 158, 시험 도구로 페이지에서 직접 인코딩)
+- 압축 없는 PNG: `getImageData` 20행쯤씩 → 행마다 필터 0 + RGB → zlib stored 블록 + Adler-32 → IDAT 조각마다 CRC32, 10ms마다 쉼. Chrome 클립보드가 받아 다시 압축해 넣음 (꺼낸 이미지 크기·무작위 픽셀 2000개가 원본과 같음, 세 방식 모두)
+- YouTube 한가할 때 (전체 = 키 → 클립보드 완료, 멈춤 = 우리 코드가 한 번에 멈춘 최대. 녹화 안 함 / 녹화 중)
+  - 720p: toBlob 46~67 / 67~80ms·멈춤 0, toDataURL 74~90 / 56~88ms·멈춤 31~57ms, 압축 없음 34~61 / 39~50ms·멈춤 11~20ms (2.6MB)
+  - 1080p: toBlob 83~120 / 150~215ms, toDataURL 132~167 / 110~201ms·멈춤 65~130ms, 압축 없음 80~98 / 96~111ms·멈춤 15~24ms (5.9MB)
+  - 4K: toBlob 254~420 / 558~762ms, toDataURL 480~533 / 241~339ms·멈춤 140~369ms, 압축 없음 263~361 / 282~357ms·멈춤 40~67ms (23.7MB, 클립보드 쓰기 69~90ms)
+- YouTube 추천 영상으로 넘어간 뒤 0.8·1.5·2.5초: toBlob 54~871ms(PNG가 최대 0.85초 밀림), toDataURL 48~416ms, 압축 없음 42~328ms. 압축 없음·toDataURL의 0.2~0.4초는 PNG가 끝난 뒤 클립보드 쓰기 완료가 YouTube 긴 작업을 기다린 것. 0.3초에는 새 영상이 없어(0x0) 실패할 때가 있음
+- `test/replay.html?ui=1&record=40&noise=1`, 녹화하며 1초마다 클립보드에 (기준값은 아래 toDataURL 절)
+  - 1080p (`src=1080&clip=50`): 30fps·빈 구간 0·`oddIntervals` 없음, 한 장 중앙 71ms, 멈춤 최대 47ms
+  - 4K (`src=2160&clip=20&loop=1`, 24.9MB): 28.9fps·빈 구간 0·`oddIntervals` 1곳(1.29초, 반복 이음매), 한 장 중앙 259ms, 멈춤 최대 77ms, 클립보드 쓰기 최대 408ms
+
+## 2026-11-28 스크린샷 PNG를 toDataURL로 (Chrome 158 Tampermonkey 시험 프로필, 디버그 빌드)
+- YouTube 720p, 오른쪽 추천 영상을 클릭해 SPA로 넘어간 뒤 0.3·0.8·1.5·2.5초에 Ctrl+C, 8번씩
+  - toBlob: 50~1801ms (넘어간 직후 YouTube 긴 작업 0.3~0.5초가 이어지는 동안 PNG가 1.6초 밀림. 확장 프로그램 몫은 Tampermonkey 20ms·HoloSub 1ms)
+  - toDataURL, 녹화 안 함: 46~253ms (PNG 20~43ms). 녹화 중: 67~215ms (PNG 22~40ms)
+  - 넘어간 지 0.3초면 새 영상이 아직 없어 "아직 표시된 화면이 없음"이나 단축키를 가로채지 않을 때가 있음 (예전과 같음)
+- 같은 페이지 영상 프레임 PNG: toDataURL 720p 22~26ms·1080p 48~101ms 멈춤 + base64 풀기 5~33ms. toBlob은 한가할 때 720p 23~33ms·1080p 58~152ms
+- 메인 스레드를 50ms 작업으로 채웠을 때 1280x720: toBlob 223~333ms, CompressionStream 직접 PNG 143~169ms(그중 압축이 메인 스레드에서 79~103ms 멈춤), Worker convertToBlob 55ms (YouTube CSP에서는 Worker를 만들 수 없음)
+- 녹화하며 1초마다 스크린샷, 원본을 노이즈로 채워 PNG를 크게 (`test/replay.html?ui=1&record=40&noise=1`, `src=1080&clip=50` / `src=2160&clip=20&loop=1`, 출력 720p)
+  - 1080p (PNG 6.1MB, 한 장 110~215ms): toDataURL 28fps·빈 구간 0·`oddIntervals` 없음 / toBlob 29.8fps·같음 / 찍지 않음 30fps
+  - 4K (PNG 24.5MB, 한 장 약 0.41초): toDataURL은 찍을 때마다 메인 스레드가 0.3초 넘게 멈춰 시계가 그 구간을 잘라 냄 → 삐 소리 간격 0.66~0.74초(24곳), 28.5fps / toBlob 29.1fps·`oddIntervals` 1곳(1.25초) / 찍지 않음 29.8fps·1곳(1.10초, 반복 재생 이음매)
+- `test/replay.html?ui=1&record=40` (puppeteer Chrome): 녹화하며 0.4초마다 스크린샷 83장(중앙 11ms·최대 52ms) → 영상 903프레임 30.10초·빈 구간 0, 삐 소리 30개 `oddIntervals` 없음, 싱크 -91ms (스크린샷 없이 -89ms). `noise=1`로 PNG 680KB 81장: 버린 프레임 0, 빈 구간 0, 삐 소리 간격 정상
+
 ## 2026-11-28 사용자 사이트 추가 (Chrome 158 Tampermonkey 시험 프로필, 개발 서버 설치본)
 - `test/embed.html`(최상위 localhost는 목록에 없음) YouTube iframe 영상 위 설정 버튼 → 최상위 설정 창
 - 입력 확인: `bad host` → 안내, `https://m.youtube.com/watch`·`*.youtube.com` → "이미 목록에 있습니다: YouTube", `Sub.Example.org:8080/x` → `sub.example.org`로 추가, 그 뒤 `*.example.org`도 추가됨

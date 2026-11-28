@@ -166,7 +166,7 @@ function visibleArea(video) {
  *     저장 결과를 알린 뒤 clip.saved({ info, snapshot, mp4 })로 iframe에 알린다. 창을 닫으면 clip.release()
  * @returns {{ delegate: (kind: string) => boolean, delegateHovered: (kind: string) => boolean, frames: () => object[],
  *             settingsIn: (iframe: HTMLIFrameElement, draft?: object) => boolean, hovered: () => boolean,
- *             shotHovered: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
+ *             shotHovered: (opts?: { compressed?: boolean }) => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
  *             shotCopied: (frameId: string) => boolean }}
  *   delegateHovered/hovered: 마우스가 영상 위에 있는 iframe만 본다 ('save'는 녹화 중인 iframe만)
  *   settingsIn: 그 iframe의 스크립트에 설정 창을 띄우라고 한다. 연결된 적 없는 iframe이면 false
@@ -408,8 +408,11 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     /** 녹화 중인 iframe이 있는지 */
     recording: () => !!pick(),
     delegateHovered: (kind) => send(kind, pick({ hovered: true, recording: kind === 'save' })),
-    /** 마우스 아래 iframe 영상의 지금 화면 PNG를 받는다. 그런 iframe이 없으면 null */
-    shotHovered() {
+    /**
+     * 마우스 아래 iframe 영상의 지금 화면 PNG를 받는다. 그런 iframe이 없으면 null.
+     * 기본은 클립보드용 압축 없는 PNG, compressed면 압축한 PNG (다른 탭에 넘길 때)
+     */
+    shotHovered({ compressed = false } = {}) {
       const f = pick({ hovered: true, recording: false });
       if (!f) return null;
       const n = randomId();
@@ -421,7 +424,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
         shots.set(n, { resolve, reject, timer });
       });
       console.log('[AfterClip]', `iframe(${f.host})에 스크린샷을 요청함`);
-      bus.send({ tabId, frameId: f.frameId, kind: 'shot', n });
+      bus.send({ tabId, frameId: f.frameId, kind: 'shot', n, compressed });
       return Object.assign(result, { frameId: f.frameId });
     },
     /** 그 iframe에 스크린샷을 클립보드에 넣었다고 알린다 (iframe이 자기 영상 구석에 알림을 띄움) */
@@ -446,7 +449,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
  * @param {{ bus: Bus, manager: import('./manager.js').ReplayManager,
  *           app: { save: (opts?: object) => Promise<void>, toggle: () => void, showSettings: (opts?: object) => void,
  *                  settingsFullscreenExit: () => void,
- *                  capturePng: () => Promise<{ buffer: ArrayBuffer, width: number, height: number }>, shotCopied: () => void,
+ *                  capturePng: (opts?: { compressed?: boolean }) => Promise<{ buffer: ArrayBuffer, width: number, height: number }>, shotCopied: () => void,
  *                  pointerOnTarget: () => boolean, onPointerTargetChange: (fn: (on: boolean) => void) => void } }} deps
  * @returns {{ sendFile: (data: Blob | ArrayBuffer, name: string) => boolean, requestSettings: (draft?: object) => Promise<boolean>,
  *             requestEditor: (clip: object, onSaved: (saved: { info: object, snapshot: object | null, mp4?: object }) => void) => Promise<boolean>,
@@ -514,7 +517,7 @@ export function createFrameBridge({ bus, manager, app }) {
     else if (m.kind === 'toggle') app.toggle();
     else if (m.kind === 'settingsLocal') app.showSettings({ local: true, draft: m.draft });
     else if (m.kind === 'fullscreenExit') app.settingsFullscreenExit();
-    else if (m.kind === 'shot' && typeof m.n === 'string') sendShot(m.n);
+    else if (m.kind === 'shot' && typeof m.n === 'string') sendShot(m.n, m.compressed === true);
     else if (m.kind === 'shotCopied') app.shotCopied();
     else if (m.kind === 'editReply') editReplies.get(m.n)?.(m.answer);
     else if (m.kind === 'editSaved' && editing?.n === m.n) savedByTop(m.saved);
@@ -533,10 +536,10 @@ export function createFrameBridge({ bus, manager, app }) {
   }
 
   /** 최상위가 클립보드에 넣을 스크린샷을 포트로 보낸다 (실패하면 알릴 문구를 보낸다) */
-  async function sendShot(n) {
+  async function sendShot(n, compressed) {
     if (!port) return;
     try {
-      const { buffer, width, height } = await app.capturePng();
+      const { buffer, width, height } = await app.capturePng({ compressed });
       port.postMessage({ type: 'shot', n, buffer, width, height }, [buffer]);
     } catch (e) {
       port.postMessage({ type: 'shot', n, error: e.message });

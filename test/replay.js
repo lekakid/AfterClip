@@ -9,9 +9,9 @@ import { createFrameBridge } from '../src/frames.js';
 
 const params = new URLSearchParams(location.search);
 const RECORD_SEC = Number(params.get('record') ?? 45); // 녹화할 시간
-const CLIP_SEC = 90; // 시험 영상 길이
-const W = 640;
-const H = 360;
+const CLIP_SEC = Number(params.get('clip') ?? 90); // 시험 영상 길이 (?clip=50)
+const H = Number(params.get('src') ?? 360); // 시험 영상 세로 (?src=1080·2160: 큰 영상의 스크린샷·녹화 부하)
+const W = Math.round((H * 16) / 9);
 const FPS = Number(params.get('fps') ?? 30); // 시험 영상 fps (?fps=60)
 
 const $ = (id) => document.getElementById(id);

@@ -380,7 +380,7 @@ ${host}`);
       if (!video) throw new Error('영상이 없음');
       const reason = manager.failed.get(video);
       if (reason) throw new Error(`이 영상은 녹화할 수 없음 - ${reason}`); // DRM 영상은 검은 화면만 담긴다
-      return captureFrame(video);
+      return captureFrame(video, { raw: opts.clipboard !== false }); // 클립보드용은 압축 없는 PNG
     }, opts);
   }
 
@@ -426,8 +426,8 @@ ${host}`);
           console.log(TAG, `스크린샷을 클립보드에 복사함${via}: ${size()}`);
           return 'clipboard';
         } catch (e) {
-          // 이미지를 만들지 못한 경우(교차 출처 등)는 아래 await에서 그 오류로 바깥에 던져진다
-          const buffer = await (await shot.blob).arrayBuffer();
+          // 이미지를 만들지 못한 경우(교차 출처 등)는 아래 await에서 그 오류로 바깥에 던져진다. 파일은 압축한 PNG로
+          const buffer = await (await (shot.file?.() ?? shot.blob)).arrayBuffer();
           console.warn(TAG, '클립보드 복사 실패 → 파일로 저장', e);
           download(buffer, makeFileName('png', title));
           toast(`클립보드에 넣지 못해 파일로 저장함: ${size()}
@@ -445,14 +445,17 @@ ${e.message}`, { error: true });
     }
   }
 
-  /** (iframe) 최상위가 클립보드에 넣을 스크린샷 PNG. 실패하면 알릴 문구를 담은 오류를 던진다 */
-  async function capturePng() {
+  /**
+   * 다른 프레임·탭이 클립보드에 넣을 스크린샷 PNG. 실패하면 알릴 문구를 담은 오류를 던진다.
+   * 기본은 압축 없는 PNG (iframe → 최상위 postMessage). compressed: 다른 탭에 GM 저장소(base64)로 보낼 때
+   */
+  async function capturePng({ compressed = false } = {}) {
     try {
       const video = manager.target;
       if (!video) throw new Error('영상이 없음');
       const reason = manager.failed.get(video);
       if (reason) throw new Error(`이 영상은 녹화할 수 없음 - ${reason}`);
-      const { blob, width, height } = captureFrame(video);
+      const { blob, width, height } = captureFrame(video, { raw: !compressed });
       return { buffer: await (await blob).arrayBuffer(), width, height };
     } catch (e) {
       console.error(TAG, '스크린샷 실패 (최상위에 보낼 이미지)', e);
@@ -556,8 +559,9 @@ ${e.message}`, { error: true });
     /** 다른 탭에서 스크린샷 단축키를 눌렀다: 마우스 아래 영상의 PNG와 복사됐을 때 알림. 영상이 없으면 null */
     remoteShot() {
       if (isEditorOpen()) return null;
-      if (pointer.onTarget()) return { png: capturePng(), copied: () => shotFeedback('clipboard') };
-      const pending = shotHovered?.();
+      // GM 저장소에 base64로 실어 보내므로 압축한 PNG (압축 없으면 4K 약 25MB)
+      if (pointer.onTarget()) return { png: capturePng({ compressed: true }), copied: () => shotFeedback('clipboard') };
+      const pending = shotHovered?.({ compressed: true });
       if (!pending) return null;
       return { png: pending, copied: () => shotCopied?.(pending.frameId) || toast(SHOT_COPIED) };
     },

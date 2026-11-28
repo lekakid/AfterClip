@@ -15,26 +15,167 @@ export function makeFileName(ext = 'mp4', pageTitle = document.title) {
 const TYPES = { mp4: 'video/mp4', png: 'image/png' };
 
 /**
- * 영상의 지금 프레임을 원본 해상도 PNG로. 교차 출처 영상이면 SecurityError.
+ * 영상의 지금 프레임을 원본 해상도 PNG로. 교차 출처 영상이면 바로 SecurityError.
  * 그리기는 바로 하고 PNG(blob)는 Promise로 돌려준다: 클립보드에 넣을 때 사용자 동작(클릭) 직후
  * clipboard.write를 기다림 없이 불러야 하므로 (ClipboardItem은 Promise<Blob>을 받는다).
- * @returns {{ width: number, height: number, blob: Promise<Blob> }}
+ * @param {HTMLVideoElement} video
+ * @param {{ raw?: boolean }} [opts] raw: 클립보드용 압축 없는 PNG (rawPng). 아니면 압축한 PNG (파일·다른 탭에 보낼 것)
+ * @returns {{ width: number, height: number, blob: Promise<Blob>, file: () => Promise<Blob> }}
+ *   file: 같은 프레임의 압축한 PNG (클립보드에 넣지 못해 파일로 대신 저장할 때)
  */
-export function captureFrame(video) {
+export function captureFrame(video, { raw = false } = {}) {
   const w = video.videoWidth;
   const h = video.videoHeight;
   if (!w || !h || video.readyState < 2) throw new Error('아직 표시된 화면이 없음');
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  canvas.getContext('2d').drawImage(video, 0, 0, w, h);
-  // 교차 출처 영상을 그린 캔버스는 읽을 수 없다: toBlob이 바로 SecurityError를 던진다
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(video, 0, 0, w, h);
+  let packed = null;
+  const file = () => (packed ??= canvasPng(canvas));
+  // 교차 출처 영상을 그린 캔버스는 읽을 수 없다: toBlob·getImageData가 바로 SecurityError를 던진다
+  return { width: w, height: h, blob: raw ? rawPng(ctx, w, h) : file(), file };
+}
+
+/** canvas.toBlob을 Promise로 (Chrome은 메인 스레드가 한가할 때 조금씩 압축한다) */
+function canvasPng(canvas) {
   let done;
   const blob = new Promise((resolve, reject) => {
     done = { resolve, reject };
   });
   canvas.toBlob((b) => (b ? done.resolve(b) : done.reject(new Error('이미지를 만들지 못함'))), 'image/png');
-  return { width: w, height: h, blob };
+  return blob;
+}
+
+/*
+ * 클립보드용 압축 없는 PNG. Chrome은 클립보드에 받은 PNG를 브라우저 프로세스에서 풀어 다시 압축해 넣으므로
+ * 여기서 압축할 필요가 없다. 압축한 PNG는 메인 스레드를 비켜 갈 길이 없다: toBlob은 페이지가 한가할 때만 압축해
+ * YouTube에서 영상을 넘긴 직후처럼 바쁘면 1~2초 밀리고, toDataURL·CompressionStream은 그동안 페이지를 멈춰
+ * 4K면 녹화 시계가 구간을 잘라 낸다(300ms). Worker는 YouTube CSP(Trusted Types, script-src에 blob: 없음)에 막힌다.
+ * 행을 조금씩 읽어(getImageData) 필터 0 + RGB로 바꾸고 zlib stored 블록에 담는다. RAW_SLICE_MS마다 쉬어 간다
+ * (4K 한 번에 최대 약 70ms, 1080p 약 25ms). 첫 조각은 바로 해서 교차 출처면 여기서 던진다.
+ */
+const RAW_SLICE_MS = 10;
+const STORED_MAX = 65535; // stored 블록 하나의 최대 바이트
+const PNG_SIG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+let crcTable = null; // 256 × 4 (4바이트씩 계산, slicing-by-4)
+
+function crc32(c, bytes) {
+  const t = crcTable;
+  const n = bytes.length;
+  let i = 0;
+  for (const end = n - 3; i < end; i += 4) {
+    c ^= bytes[i] | (bytes[i + 1] << 8) | (bytes[i + 2] << 16) | (bytes[i + 3] << 24);
+    c = t[768 + (c & 255)] ^ t[512 + ((c >>> 8) & 255)] ^ t[256 + ((c >>> 16) & 255)] ^ t[c >>> 24];
+  }
+  for (; i < n; i++) c = t[(c ^ bytes[i]) & 255] ^ (c >>> 8);
+  return c;
+}
+
+const be32 = (v) => new Uint8Array([v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255]);
+
+/** PNG 청크: 길이 + 종류 + 데이터 + CRC32(종류 + 데이터) */
+function pngChunk(type, data) {
+  const name = new Uint8Array([...type].map((ch) => ch.charCodeAt(0)));
+  return [be32(data.length), name, data, be32((crc32(crc32(-1, name), data) ^ -1) >>> 0)];
+}
+
+/** 다른 작업(녹화·페이지)에 차례를 넘긴다. setTimeout은 숨은 탭에서 1초까지 늦춰진다 */
+function nextTask() {
+  return new Promise((resolve) => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => {
+      ch.port1.close();
+      resolve();
+    };
+    ch.port2.postMessage(0);
+  });
+}
+
+function rawPng(ctx, width, height) {
+  if (!crcTable) {
+    crcTable = new Int32Array(1024);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+      crcTable[n] = c;
+    }
+    for (let n = 0; n < 256; n++) for (let k = 1; k < 4; k++) crcTable[k * 256 + n] = (crcTable[(k - 1) * 256 + n] >>> 8) ^ crcTable[crcTable[(k - 1) * 256 + n] & 255];
+  }
+  const ihdr = new Uint8Array(13);
+  const view = new DataView(ihdr.buffer);
+  view.setUint32(0, width);
+  view.setUint32(4, height);
+  ihdr[8] = 8; // 8비트
+  ihdr[9] = 2; // RGB (알파는 버림: 영상 프레임은 불투명)
+  const parts = [PNG_SIG, ...pngChunk('IHDR', ihdr)];
+  const rowLen = width * 3 + 1; // 필터 바이트 + RGB
+  const stripRows = Math.max(1, Math.floor((STORED_MAX * 4) / rowLen)); // 한 번에 읽을 행 (stored 블록 4개쯤)
+  let y = 0;
+  let a = 1; // Adler-32
+  let b = 0;
+
+  const strip = () => {
+    const n = Math.min(stripRows, height - y);
+    const px = ctx.getImageData(0, y, width, n).data;
+    const rows = new Uint8Array(rowLen * n);
+    // RGB로 옮기며 Adler-32도 함께 (한 화소: a += R+G+B, b += 3a + 3R + 2G + B). 행마다 나머지를 구한다:
+    // 한 행 동안 b가 수조까지 커져도 double로 정확하다
+    for (let r = 0, s = 0, d = 0; r < n; r++) {
+      rows[d++] = 0; // 필터 없음
+      b += a;
+      for (let x = 0; x < width; x++, s += 4, d += 3) {
+        const R = px[s];
+        const G = px[s + 1];
+        const B = px[s + 2];
+        rows[d] = R;
+        rows[d + 1] = G;
+        rows[d + 2] = B;
+        b += 3 * a + 3 * R + 2 * G + B;
+        a += R + G + B;
+      }
+      a %= 65521;
+      b %= 65521;
+    }
+    const first = y === 0;
+    y += n;
+    const last = y >= height;
+    const blocks = Math.ceil(rows.length / STORED_MAX);
+    const data = new Uint8Array((first ? 2 : 0) + blocks * 5 + rows.length + (last ? 4 : 0));
+    let o = 0;
+    if (first) {
+      data[o++] = 0x78; // zlib 머리글 (deflate, 32KB 창)
+      data[o++] = 0x01;
+    }
+    for (let k = 0; k < blocks; k++) {
+      const len = Math.min(STORED_MAX, rows.length - k * STORED_MAX);
+      data[o++] = last && k === blocks - 1 ? 1 : 0; // 마지막 블록 표시, 종류 00(stored)
+      data[o++] = len & 255;
+      data[o++] = len >>> 8;
+      data[o++] = ~len & 255;
+      data[o++] = (~len >>> 8) & 255;
+      data.set(rows.subarray(k * STORED_MAX, k * STORED_MAX + len), o);
+      o += len;
+    }
+    if (last) data.set(be32(((b << 16) | a) >>> 0), o);
+    parts.push(...pngChunk('IDAT', data)); // IDAT는 여러 개로 나눠도 이어 붙여 읽는다
+  };
+  const slice = () => {
+    const end = performance.now() + RAW_SLICE_MS;
+    do strip();
+    while (y < height && performance.now() < end);
+  };
+
+  slice(); // 첫 조각은 바로: 교차 출처 영상이면 여기서 SecurityError
+  return (async () => {
+    while (y < height) {
+      await nextTask();
+      slice();
+    }
+    parts.push(...pngChunk('IEND', new Uint8Array(0)));
+    return new Blob(parts, { type: 'image/png' });
+  })();
 }
 
 /** 파일을 내려받는다. data: Blob(MP4) 또는 ArrayBuffer(PNG). Blob은 그대로 써서 사본을 만들지 않는다 */

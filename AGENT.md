@@ -57,7 +57,7 @@ src/
     avcc.js          깨진 avcC(Firefox)를 키프레임 안 SPS·PPS로 다시 만듦
     audio-encoder.js AAC(안 되면 Opus), restart(), 오류 시 자동 재시작
   mux/mp4.js         Mediabunny로 MP4 먹싱 (첫 영상 키프레임을 0초로). 결과는 Blob: fastStart 'reserve'(앞에 moov 자리, 패킷 수로 크기를 정함) + StreamTarget으로 나오는 조각을 바로 Blob에 모은다 (MP4 한 덩어리 ArrayBuffer와 Blob 사본을 만들지 않음)
-  exporter.js        파일 이름, 다운로드, 스크린샷(현재 프레임 → PNG)
+  exporter.js        파일 이름, 다운로드, 스크린샷(현재 프레임 → PNG. 클립보드용은 조금씩 나눠 만드는 압축 없는 PNG, 파일·다른 탭에 보낼 것은 toBlob)
   diagnose.js        패킷 분석, MP4 다시 읽어 검증 (진단용)
   ui/layer.js        Shadow DOM + popover 최상위 레이어 (전체 화면 대응, 입력이 페이지로 새지 않게)
   ui/toast.js        페이지를 멈추지 않는 알림
@@ -80,7 +80,8 @@ test/blank.html      영상 없는 페이지 (다른 창 영상 저장·스크�
 | 파라미터                                  | 뜻                                                                                                                                                                           |
 | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `record=40`                               | 녹화 시간(초)                                                                                                                                                                |
-| `fps=60`                                  | 시험 영상 fps(기본 30)                                                                                                                                                       |
+| `fps=60&clip=40`                          | 시험 영상 fps(기본 30). 60fps는 만드는 데 오래 걸리므로 영상 길이(`clip`, 기본 90초)를 줄인다                                                                              |
+| `src=1080`, `src=2160&clip=20&loop=1`     | 시험 영상 세로(기본 360, 가로는 16:9). 큰 영상의 스크린샷·녹화 부하를 볼 때 `noise=1`과 함께. 4K 노이즈 영상은 길면 메모리가 모자라 짧게 만들어 반복 |
 | `manager=1`                               | 실제 스크립트처럼 `ReplayManager`를 거친다 (소스 교체 처리 확인용)                                                                                                           |
 | `block=25&blockMs=5000`                   | 녹화 25초 시점에 메인 스레드를 5초 멈춤 (alert 시뮬레이션)                                                                                                                   |
 | `load=250&every=400`                      | 400ms마다 250ms짜리 긴 작업 (YouTube 같은 무거운 페이지 시뮬레이션)                                                                                                          |
@@ -204,7 +205,9 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 - **`alert()`는 메인 스레드를 막아 녹화를 끊는다.** 알림은 `ui/toast.js`를 쓴다.
 - **전체 화면 중에는 레이어(Shadow DOM 호스트)를 전체 화면 요소의 자식으로 추가해야 보이고 눌린다.** `<video>`·`<iframe>` 자체가 전체 화면이면 그 안의 자식은 그려지지 않고, Shadow DOM 안 요소가 전체 화면이면 `document.fullscreenElement`는 바깥 호스트라 열린 `shadowRoot.fullscreenElement`를 따라 내려가야 한다 (`ui/layer.js`). 전체 화면 요소 밖에서 popover로 띄운 레이어는 보이기는 해도 Firefox에서는 클릭이 전체 화면 요소로 간다 → 설정 창은 전체 화면 iframe에 넘기거나 전체 화면을 빠져나와 연다 (Firefox·Chrome 실제 전체 화면 7가지 경우 확인)
 - **YouTube는 Trusted Types를 써서 `innerHTML` 대입이 막힌다.** DOM은 `createElement`로 만든다.
-- **YouTube는 페이지 CSP 때문에 blob URL로 AudioWorklet 모듈을 불러올 수 없다.**
+- **YouTube는 페이지 CSP 때문에 blob URL로 AudioWorklet 모듈을 불러올 수 없다.** Worker도 같다: `new Worker(blob URL)`은 Trusted Types에 막히고, 정책을 만들어 넘겨도 `script-src` 허용 목록에 `blob:`·`data:`가 없어 불러오지 못한다 (Tampermonkey CSP 설정 "자동").
+- **Chrome의 `canvas.toBlob`(메인 스레드 `OffscreenCanvas.convertToBlob`도) PNG는 메인 스레드가 한가할 때 조금씩 인코딩한다.** YouTube에서 추천 영상으로 넘어간 직후처럼 페이지가 바쁘면 720p도 1~2초 밀린다. `toDataURL`은 바로 인코딩하지만 그동안 페이지를 멈춰(1080p 약 0.1초, 4K 0.15~0.4초) 4K면 녹화 시계가 그 구간을 잘라 낸다. `CompressionStream`도 압축이 메인 스레드에서 돈다.
+- **Chrome 클립보드(`navigator.clipboard.write`)는 이미지로 `image/png`만 받고, 받은 PNG를 브라우저 프로세스에서 풀어 다시 압축해 넣는다** → 클립보드용 스크린샷은 압축 없는 PNG(zlib stored 블록)를 행 단위로 10ms씩 나눠 만든다 (`exporter.js` `rawPng`. 4K 한 번에 최대 약 70ms, 대부분 첫 `getImageData`). 압축 없는 PNG도 받아 주고 꺼낸 픽셀이 원본과 같다.
 
 ## 설계 요점
 

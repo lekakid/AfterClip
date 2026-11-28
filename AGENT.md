@@ -158,6 +158,7 @@ MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 
   - 사용자가 거들어야 하면(화면을 보거나 조작해 달라고 함, 띄워 두라고 함 등) 그대로 두고 그 이유를 응답에 적는다. 그 밖에는 `pnpm browser:stop`으로 닫는다
 - Firefox BiDi로 확장 페이지(`moz-extension://…`, Tampermonkey 설치 창)에서 스크립트를 실행하려면 환경 변수 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`로 띄워야 한다 (Firefox 160. 없으면 "System access is required"). `firefox.mjs`가 넣어 띄운다. 확장 페이지 주소는 `about:blank`로 알려질 때가 있어 탭 안의 `location.href`로 찾는다
 - **Firefox BiDi 입력(`page.mouse`·`page.keyboard`)은 Fission이 켜져 있으면 교차 출처 iframe에 닿지 않는다** (이벤트가 최상위 문서에만 옴). iframe 영상 위 버튼·단축키(마우스가 영상 위여야 함)를 시험할 때는 `RR_NO_FISSION=1 node tools/browser/firefox.mjs restart`로 시험 프로필의 Fission을 끄고, 끝나면 `node tools/browser/firefox.mjs restart`로 되돌린다. `check-embed.mjs --firefox`도 이렇게 띄워야 한다
+- **시험 Firefox에서는 YouTube 본 페이지가 약 45초·2분마다 영상 소스를 갈아 끼우고, 60초 넘게 재생하면 무한 로딩으로 멈춘다** (영상·녹화와 관계없음. `navigator.webdriver`가 true). 긴 녹화는 `timeupdate`에서 30초를 넘으면 0초로 되돌려 반복하거나 임베드(`test/embed.html`, 소스 교체 없음)에서 한다. 소스가 바뀌면 버퍼가 비므로 Firefox 본 페이지 버퍼는 2분을 넘지 못한다
 - **puppeteer의 Firefox BiDi `evaluate`·`$eval`은 사용자 활성화를 준다** (부를 때마다 `navigator.userActivation`이 켜짐). 자동 재생 정책(사용자 동작 전 AudioContext 정지)을 시험할 때는 `evaluateOnNewDocument`로 페이지 안에서 진행하고 콘솔로만 읽는다. Firefox의 `media.autoplay.block-webaudio`는 `media.autoplay.default`가 0(모두 허용)이면 적용되지 않는다 → 1(Firefox 기본, 소리 있는 자동 재생 차단)
 - `tools/browser/meter.ps1 -Seconds 20 -IntervalMs 500`: Windows 소리 세션별 출력 피크 (`시각 pid:피크`). 페이지 소리 크기 비교에 쓴다. Firefox는 메인 프로세스 pid로 나오고, 사용자의 다른 프로그램 소리도 섞이므로 pid로 걸러 본다
 - 사용자가 창을 함께 조작하면 오류 원인을 잘못 짚기 쉽다. 오류가 사람 조작과 겹칠 수 있으면 조작하지 말아 달라고 부탁하고 다시 잰다
@@ -216,6 +217,8 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 - **YouTube는 페이지 CSP 때문에 blob URL로 AudioWorklet 모듈을 불러올 수 없다.** Worker도 같다: `new Worker(blob URL)`은 Trusted Types에 막히고, 정책을 만들어 넘겨도 `script-src` 허용 목록에 `blob:`·`data:`가 없어 불러오지 못한다 (Tampermonkey CSP 설정 "자동").
 - **Chrome의 `canvas.toBlob`(메인 스레드 `OffscreenCanvas.convertToBlob`도) PNG는 메인 스레드가 한가할 때 조금씩 인코딩한다.** YouTube에서 추천 영상으로 넘어간 직후처럼 페이지가 바쁘면 720p도 1~2초 밀린다. `toDataURL`은 바로 인코딩하지만 그동안 페이지를 멈춰(1080p 약 0.1초, 4K 0.15~0.4초) 4K면 녹화 시계가 그 구간을 잘라 낸다. `CompressionStream`도 압축이 메인 스레드에서 돈다.
 - **Chrome 클립보드(`navigator.clipboard.write`)는 이미지로 `image/png`만 받고, 받은 PNG를 브라우저 프로세스에서 풀어 다시 압축해 넣는다** → 클립보드용 스크린샷은 압축 없는 PNG(zlib stored 블록)를 행 단위로 10ms씩 나눠 만든다 (`exporter.js` `rawPng`. 4K 한 번에 최대 약 70ms, 대부분 첫 `getImageData`). 압축 없는 PNG도 받아 주고 꺼낸 픽셀이 원본과 같다.
+- **다른 프로세스의 프레임에 큰 ArrayBuffer를 postMessage로 넘기면(transfer 포함) 받는 쪽 메인 스레드가 통째로 복사하며 멈춘다** (Chrome 487MB: 보내기 0.37초, 받는 최상위 0.57초 멈춤). Blob으로 보내면 보내기는 바로 끝나고 받는 쪽이 `arrayBuffer()`로 비동기로 읽는다 (Chrome 0.77초·Firefox 1.4초, 그동안 브라우저(메인) 프로세스가 같은 크기를 잠깐 들고 있음) → 편집 창 녹화(`frames.js` `packClip`)
+- **Firefox는 재생 중 YouTube가 영상 소스를 바꾸는 순간 `new VideoFrame(video)`가 InvalidStateError를 낸다** ("The video has not been initialized yet"·"not ready yet"). 그 프레임만 건너뛴다 (`capture/video-source.js`. 교차 출처 SecurityError는 그대로 멈춤)
 
 ### 탭 사이 blob URL
 

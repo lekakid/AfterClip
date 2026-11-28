@@ -46,7 +46,9 @@ export async function start() {
     '--no-default-browser-check',
     // 개발 서버 설치본은 페이지에서 http://127.0.0.1:<시험 서버 포트> 모듈을 불러온다. 로컬 네트워크 접근 검사가 켜져 있으면
     // https 사이트 → 127.0.0.1 요청이 막히거나 허용 프롬프트에서 멈춘다
-    '--disable-features=LocalNetworkAccessChecks',
+    // 다른 창(시험 Firefox 등)에 가려져도 탭을 숨김으로 보지 않게: 숨겨지면 녹화가 끊긴다 (여러 세션이 같은 자리에 띄움)
+    '--disable-features=LocalNetworkAccessChecks,CalculateNativeWinOcclusion',
+    '--disable-backgrounding-occluded-windows',
     'about:blank',
   ], { detached: true, stdio: 'ignore' });
   child.unref();

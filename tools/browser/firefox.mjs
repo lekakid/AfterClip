@@ -37,6 +37,8 @@ const PREFS = {
   'network.lna.enabled': false,
   'network.lna.blocking': false,
   ...QUIET_FIREFOX_PREFS, // 작업 표시줄 고정·기본 브라우저 안내 끄기
+  // 다른 창(시험 Chrome 등)에 가려져도 문서를 숨김으로 보지 않게: 숨겨지면 녹화가 끊긴다 (여러 세션이 같은 자리에 띄움)
+  'widget.windows.window_occlusion_tracking.enabled': false,
   'browser.tabs.warnOnClose': false,
   'browser.warnOnQuit': false,
   // 띄울 때 첫 탭을 about:home이 아니라 빈 탭으로 (openPage가 시험 탭으로 쓴다. about:home에서 이동하면 BiDi 탐색이 끝나지 않을 때가 있다)

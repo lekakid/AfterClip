@@ -15,7 +15,7 @@
  *   클립보드에 쓸 수 없으면(<iframe allow="clipboard-write"> 없음, Chrome) 이미지를 보내 최상위가 대신 쓴다.
  *   iframe의 사용자 활성화는 최상위에도 주어지고, iframe에 초점이 있으면 최상위도 초점이 있는 것으로 본다.
  * - 편집 창도 iframe에서 열면 최상위에 띄운다 (작은 iframe 대신 큰 창, 초점이 있는 최상위에서 키 입력).
- *   iframe이 잡은 녹화(패킷)를 버퍼 하나에 복사해 포트로 넘기고(transfer), 최상위는 그것으로 미리보기와 구간 저장
+ *   iframe이 잡은 녹화(패킷)를 Blob 하나에 복사해 포트로 보내고, 최상위는 그것을 읽어 미리보기와 구간 저장
  *   (MP4로 묶어 내려받기)을 한다. iframe은 보낸 뒤 잡아 둔 녹화를 놓고, 저장했다는 알림(저장 정보)만 받는다.
  *   최상위에서 iframe이 전체 화면이면 최상위 창은 보이지 않으므로 iframe이 스스로 띄운다.
  *   복사본이라 편집 창이 떠 있는 동안 최상위가 녹화 버퍼만큼 메모리를 더 쓴다 (iframe 녹화 버퍼는 계속 쓰이므로 넘길 수 없음).
@@ -72,16 +72,14 @@ function plainConfig(c) {
 }
 
 /**
- * (iframe) 편집 창용 녹화(Clip)를 최상위로 보낼 형태로: 패킷 바이트는 버퍼 하나에 복사하고 시각 등은 배열로.
+ * (iframe) 편집 창용 녹화(Clip)를 최상위로 보낼 형태로: 패킷 바이트는 Blob 하나로 묶고 시각 등은 배열로.
  * 녹화 버퍼의 패킷은 녹화가 이어지는 동안 계속 쓰이므로 넘길(transfer) 수 없어 복사한다.
+ * ArrayBuffer로 보내면 다른 프로세스의 최상위가 받을 때 메인 스레드에서 통째로 복사해 페이지가 멈춘다
+ * (Chrome 5분·1080p 487MB: 보내기 0.37초, 최상위 0.57초 멈춤). Blob은 최상위가 비동기로 읽는다.
  */
 function packClip(clip) {
-  const packets = [...clip.video, ...clip.audio];
-  const buffer = new ArrayBuffer(packets.reduce((n, p) => n + p.data.byteLength, 0));
-  const bytes = new Uint8Array(buffer);
   let offset = 0;
   const list = (ps) => ps.map((p) => {
-    bytes.set(p.data, offset);
     const entry = [offset, p.data.byteLength, p.type === 'key' ? 1 : 0, p.timestamp, p.duration, p.sequenceNumber];
     offset += p.data.byteLength;
     return entry;
@@ -102,10 +100,11 @@ function packClip(clip) {
     audioState: clip.audioState ?? { issue: null, silent: false },
     status: JSON.parse(JSON.stringify(clip.status ?? {})),
   };
-  return { meta, buffer };
+  const blob = new Blob([...clip.video, ...clip.audio].map((p) => p.data));
+  return { meta, blob };
 }
 
-/** (최상위) packClip으로 받은 것을 편집 창이 쓰는 Clip 모양으로 (export·saved·release는 부르는 쪽이 붙인다) */
+/** (최상위) packClip으로 받은 것(blob은 arrayBuffer로 읽어서)을 편집 창이 쓰는 Clip 모양으로 (export·saved·release는 부르는 쪽이 붙인다) */
 function unpackClip(meta, buffer) {
   const num = (v) => (Number.isFinite(v) ? v : 0);
   const list = (entries) => entries.map(([offset, length, key, timestamp, duration, seq]) =>
@@ -276,15 +275,18 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     bus.send({ tabId, frameId: m.frameId, kind: 'editReply', n: m.n, answer });
   }
 
-  function takeClip(fm) {
+  async function takeClip(fm) {
     const e = typeof fm.n === 'string' && edits.get(fm.n);
-    if (!e || !(fm.buffer instanceof ArrayBuffer)) return;
+    if (!e || !(fm.blob instanceof Blob)) return;
     edits.delete(fm.n);
     clearTimeout(e.timer);
     const n = fm.n;
     let clip;
+    let buffer;
+    const t0 = performance.now();
     try {
-      clip = unpackClip(fm.meta, fm.buffer);
+      buffer = await fm.blob.arrayBuffer();
+      clip = unpackClip(fm.meta, buffer);
     } catch (err) {
       console.warn('[AfterClip]', 'iframe이 보낸 녹화를 읽지 못함', err);
       bus.send({ tabId, frameId: e.frameId, kind: 'editClose', n });
@@ -321,7 +323,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
       released = true;
       bus.send({ tabId, frameId: e.frameId, kind: 'editClose', n });
     };
-    console.log('[AfterClip]', `iframe(${host})의 녹화를 받음: ${(fm.buffer.byteLength / 1048576).toFixed(1)}MB`);
+    console.log('[AfterClip]', `iframe(${host})의 녹화를 받음: ${(buffer.byteLength / 1048576).toFixed(1)}MB (읽기 ${Math.round(performance.now() - t0)}ms)`);
     onEdit?.(clip);
   }
 
@@ -643,6 +645,7 @@ export function createFrameBridge({ bus, manager, app }) {
     async requestEditor(clip, onSaved) {
       if (!(await connected())) return false;
       const n = randomId();
+      const t0 = performance.now();
       const answer = await new Promise((resolve) => {
         const timer = setTimeout(() => resolve(null), EDIT_REPLY_MS);
         editReplies.set(n, (a) => {
@@ -654,6 +657,7 @@ export function createFrameBridge({ bus, manager, app }) {
       editReplies.delete(n);
       if (answer === 'busy') return true;
       if (answer !== 'ok' || !port) return false;
+      const t1 = performance.now();
       let packed;
       try {
         packed = packClip(clip);
@@ -662,7 +666,11 @@ export function createFrameBridge({ bus, manager, app }) {
         return false;
       }
       editing = { n, onSaved };
-      port.postMessage({ type: 'clip', n, meta: packed.meta, buffer: packed.buffer }, [packed.buffer]);
+      const t2 = performance.now();
+      const mb = packed.blob.size / 1048576;
+      port.postMessage({ type: 'clip', n, meta: packed.meta, blob: packed.blob });
+      const ms = (t) => Math.round(t);
+      console.log('[AfterClip]', `녹화를 최상위로 보냄: ${mb.toFixed(1)}MB (답 기다림 ${ms(t1 - t0)}ms, 복사 ${ms(t2 - t1)}ms, 보내기 ${ms(performance.now() - t2)}ms)`);
       return true;
     },
     async requestSettings(draft) {

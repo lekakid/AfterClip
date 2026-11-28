@@ -2,6 +2,10 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-28 배포 빌드 minify
+- 빌드: `AfterClip.user.js` 452.2KB → 272.1KB (gzip 84.9KB). 머리글·`@grant` 그대로. 디버그 빌드는 줄이지 않음 (700.7KB)
+- Chrome Tampermonkey 시험 프로필에 배포 빌드를 설치해 YouTube에서 `[AfterClip] 버전 1.1.0  수동 녹화 Tampermonkey` 로그 확인 (녹화·저장은 재지 않음)
+
 ## 2026-11-28 AdGuard에서는 돌지 않고 안내만 (변경 알림 없는 관리자 대비 포함)
 - Chrome(`puppeteer.launch`), `test/blank.html` 최상위(localhost, 사용자 사이트로 추가) + iframe(127.0.0.1)에 빌드본을 직접 넣고 GM API는 `GM_getValue`·`GM_setValue`·`GM_setClipboard`·`GM_xmlhttpRequest`·`GM_info`만 줌 (`GM_addValueChangeListener` 없음)
   - 고치기 전: 최상위·iframe 모두 `_GM_addValueChangeListener is not a function`으로 시작 중 멈춤 (최상위는 `createApp` 전이라 버튼·단축키 없음)

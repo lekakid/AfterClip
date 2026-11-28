@@ -122,6 +122,8 @@ export default defineConfig(({ command, mode }) => {
       target: ['chrome117', 'firefox130'],
       // 배포·디버그 빌드 파일이 서로 지우지 않게 한다
       emptyOutDir: false,
+      // 배포 빌드만 줄인다 (vite-plugin-monkey 기본은 minify 끔). 디버그 빌드는 콘솔·오류 위치를 읽기 쉽게 그대로 둔다
+      minify: !debug,
     },
     define: {
       __BUILD_VERSION__: JSON.stringify(BUILD_VERSION),

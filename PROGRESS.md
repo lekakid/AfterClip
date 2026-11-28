@@ -51,7 +51,7 @@ AfterClip: 페이지의 `<video>`를 녹화해 두고, 요청하면 최근 N초�
 - Tampermonkey 기준. AdGuard에서는 돌지 않고 지원 사이트 최상위에 Tampermonkey 설치 안내만 띄움 (`GM_addValueChangeListener` 없음, blob URL 못 읽음)
 
 ### 빌드
-- 배포 빌드(`pnpm build`)와 디버그 빌드(`pnpm build:debug`, 진단 기능 포함)
+- 배포 빌드(`pnpm build`, minify)와 디버그 빌드(`pnpm build:debug`, 진단 기능 포함, 줄이지 않음)
 - 메타데이터는 `userscript.meta.js`, `@version`은 `package.json` 버전. MIT 라이선스, 사용자 안내는 README.md
 - 배포: `main` 푸시 → GitHub Actions가 버전이 바뀌었을 때만 release로 올림, 설치본은 최신 release로 자동 업데이트
 
@@ -82,9 +82,6 @@ AfterClip: 페이지의 `<video>`를 녹화해 두고, 요청하면 최근 N초�
 ### 확인할 것
 - [ ] 실제 사이트(Tampermonkey, YouTube·임베드)에서 편집 창, 5분·1080p 버퍼에서 열기·옮기기 속도 (iframe은 최상위로 복사하는 시간·메모리 포함)
 - [ ] iframe이 전체 화면일 때 편집 창이 iframe 안에 뜨는지, 지원 사이트가 아닌 최상위(passive)에서 편집 창
-
-### 배포
-- [ ] 빌드 압축(minify)
 
 ## 알려진 한계
 - 영상 기본 컨트롤 등으로 `<video>` 자체가 전체 화면일 때 영상 위 버튼·알림은 popover로 보이기만 하고, Firefox에서는 눌리지 않는다 (설정 창은 전체 화면을 빠져나와 연다).

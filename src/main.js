@@ -1,12 +1,12 @@
 import { GM_addValueChangeListener, GM_getValue, GM_info, GM_registerMenuCommand, GM_setClipboard, GM_setValue, GM_xmlhttpRequest } from '$';
-import { DEFAULTS, loadConfig, normalizeConfig, saveConfig } from './config.js';
+import { DEFAULTS, loadConfig, normalizeConfig, saveConfig } from './prefs/config.js';
 import { createApp } from './app.js';
-import { downloadFile } from './exporter.js';
+import { downloadFile } from './output/download.js';
 import { toast } from './ui/toast.js';
-import { createFrameBridge, createTopBridge } from './frames.js';
-import { ReplayManager } from './manager.js';
-import { createTabLink } from './tabs.js';
-import { normalizeCustomSites, normalizeSiteModes, setCustomSites, siteModeOf } from './sites.js';
+import { createFrameBridge, createTopBridge } from './link/frames.js';
+import { ReplayManager } from './record/manager.js';
+import { createTabLink } from './link/tabs.js';
+import { normalizeCustomSites, normalizeSiteModes, setCustomSites, siteModeOf } from './prefs/sites.js';
 
 const TAG = '[AfterClip]';
 // package.json 버전 (vite.config.js에서 주입). 로그로 어느 빌드가 돌고 있는지 확인한다.

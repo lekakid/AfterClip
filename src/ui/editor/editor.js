@@ -1,7 +1,7 @@
-import { createLayer, el } from './layer.js';
+import { createLayer, el } from '../layer.js';
 import { ClipPlayer } from './preview.js';
 import { ClipAudio } from './preview-audio.js';
-import { sliceSnapshot } from '../ring-buffer.js';
+import { sliceSnapshot } from '../../record/ring-buffer.js';
 
 /**
  * 녹화 편집 창: 잡아 둔 녹화(ReplaySession.capture)를 미리 보고 저장할 구간을 고른다.
@@ -92,7 +92,7 @@ export const isEditorOpen = () => !!open;
 export const currentEditor = () => open;
 
 /**
- * @param {{ clip: import('../replay-session.js').Clip,
+ * @param {{ clip: import('../../record/replay-session.js').Clip,
  *           onSave: (from: number, to: number) => Promise<boolean>, onClose?: () => void }} opts
  *   onSave: 고른 구간(절대 시각, 초)을 저장한다. 저장했으면 true (창을 닫는다)
  * @returns {object} 편집 창 조작 (currentEditor()와 같음)

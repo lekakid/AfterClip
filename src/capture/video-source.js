@@ -15,6 +15,7 @@
  *   그린 프레임 수는 프레임마다 늘고, 그때 new VideoFrame(video)는 매번 다른 프레임이다.
  *   rAF가 멈추거나(화면 밖 iframe 등) 통계가 꺼져 있으면(media.video_stats.enabled, 늘 0) rVFC로 잡는다.
  */
+const TAG = '[AfterClip]';
 const RAF_STALE_MS = 250; // rAF로 이만큼 못 잡았으면 rVFC 콜백으로 잡는다
 
 export class VideoFrameSource {
@@ -33,7 +34,7 @@ export class VideoFrameSource {
     this.usePainted = typeof video.mozPaintedFrames === 'number';
     this.lastPainted = -1;
     this.lastRafGrab = -Infinity; // rAF로 마지막에 잡은 performance.now()
-    this.via = { raf: 0, rvfc: 0 }; // 진단용: 어느 쪽으로 잡았나
+    this.via = { raf: 0, rvfc: 0, skipped: 0 }; // 진단용: 어느 쪽으로 잡았나, 그릴 프레임이 없어 건너뛴 수
   }
 
   start() {
@@ -92,6 +93,12 @@ export class VideoFrameSource {
     try {
       frame = new VideoFrame(this.video, { timestamp: ts, duration: this.frameDur });
     } catch (e) {
+      // 그릴 프레임이 잠깐 없음 (Firefox YouTube: 재생 중 화질이 바뀔 때 "The video has not been initialized yet").
+      // 그 프레임만 건너뛴다. 오래 이어지면 시계·버퍼 쪽에서 빈 구간이 된다
+      if (e?.name === 'InvalidStateError' && this.via.raf + this.via.rvfc > 0) {
+        if (this.via.skipped++ === 0) console.warn(TAG, '프레임을 가져올 수 없어 건너뜀', e.message);
+        return false;
+      }
       this.stop();
       this.onError?.(e); // 교차 출처 영상이면 SecurityError
       return false;

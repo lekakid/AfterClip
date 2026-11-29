@@ -2,6 +2,58 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-28 app.js 나누기 (app/shot·save·settings-flow, ui/pointer. 동작 변경 없음, Chrome)
+- 빌드: 배포 274,164B(+1,031B)·디버그 703,281B(+1,166B). 배포 빌드에 진단 코드(`nonMonotonic`·`gapCount`) 없음
+- `ui=1` 앱 경로: 스크린샷 파일 PNG 24,332B·클립보드 `image/png`·`capturePng` 압축 없는 PNG 691,702B(640×360), 설정 창 저장 버튼으로 닫히고 `설정 저장` 로그
+- `manager=1` 14.93초, 싱크 −58ms. 편집 창 구간 저장 9.50초, 싱크 −56ms. iframe 편집 창(최상위 저장) 10.23초, 싱크 −82ms. 모두 빈 구간 없음·삐 소리 `oddIntervals` 없음
+- `mux-gop`: GOP 9개 보정, MP4 끝 10초
+
+## 2026-11-28 src 폴더 재분류 (동작 변경 없음, Chrome)
+- 빌드 크기는 옮기기 전과 같음: 배포 273,133B·디버그 702,115B
+- `record=15`: 영상 14.82초·소리 14.82초, 빈 구간 없음, 삐 소리 15개 `oddIntervals` 없음, 싱크 −71ms. `manager=1`: 14.96초, 싱크 −85ms
+- `ui=1` 편집 창 구간 저장: 10.28초, 삐 소리 정상, 싱크 −85ms. `test/frame.html` iframe 편집 창(최상위가 저장): 10.18초, 싱크 −46ms
+- `mux-gop`: GOP 9개 보정, MP4 끝 10초 (입력 끝 9.9999초)
+- 스크린샷(`output/screenshot.js`) 640×360: 압축 없는 PNG 691,702B·압축한 PNG 24,332B, 둘 다 원본 프레임과 픽셀 차이 0
+
+## 2026-11-28 녹화가 꺼진 시작 버튼 오른쪽 클릭으로 남은 녹화 비우기 (Chrome, `test/replay.html?ui=1&mode=manual`)
+- 남은 녹화가 없을 때 오른쪽 클릭: 그대로 대기(idle)
+- 5초 녹화 → 중단: 버퍼 5.0초 남음(held), 저장 버튼 활성, 시작 버튼 설명에 "오른쪽 클릭: 남은 녹화를 비움" → 오른쪽 클릭: 버퍼 0초·held 없음, 저장 버튼 비활성, 상태 "녹화 대기"
+- 녹화 중 오른쪽 클릭(비우고 중단)·클릭(녹화 시작)은 그대로
+
+## 2026-11-28 편집 창 큰 버퍼 실제 환경 (Tampermonkey 개발 서버 설치본, Chrome 158·Firefox 160)
+- 저장 길이 5분·출력 1080p, YouTube 1080p 60fps(13.5Mbps)를 310초 녹화하고 저장 단축키로 편집 창을 엶. 시간은 단축키부터, 옮기기는 미리보기 프레임을 그릴 때까지
+- Chrome YouTube 본 페이지: 301.2초·18035프레임·키프레임 299개(약 500MB)
+  - 열기: 창 60ms, 첫 프레임 215ms, 썸네일 끝 242ms, 가장 긴 프레임 간격 119ms
+  - 옮기기: 무작위 위치 평균 70ms(최대 166), 키프레임 바로 앞(GOP 끝) 평균 119ms(최대 185), 키프레임(시작 손잡이) 9ms, 한 프레임 앞으로 38ms(최대 72). 16ms마다 옮기기 2초: 120번 중 34번 그림·놓은 뒤 100ms. 실제 마우스 끌기 놓은 뒤 53ms
+  - 메모리: 렌더러는 늘지 않음(패킷 참조), GPU 프로세스 +150MB(하드웨어 디코더)
+- Chrome 임베드(`test/embed.html`, 최상위 localhost + YouTube iframe): 300.7초·482~487MB를 최상위로 복사
+  - ArrayBuffer로 넘길 때(고치기 전): iframe 복사 292ms·보내기 370ms, 창 1310ms·첫 프레임 1429ms, 최상위가 받으며 572ms 멈춤
+  - Blob으로 보냄: iframe 복사 360ms·보내기 9ms, 최상위 읽기 769ms(비동기), 창 1288ms·첫 프레임 1399ms, 가장 긴 멈춤 201ms
+  - 메모리: 최상위 렌더러 +510MB(사본), iframe은 그대로(보낸 뒤 놓음), Blob을 받는 동안 브라우저 프로세스 +485MB(읽고 나면 놓음), GPU +160~210MB. 창을 닫으면 최상위 JS 버퍼는 풀림(프로세스 사설 메모리는 바로 줄지 않음)
+  - 옮기기: 무작위 평균 63ms(최대 145), GOP 끝 119ms(최대 149), 키프레임 9ms, 한 프레임 37ms. 끌기 놓은 뒤 47~154ms
+- Firefox YouTube 본 페이지: 시험 Firefox에서는 YouTube가 영상과 관계없이(3개, 녹화를 꺼도) 약 45초·2분마다 영상 소스를 갈아 끼우고 60초 넘게 재생하면 멈춤(무한 로딩) → 처음 30초 반복 재생, 버퍼는 마지막 교체 뒤 127.6초·7589프레임
+  - 열기: 창 26ms, 첫 프레임 163ms, 썸네일 끝 421ms, 가장 긴 프레임 간격 78ms
+  - 옮기기: 무작위 평균 74ms(최대 207), GOP 끝 79ms(최대 205), 키프레임 39ms, 한 프레임 61ms(최대 103). 끌기 놓은 뒤 43~108ms. GPU +280MB
+  - 소스가 바뀔 때마다 `new VideoFrame(video)`가 InvalidStateError("The video has not been initialized yet")를 내 녹화가 멈추고 버퍼가 비던 것을 고침 → 그 프레임만 건너뜀
+- Firefox 임베드 (Fission 끔, 30초 반복, 소스 교체 없음): 300.6초·17986프레임·키프레임 515개, 413.7MB
+  - iframe 복사 247ms·보내기 105ms, 최상위 Blob 읽기 1398ms, 창 1808ms·첫 프레임 1930ms·썸네일 2194ms, 가장 긴 멈춤 365ms
+  - 옮기기: 무작위 평균 90ms(최대 188), GOP 끝 68ms(최대 113), 키프레임 23ms, 한 프레임 45ms. 끌기 놓은 뒤 86~102ms
+  - 메모리: 탭 프로세스 +490MB, 메인 프로세스 +395MB(탭을 치운 뒤 돌아옴), GPU +250~310MB
+
+## 2026-11-28 편집 창 위치 (iframe 전체 화면·passive)
+- 고친 코드 없음. 시험 페이지에 `test/frame.html?nobridge=1`(최상위에 스크립트 없음)·`h=360`(iframe 높이) 추가
+- `test/frame.html?record=15` 15초 녹화 뒤 iframe `__app.edit()`, 구간 3~9초 저장 (Chrome `puppeteer.launch`, Firefox는 passive·nobridge `puppeteer.launch`, 전체 화면은 전용 프로필)
+  - passive(`passive=1`): 두 브라우저 모두 최상위에 뜸(0.3초), 최상위 `__topDownloads`에 MP4, iframe `__result`에 `edited`·`frameHost`, 6초·삐 소리 `oddIntervals` 없음, 싱크 Chrome −87ms·Firefox 0ms
+  - `<iframe>` 요소 전체 화면(최상위가 요청)·iframe 안 문서 전체 화면: 두 브라우저 모두 iframe 안에 뜸(`__topEditorOpened` 0), 1920 폭 창, 저장·닫기 버튼 hit test 통과, 구간 재생(소리 있음, `lagMs` 평균 1~2ms), 6초 저장, 전체 화면 유지, 삐 소리 정상, 싱크 Chrome −71~−91ms·Firefox −1~−8ms
+  - 연결 없는 낮은 iframe(`nobridge=1&h=360`): iframe 안에 뜸(연결 대기로 1.6~1.8초), 544×344 창이 iframe 안에 들어감·안내 숨김·미리보기 302×170, 저장·싱크 정상
+- Firefox 전용 프로필도 BiDi로 띄운 창은 `document.hasFocus()`가 false라 `requestFullscreen()`이 거부됨 (OS 전경으로 올려도 같음). 창 안에 OS 마우스 클릭(`SetCursorPos`+`mouse_event`)을 한 번 넣으면 초점이 들어가 전체 화면이 됨
+- 실제 환경(Firefox Tampermonkey, Fission 끔, `test/embed.html` YouTube iframe, 디버그 빌드 1.1.0): 저장 버튼 오른쪽 클릭 → 최상위에 편집 창(9.5MB 받음), 재생 버튼 클릭으로 시간 진행, 구간 저장 클릭 1.4초 뒤 최상위가 13.98초 MP4(9.56MB) 내려받음, iframe 로그에 저장 정보(`frameHost` www.youtube.com, 소리 있음). YouTube 전체 화면(플레이어 전체 화면 버튼 클릭, iframe 안 요소가 전체 화면) + 저장 버튼 오른쪽 클릭 → iframe 안에 편집 창(0.6초, 1920×1080 화면에 960×759 창, 미리보기 그려짐), 재생 클릭으로 시간 진행, 구간 저장 클릭 1.5초 뒤 16.04초 MP4(10.89MB, 소리 있음)를 iframe이 묶어 최상위가 내려받음, 전체 화면 유지
+- 실제 환경 Chrome(Tampermonkey 전용 프로필, 같은 시험): passive → 최상위에 편집 창(0.6초), 재생 진행, 구간 저장 1.2초 뒤 최상위가 18.93초 MP4(1080p 60fps, 32.12MB, 소리 있음) 내려받음, iframe에 저장 정보(`frameHost` www.youtube.com). YouTube 전체 화면 → iframe 안에 편집 창(0.7초), 재생 진행, 구간 저장 1.2초 뒤 22.56초 MP4(36MB)를 iframe이 묶어 최상위가 내려받음, 전체 화면 유지
+
+## 2026-11-28 배포 빌드 minify
+- 빌드: `AfterClip.user.js` 452.2KB → 272.1KB (gzip 84.9KB). 머리글·`@grant` 그대로. 디버그 빌드는 줄이지 않음 (700.7KB)
+- Chrome Tampermonkey 시험 프로필에 배포 빌드를 설치해 YouTube에서 `[AfterClip] 버전 1.1.0  수동 녹화 Tampermonkey` 로그 확인 (녹화·저장은 재지 않음)
+
 ## 2026-11-28 AdGuard에서는 돌지 않고 안내만 (변경 알림 없는 관리자 대비 포함)
 - Chrome(`puppeteer.launch`), `test/blank.html` 최상위(localhost, 사용자 사이트로 추가) + iframe(127.0.0.1)에 빌드본을 직접 넣고 GM API는 `GM_getValue`·`GM_setValue`·`GM_setClipboard`·`GM_xmlhttpRequest`·`GM_info`만 줌 (`GM_addValueChangeListener` 없음)
   - 고치기 전: 최상위·iframe 모두 `_GM_addValueChangeListener is not a function`으로 시작 중 멈춤 (최상위는 `createApp` 전이라 버튼·단축키 없음)

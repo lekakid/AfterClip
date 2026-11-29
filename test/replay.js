@@ -1,11 +1,11 @@
 // 개발 서버에서만 쓰는 재현 시험 페이지. Tampermonkey 없이 녹화 모듈을 직접 불러온다.
 import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, Input, BlobSource, ALL_FORMATS, VideoSampleSink, canEncodeAudio } from 'mediabunny';
-import { ReplaySession } from '../src/replay-session.js';
-import { ReplayManager } from '../src/manager.js';
-import { inspectMp4 } from '../src/diagnose.js';
-import { DEFAULTS } from '../src/defaults.js';
+import { ReplaySession } from '../src/record/replay-session.js';
+import { ReplayManager } from '../src/record/manager.js';
+import { inspectMp4 } from '../src/output/diagnose.js';
+import { DEFAULTS } from '../src/prefs/defaults.js';
 import { createApp } from '../src/app.js';
-import { createFrameBridge } from '../src/frames.js';
+import { createFrameBridge } from '../src/link/frames.js';
 
 const params = new URLSearchParams(location.search);
 const RECORD_SEC = Number(params.get('record') ?? 45); // 녹화할 시간

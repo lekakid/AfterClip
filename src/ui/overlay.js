@@ -17,7 +17,7 @@ import { hotkeyLabel } from './hotkey.js';
 const HIDE_MS = 2500;
 const UPDATE_MS = 250;
 const MOVE_CHECK_MS = 50; // pointermove마다 영상 위치를 재지 않도록. 마지막 움직임은 이 간격 뒤 한 번 더 확인한다
-const MIN_VIDEO_W = 240; // 이보다 작게 보이는 영상 위에는 띄우지 않는다
+export const MIN_VIDEO_W = 240; // 이보다 작게 보이는 영상 위에는 띄우지 않는다
 const MARGIN = 10; // 영상 가장자리와의 여백
 const FLASH_MS = 1200; // 스크린샷 결과(체크·X)를 버튼에 보여 주는 시간
 const NOTICE_MS = 1600; // 영상 구석 알림을 보여 주는 시간
@@ -51,6 +51,7 @@ const CSS = `
   button:disabled { opacity: .4; cursor: default; }
   button:hover:not(:disabled) { filter: brightness(1.2); }
   svg { width: 16px; height: 16px; display: block; }
+  .sep { width: 1px; height: 18px; background: rgba(255,255,255,.25); flex: none; }
   .grip { display: flex; align-items: center; justify-content: center; width: 14px; height: 26px; color: #999;
           cursor: grab; touch-action: none; border-radius: 4px; }
   .grip:hover { color: #fff; background: rgba(255,255,255,.1); }
@@ -113,16 +114,17 @@ const clamp01 = (v) => Math.min(1, Math.max(0, v));
 export class Overlay {
   /**
    * @param {{ getTarget: () => HTMLVideoElement | null, getBrief: () => object, getConfig: () => object,
-   *           onToggle: (video: HTMLVideoElement, opts?: { discard?: boolean }) => void, onSave: (opts: { edit: boolean }) => void, onScreenshot: (video: HTMLVideoElement, opts: { clipboard: boolean }) => void, onSettings: () => void,
+   *           onToggle: (video: HTMLVideoElement, opts?: { discard?: boolean }) => void, onClearHeld?: () => void, onSave: (opts: { edit: boolean }) => void, onScreenshot: (video: HTMLVideoElement, opts: { clipboard: boolean }) => void, onSettings: () => void,
    *           getPosition?: () => ({ x: number, y: number } | null), setPosition?: (pos: { x: number, y: number } | null) => void }} deps
    *   getTarget: 녹화 대상 영상. 이 영상 위에서만 녹화 상태와 저장 버튼이 쓰인다
    *   getBrief: 녹화 상태 (manager.brief()). armed: 녹화를 켰는지
    *   onToggle: 녹화를 켜거나 끈다. 켤 때는 버튼을 누른 영상을 녹화한다. discard면 끌 때 버퍼를 남기지 않는다
+   *   onClearHeld: 녹화가 꺼져 있을 때 중단하고 남긴 녹화를 비운다 (시작 버튼 오른쪽 클릭)
    *   getPosition/setPosition: 이 사이트에 저장된 버튼 줄 위치 (null이면 기본 위치)
    *   isBlocked: true인 동안(설정 창이 떠 있음) 버튼 줄을 띄우지 않는다. 설정 창은 화면 전체를 덮지만
    *     pointermove는 문서에서 잡으므로 그대로 두면 창 뒤 영상 자리에서 버튼 줄이 설정 창 위로 뜬다
    */
-  constructor({ getTarget, getBrief, getConfig, onToggle, onSave, onScreenshot, onSettings, getPosition = () => null, setPosition = () => {}, isBlocked = () => false }) {
+  constructor({ getTarget, getBrief, getConfig, onToggle, onClearHeld = () => {}, onSave, onScreenshot, onSettings, getPosition = () => null, setPosition = () => {}, isBlocked = () => false }) {
     this.getTarget = getTarget;
     this.isBlocked = isBlocked;
     this.getPosition = getPosition;
@@ -150,12 +152,15 @@ export class Overlay {
     this.label = el('span', { className: 'label' });
     this.grip = el('span', { className: 'grip', title: '끌어서 위치 옮기기 (이 사이트에 저장)\n두 번 누르면 기본 위치', ariaLabel: '위치 옮기기' }, icon('grip'));
     this.recBtn = el('button', { className: 'rec', onclick: () => this.video && onToggle(this.video) }, icon('record'));
-    // 오른쪽 클릭: 녹화 중이면 버퍼를 비우면서 중단 (남겨 두지 않음). 녹화 중이 아니면 아무것도 안 함
+    // 오른쪽 클릭: 녹화 중이면 버퍼를 비우면서 중단 (남겨 두지 않음). 녹화가 꺼져 있고 남은 녹화가 있으면 그것을 비움
     this.recBtn.addEventListener('contextmenu', (e) => {
       e.preventDefault(); // 브라우저 메뉴를 띄우지 않는다
-      if (this.video && this.recOn) onToggle(this.video, { discard: true });
+      if (!this.video) return;
+      if (this.recOn) onToggle(this.video, { discard: true });
+      else if (this.recHeld && !this.saving) onClearHeld();
     });
     this.recOn = false; // 시작/중단 버튼이 지금 중단 모양인지
+    this.recHeld = false; // 녹화가 꺼져 있고 이 영상에 남은 녹화가 있는지 (오른쪽 클릭으로 비움)
     // 저장 버튼: 클릭은 바로 저장, 오른쪽 클릭은 편집 창 (설정 saveButtonSwap이면 서로 바꿈)
     const swap = () => !!this.getConfig().saveButtonSwap;
     this.saveBtn = el('button', { className: 'primary', onclick: () => onSave({ edit: swap() }) }, icon('download'));
@@ -177,7 +182,8 @@ export class Overlay {
     });
     this.shotFlash = null; // 버튼 모양을 되돌릴 타이머
     this.setBtn = el('button', { title: '설정', ariaLabel: '설정', onclick: () => onSettings() }, icon('gear'));
-    this.bar = el('div', { className: 'bar' }, this.grip, this.dot, this.label, this.recBtn, this.saveBtn, this.shotBtn, this.setBtn);
+    this.bar = el('div', { className: 'bar' }, this.grip, this.dot, this.label, this.recBtn, this.saveBtn,
+      el('span', { className: 'sep' }), this.shotBtn, el('span', { className: 'sep' }), this.setBtn);
     this.layer.root.append(this.bar);
     // 버튼 줄 위에 마우스가 있는 동안은 사라지지 않게. 벗어나면 그 자리가 영상 위인지 다시 본다
     this.bar.addEventListener('pointerenter', () => (this.hovered = true));
@@ -245,8 +251,13 @@ export class Overlay {
     this.revealOnly = on;
   }
 
-  setSaving(saving) {
+  /**
+   * @param {boolean} saving
+   * @param {string} [label] 상태 글자 (기본 '저장 중…'. 편집 창을 여는 동안은 '준비 중…')
+   */
+  setSaving(saving, label = '저장 중…') {
     this.saving = saving;
+    this.savingLabel = label;
     // 숨김 설정이면 단축키로 저장해도 새로 띄우지 않는다 (저장 결과는 알림으로)
     if (saving && this.enabled && !this.isBlocked() && (!this.revealOnly || this.layer.shown)) {
       // 단축키·메뉴로 저장하면 마우스가 영상 위에 없을 수 있다 → 녹화 중인 영상에 띄운다
@@ -483,7 +494,9 @@ export class Overlay {
     let mode = '';
     let tip;
     if (this.saving && isTarget) {
-      [text, mode, tip] = ['저장 중…', 'saving', '저장 중'];
+      text = this.savingLabel;
+      mode = 'saving';
+      tip = text === '저장 중…' ? '저장 중' : '편집 창을 여는 중';
     } else if (b.state === 'recording') {
       const sec = Math.min(b.bufferedSec, b.targetSec);
       text = `${Math.floor(sec)}초`;
@@ -523,10 +536,12 @@ export class Overlay {
       this.recBtn.replaceChildren(icon(on ? 'stop' : 'record'));
       this.recBtn.classList.toggle('on', on);
     }
+    this.recHeld = !on && held;
     this.recBtn.disabled = !on && b.state === 'unavailable';
     this.recBtn.title = on
       ? `녹화 중단${rhk ? ` (${rhk})` : ''}\n중단한 뒤에도 남은 녹화를 저장할 수 있음\n오른쪽 클릭: 녹화를 비우고 중단`
-      : this.recBtn.disabled ? '이 영상은 녹화할 수 없음' : `녹화 시작${rhk ? ` (${rhk})` : ''}`;
+      : this.recBtn.disabled ? '이 영상은 녹화할 수 없음'
+      : `녹화 시작${rhk ? ` (${rhk})` : ''}${this.recHeld ? '\n오른쪽 클릭: 남은 녹화를 비움' : ''}`;
     this.recBtn.ariaLabel = this.recBtn.title;
 
     // 저장: 녹화 중이거나, 중단하고 남긴 녹화가 있을 때 (단축키는 녹화 중일 때만)

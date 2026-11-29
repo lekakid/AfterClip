@@ -38,47 +38,141 @@
 
 ```
 src/
-  main.js            진입점. 모든 페이지·프레임에서 돈다(@match 전체). 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함. Tampermonkey 메뉴는 최상위에 "설정" 하나만, 사이트와 관계없이 모든 최상위에 등록 (사이트를 꺼도 설정 창을 열 수 있게). 설정 변경 반영, 프레임 사이 명령 채널(GM 저장소)
-  sites.js           기능을 켤 사이트 목록(SITES, 이름·호스트 묶음)과 사이트별 동작 siteModeOf. 설정 창에서 사이트마다 사용 안 함(off)·수동(manual, 기본)·자동(auto)을 고르고 GM 저장소 `siteModes`에 둔다. 목록에 없는 사이트는 사용자가 호스트로 추가한다 (GM 저장소 `customSites` 호스트 패턴 목록, id `custom:<호스트>`, main.js가 `setCustomSites`로 넣음). 켜고 끄기는 main.js가 (목록에 없는 페이지도) `siteModes`·`customSites` 변화를 듣고 바로 반영(`app.setSiteOn`, 켜면 녹화 대기), 자동 녹화는 페이지를 새로 불러올 때만 켠 채 시작
-  tabs.js            초점이 다른 창에 있어도 마우스 아래 영상을 저장·스크린샷 단축키로 다룸: 녹화 중이거나 마우스가 영상 위인 탭의 최상위가 GM 저장소 `videoTabs`에 마우스가 녹화 중인 영상 위인지(save)·녹화 대상 영상 위인지(shot)를 올리고(iframe 포함. 바뀌면 바로, 아니면 2초마다. 6초 넘게 안 쓰면 없는 것으로 봄), 키를 받은 최상위는 마우스가 자기 영상 위가 아니어도 그런 다른 탭이 있으면 단축키를 가로채 `tabCommand`로 넘긴다 (초점이 없는 창도 마우스 이동은 받는다). 스크린샷은 키를 받은 탭이 클립보드 쓰기를 바로 시작하고, 영상 탭이 `tabShot`으로 PNG를 보낸다 (받으면 바로 지움). Chrome은 압축 없는 PNG의 blob URL만 싣고 받는 탭이 `GM_xmlhttpRequest`로 읽는다 (2.5초 안에 못 읽으면 base64로 다시 받음), Firefox는 압축한 PNG를 base64로 싣는다 ("탭 사이 blob URL")
-  frames.js          iframe 지원: iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. 스크린샷 단축키는 키를 받은 최상위가 클립보드 쓰기를 시작하고 iframe에서 PNG를 받아 채운다(iframe에는 초점·사용자 활성화가 없음). iframe이 권한 정책(`clipboard-write`)에 막혀 있으면 iframe 버튼·단축키 스크린샷도 PNG를 보내 최상위가 대신 클립보드에 쓴다. iframe은 시작하자마자 최상위와 연결(키 확인)한다. 편집 창은 iframe이 잡은 녹화를 복사해 최상위에 넘기고(iframe은 그 뒤 잡은 녹화를 놓음) 최상위가 미리보기·구간 저장(MP4 묶기·내려받기)을 한 뒤 저장 정보만 iframe에 알린다 (iframe이 전체 화면이거나 최상위와 연결되지 않았으면 iframe 안에 띄우고 iframe이 저장)
-  app.js             사용자 기능 연결: 녹화 시작/중단(버튼 오른쪽 클릭은 버퍼를 비우고 중단), 저장(저장 버튼 클릭은 바로 저장·오른쪽 클릭은 편집 창, 설정 saveButtonSwap이면 서로 바꿈, 저장 단축키는 설정 saveHotkeyAction으로 바로 저장(기본)·편집 창, 편집 창이 떠 있으면 저장 단축키는 고른 구간 저장이고 다른 단축키는 쉰다), 스크린샷(버튼 클릭은 클립보드·오른쪽 클릭은 PNG 파일, 설정 screenshotButtonSwap이면 서로 바꿈), 단축키(마우스가 영상 위일 때만. 저장 Ctrl+S는 녹화 중일 때만, 시작/중단은 기본 없음, 스크린샷 Ctrl+C는 항상 클립보드·글자를 선택해 두었으면 가로채지 않음), 영상 위 버튼, 설정 창 (GM API는 넘겨받음)
-  defaults.js        설정 기본값, 해상도 선택지(480/720/1080), 저장 길이 상한(5분), 비트레이트 계산(설정 없이 해상도로 정함), 예전 설정 보정 (GM API 없음)
-  config.js          GM_getValue/GM_setValue로 설정 읽기·저장 (main.js 말고 '$' 모듈을 쓰는 유일한 곳)
-  detector.js        처음 녹화할 video 찾기 (재생 중인 것 중 가장 큰 것, 없으면 그냥 가장 큰 것)
-  manager.js         사이트 켜고 끄기(setEnabled: 끄면 녹화·버퍼·대상을 비움), 녹화 켜기·끄기(armed, 수동 사이트는 꺼진 채 시작), 녹화 대상 video 선택, 꺼져 있을 때 녹화 가능 여부 미리 확인(probe: DRM·프레임 한 장), 중단하면 버퍼를 남김(held, 저장처럼 소리가 영상 끝까지 들어오길 최대 1초 기다려 끝을 맞춤 `ReplaySession.finish`, 저장하거나 다시 켜면 비움. 편집 창을 그냥 닫으면 남김), 편집 창에 넘길 녹화 잡기(captureClip), 소스 교체(loadstart) 시 버퍼 비우고 새 세션
-  replay-session.js  video 하나에 대한 상시 녹화 세션: 시계·캡처·인코더·링 버퍼 연결, MP4 내보내기, 편집 창용 녹화 잡기(capture: 그때의 패킷 참조와 디코더 설정을 들고 있어 녹화가 이어지거나 버퍼가 비워져도 구간 저장 가능), 상태
-  ring-buffer.js     GOP 단위로 인코딩된 패킷 보관, 최근 N초 꺼내기, 꺼낸 것에서 구간 다시 자르기(sliceSnapshot: 시작은 그 이전 키프레임, 끝은 디코딩 순서로)
-  capture/
-    clock.js         영상·소리 공통 재생 시계 `PlaybackClock` (동작은 "설계 요점")
-    video-source.js  새 프레임 → VideoFrame (원본 크기 그대로, 출력 크기로 맞추는 것은 인코더). 새 프레임은 requestVideoFrameCallback으로, Firefox는 매 rAF에서 `mozPaintedFrames`가 늘었을 때 (rAF로 0.25초 못 잡거나 통계가 꺼져 있으면 rVFC). 상태 `frameVia`
-    audio-source.js  captureStream + MediaStreamTrackProcessor → AudioData, 트랙 전환·형식 변환·공백 채우기 (Chrome)
-    recorder-audio-source.js  Firefox 기본: 캡처 스트림 소리 트랙 → MediaRecorder(Opus), 폴백은 Web Audio 그래프. 인코딩된 패킷을 바로 내놓아 세션의 소리 인코더 자리도 맡음
-    webm-opus.js     MediaRecorder WebM 조각에서 Opus 패킷·OpusHead를 꺼내는 스트리밍 파서
-    element-graph.js 요소당 한 번만 만드는 Web Audio 그래프(createMediaElementSource), 자동 재생 대기
-    element-audio-source.js  폴백: Web Audio + ScriptProcessor (MediaRecorder가 없을 때, audio-source.js를 상속)
-  encode/
-    video-encoder.js H.264 설정 선택, 키프레임 강제, 대기열 밀림 시 프레임 버림
-    avcc.js          깨진 avcC(Firefox)를 키프레임 안 SPS·PPS로 다시 만듦
-    audio-encoder.js AAC(안 되면 Opus), restart(), 오류 시 자동 재시작
-  mux/mp4.js         Mediabunny로 MP4 먹싱 (첫 영상 키프레임을 0초로). 결과는 Blob: fastStart 'reserve'(앞에 moov 자리, 패킷 수로 크기를 정함) + StreamTarget으로 나오는 조각을 바로 Blob에 모은다 (MP4 한 덩어리 ArrayBuffer와 Blob 사본을 만들지 않음)
-  exporter.js        파일 이름, 다운로드, 스크린샷(현재 프레임 → PNG. 클립보드용은 조금씩 나눠 만드는 압축 없는 PNG, 파일·다른 탭에 보낼 것은 toBlob)
-  diagnose.js        패킷 분석, MP4 다시 읽어 검증 (진단용)
-  ui/layer.js        Shadow DOM + popover 최상위 레이어 (전체 화면 대응, 입력이 페이지로 새지 않게)
-  ui/toast.js        페이지를 멈추지 않는 알림
-  ui/overlay.js      마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 시작/중단·녹화 저장·스크린샷·설정). 영상을 벗어나면 바로 숨김. 설정에서 숨기면 Shift를 누른 채 올릴 때만 뜸 (메뉴가 없는 스크립트 관리자에서도 설정 창을 열 수 있게). 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치. 버튼 줄이 안 보일 때 단축키 스크린샷 결과는 영상 오른쪽 아래에 짧게 띄우고, 버튼 줄 자리와 겹치면 다른 구석(왼쪽 아래 → 오른쪽 위 → 왼쪽 위)으로
-  ui/settings.js     설정 창. 탭: 일반(영상 위 버튼·사이트별 동작·사이트 추가/삭제)·녹화·스크린샷·단축키. 저장·취소는 모든 탭 공통, "이 탭 기본값"은 보고 있는 탭만. 탭 내용을 한 칸에 겹쳐 창 높이를 가장 긴 탭에 맞춤 (저장 버튼·스크린샷 버튼의 클릭·오른쪽 클릭 동작 바꾸기 포함)
-  ui/editor.js       녹화 편집 창: 미리보기, 썸네일 타임라인, 시작·끝 손잡이(시작은 키프레임에 맞춤, 끝은 프레임 단위), 시간 입력, 구간 재생(소리 포함, 음소거 버튼), 예상 크기. 최상위에 띄움 (iframe 영상이면 frames.js로 녹화를 받아서, iframe이 전체 화면이거나 최상위와 연결되지 않았으면 iframe 안. 낮은 창은 안내를 빼고 줄임). 키: Space·←/→(Shift 1초)·I/O·M·Enter·Esc
-  ui/preview.js      편집 창 미리보기 ClipPlayer: 잡아 둔 H.264 패킷을 VideoDecoder로 캔버스에 (blob URL·MP4 사본 없음). 옮기기는 그 GOP 키프레임부터 그 프레임까지 디코딩, 재생은 이어서 디코딩하며 소리 시각(없으면 실제 시간)에 맞춰 그림, 썸네일은 키프레임만
-  ui/preview-audio.js 편집 창 미리보기 소리 ClipAudio: 소리 패킷(AAC·Opus)을 AudioDecoder로 재생 위치 앞 1.5초씩만 풀어 0.25초씩 모아 AudioContext에 패킷 시각대로 예약. now()는 getOutputTimestamp로 지금 들리는 소리의 시각. AudioContext는 재생 버튼·Space 안에서 깨움. 디코딩할 수 없으면 소리 없이 재생
-  ui/shutter.js      스크린샷 셔터음. 녹음(shutter-sound.js, Ogg Opus 32kbps 모노 base64 약 2.3KB)을 decodeAudioData로 풀어 냄 (<audio>+data URL은 페이지 CSP에 막힐 수 있음). 사용자 동작 안에서 AudioContext를 깨워 두고 성공하면 냄. iframe 영상의 단축키는 키를 받은 최상위가 냄. 설정 screenshotSound
-  ui/hotkey.js       단축키 문자열('Ctrl+KeyS', e.code 기준)과 전역 단축키
-test/replay.html     개발 서버용 재현 시험 페이지
-test/frame.html      iframe 시험: 최상위 프레임 쪽 연결만 붙이고 replay.html을 iframe으로 띄움 (파라미터는 그대로 넘김)
-test/blank.html      영상 없는 페이지 (다른 창 영상 저장·스크린샷 시험에서 초점을 둘 창. 개발 서버 `/`는 Tampermonkey 설치 페이지로 넘어가므로 쓰지 않음)
-tools/dev-test.mjs   자동화 시험용 개발 서버 (3101부터 빈 포트, 작업 폴더마다 따로)
-tools/browser/       시험 브라우저 도구 ("Tampermonkey 실제 환경 시험")
+  main.js              진입점, 프레임·사이트별 시작
+  app.js               사용자 기능 연결 (createApp)
+  app/                 shot 스크린샷 · save 저장·편집 창 · settings-flow 설정 창
+  prefs/               sites 사이트 목록·동작 · defaults 기본값 · config GM 저장소
+  link/                frames iframe ↔ 최상위 · tabs 다른 탭
+  record/              manager 녹화 관리 · replay-session 세션 · ring-buffer · detector
+  capture/             시계, 영상·소리 캡처
+  encode/              H.264·AAC/Opus 인코더
+  mux/                 mp4 먹싱 · pack 저장 정보
+  output/              download · screenshot PNG · diagnose 진단
+  ui/                  layer · toast · hotkey · pointer · overlay · settings · shutter
+  ui/editor/           editor 편집 창 · preview 영상 · preview-audio 소리
+test/                  replay.html · frame.html · blank.html · embed.html
+tools/                 dev-test.mjs 시험 서버 · browser/ 시험 브라우저 도구
 ```
+
+### 진입점·기능 연결
+
+- `main.js`: 진입점. 모든 페이지·프레임에서 돈다(@match 전체).
+  - 지원 사이트(sites.js)만 녹화·버튼·단축키. 그 밖의 최상위는 지원 사이트 iframe이 연결해 오면 설정 창·저장 대행(passive), 그 밖의 iframe은 아무것도 안 함
+  - Tampermonkey 메뉴는 최상위에 "설정" 하나만, 사이트와 관계없이 모든 최상위에 등록 (사이트를 꺼도 설정 창을 열 수 있게)
+  - 설정 변경 반영, 프레임 사이 명령 채널(GM 저장소)
+- `app.js`: 사용자 기능 연결 (GM API는 넘겨받음). 스크린샷·저장·설정 창 흐름은 `app/`의 모듈이 맡고, `createApp`은 공유 상태(설정·버튼 위치·사이트 켜짐)를 들고 버튼·단축키·다른 프레임 요청을 그 흐름에 잇는다.
+  - 녹화 시작/중단: 버튼 오른쪽 클릭은 버퍼를 비우고 중단
+  - 저장: 저장 버튼 클릭은 바로 저장·오른쪽 클릭은 편집 창 (설정 saveButtonSwap이면 서로 바꿈). 저장 단축키는 설정 saveHotkeyAction으로 바로 저장(기본)·편집 창. 편집 창이 떠 있으면 저장 단축키는 고른 구간 저장이고 다른 단축키는 쉰다
+  - 스크린샷: 버튼 클릭은 클립보드·오른쪽 클릭은 PNG 파일 (설정 screenshotButtonSwap이면 서로 바꿈)
+  - 단축키: 마우스가 영상 위일 때만. 저장 Ctrl+S는 녹화 중일 때만, 시작/중단은 기본 없음, 스크린샷 Ctrl+C는 항상 클립보드·글자를 선택해 두었으면 가로채지 않음
+- `app/shot.js`: 스크린샷 흐름 `createShots`
+  - 이 프레임 영상 → 클립보드(못 넣으면 파일)·파일, 셔터음
+  - iframe·다른 탭 영상은 이 프레임이 클립보드 쓰기를 시작하고 PNG를 받아 채움. 권한 정책에 막힌 iframe은 최상위에 맡김
+  - 다른 프레임·탭에 보낼 PNG(`capturePng`)
+- `app/save.js`: 저장 흐름 `createSaver`
+  - 바로 저장, 편집 창 (iframe이면 최상위에 사본을 보내 띄우고, 못 맡기면 이 프레임)
+  - iframe이 보낸 사본으로 띄우는 최상위 편집 창(`openFrameEditor`)
+  - 저장 알림, 디버그 보고 (MP4 재분석·진단 로그 복사, 배포 빌드에서는 빠짐)
+- `app/settings-flow.js`: 설정 창 띄우기 `createSettingsFlow`
+  - 띄울 프레임(최상위·전체 화면 iframe·이 프레임), 저장한 설정·사이트별 동작 반영
+  - 전체 화면이 풀리면 iframe에 띄운 창을 입력 중이던 값째 최상위로 옮김
+
+### prefs/ 설정
+
+- `sites.js`: 기능을 켤 사이트 목록(`SITES`, 이름·호스트 묶음)과 사이트별 동작 `siteModeOf`
+  - 설정 창에서 사이트마다 사용 안 함(off)·수동(manual, 기본)·자동(auto)을 고르고 GM 저장소 `siteModes`에 둔다
+  - 목록에 없는 사이트는 사용자가 호스트로 추가한다 (GM 저장소 `customSites` 호스트 패턴 목록, id `custom:<호스트>`, main.js가 `setCustomSites`로 넣음)
+  - 켜고 끄기는 main.js가 (목록에 없는 페이지도) `siteModes`·`customSites` 변화를 듣고 바로 반영(`app.setSiteOn`, 켜면 녹화 대기). 자동 녹화는 페이지를 새로 불러올 때만 켠 채 시작
+- `defaults.js`: 설정 기본값, 해상도 선택지(480/720/1080), 저장 길이 상한(5분), 비트레이트 계산(설정 없이 해상도로 정함), 예전 설정 보정 (GM API 없음)
+- `config.js`: GM_getValue/GM_setValue로 설정 읽기·저장 (main.js 말고 '$' 모듈을 쓰는 유일한 곳)
+
+### link/ 프레임·탭 사이
+
+- `frames.js`: iframe 지원
+  - iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. iframe은 시작하자마자 최상위와 연결(키 확인)한다
+  - 스크린샷 단축키는 키를 받은 최상위가 클립보드 쓰기를 시작하고 iframe에서 PNG를 받아 채운다 (iframe에는 초점·사용자 활성화가 없음). iframe이 권한 정책(`clipboard-write`)에 막혀 있으면 iframe 버튼·단축키 스크린샷도 PNG를 보내 최상위가 대신 클립보드에 쓴다
+  - 편집 창은 iframe이 잡은 녹화를 복사해 최상위에 넘기고(iframe은 그 뒤 잡은 녹화를 놓음) 최상위가 미리보기·구간 저장(MP4 묶기·내려받기)을 한 뒤 저장 정보만 iframe에 알린다. iframe이 전체 화면이거나 최상위와 연결되지 않았으면 iframe 안에 띄우고 iframe이 저장
+- `tabs.js`: 초점이 다른 창에 있어도 마우스 아래 영상을 저장·스크린샷 단축키로 다룸
+  - 녹화 중이거나 마우스가 영상 위인 탭의 최상위가 GM 저장소 `videoTabs`에 마우스가 녹화 중인 영상 위인지(save)·녹화 대상 영상 위인지(shot)를 올린다 (iframe 포함. 바뀌면 바로, 아니면 2초마다. 6초 넘게 안 쓰면 없는 것으로 봄)
+  - 키를 받은 최상위는 마우스가 자기 영상 위가 아니어도 그런 다른 탭이 있으면 단축키를 가로채 `tabCommand`로 넘긴다 (초점이 없는 창도 마우스 이동은 받는다)
+  - 스크린샷은 키를 받은 탭이 클립보드 쓰기를 바로 시작하고, 영상 탭이 `tabShot`으로 PNG를 보낸다 (받으면 바로 지움). Chrome은 압축 없는 PNG의 blob URL만 싣고 받는 탭이 `GM_xmlhttpRequest`로 읽는다 (2.5초 안에 못 읽으면 base64로 다시 받음). Firefox는 압축한 PNG를 base64로 싣는다 ("탭 사이 blob URL")
+
+### record/ 녹화
+
+- `detector.js`: 처음 녹화할 video 찾기 (재생 중인 것 중 가장 큰 것, 없으면 그냥 가장 큰 것)
+- `manager.js`: 녹화 관리
+  - 사이트 켜고 끄기(`setEnabled`: 끄면 녹화·버퍼·대상을 비움), 녹화 켜기·끄기(`armed`, 수동 사이트는 꺼진 채 시작), 녹화 대상 video 선택
+  - 꺼져 있을 때 녹화 가능 여부 미리 확인(`probe`: DRM·프레임 한 장)
+  - 중단하면 버퍼를 남김(`held`): 저장처럼 소리가 영상 끝까지 들어오길 최대 1초 기다려 끝을 맞춤(`ReplaySession.finish`). 저장하거나 다시 켜면 비움, 편집 창을 그냥 닫으면 남김
+  - 편집 창에 넘길 녹화 잡기(`captureClip`), 소스 교체(loadstart) 시 버퍼 비우고 새 세션
+- `replay-session.js`: video 하나에 대한 상시 녹화 세션
+  - 시계·캡처·인코더·링 버퍼 연결, 상태
+  - 녹화 가능 여부 미리 확인(`precheck`)·출력 크기(`outputSize`), 저장(mux/pack.js로 묶음)
+  - 편집 창용 녹화 잡기(`capture`): 그때의 패킷 참조와 디코더 설정을 들고 있어 녹화가 이어지거나 버퍼가 비워져도 구간 저장 가능
+- `ring-buffer.js`: GOP 단위로 인코딩된 패킷 보관, 최근 N초 꺼내기, 꺼낸 것에서 구간 다시 자르기(`sliceSnapshot`: 시작은 그 이전 키프레임, 끝은 디코딩 순서로)
+
+### capture/ 캡처
+
+- `clock.js`: 영상·소리 공통 재생 시계 `PlaybackClock` (동작은 "설계 요점")
+- `video-source.js`: 새 프레임 → VideoFrame (원본 크기 그대로, 출력 크기로 맞추는 것은 인코더). 새 프레임은 requestVideoFrameCallback으로, Firefox는 매 rAF에서 `mozPaintedFrames`가 늘었을 때 (rAF로 0.25초 못 잡거나 통계가 꺼져 있으면 rVFC). 상태 `frameVia`
+- `audio-source.js`: captureStream + MediaStreamTrackProcessor → AudioData, 트랙 전환·형식 변환·공백 채우기 (Chrome)
+- `recorder-audio-source.js`: Firefox 기본. 캡처 스트림 소리 트랙 → MediaRecorder(Opus), 폴백은 Web Audio 그래프. 인코딩된 패킷을 바로 내놓아 세션의 소리 인코더 자리도 맡음
+- `webm-opus.js`: MediaRecorder WebM 조각에서 Opus 패킷·OpusHead를 꺼내는 스트리밍 파서
+- `element-graph.js`: 요소당 한 번만 만드는 Web Audio 그래프(createMediaElementSource), 자동 재생 대기
+- `element-audio-source.js`: 폴백. Web Audio + ScriptProcessor (MediaRecorder가 없을 때, audio-source.js를 상속)
+
+### encode/·mux/ 인코딩·먹싱
+
+- `encode/video-encoder.js`: H.264 설정 선택, 키프레임 강제, 대기열 밀림 시 프레임 버림
+- `encode/avcc.js`: 깨진 avcC(Firefox)를 키프레임 안 SPS·PPS로 다시 만듦
+- `encode/audio-encoder.js`: AAC(안 되면 Opus), restart(), 오류 시 자동 재시작
+- `encode/common.js`: 두 인코더가 함께 쓰는 설정 지원 확인(`isConfigSupported`)·코덱 회수 판정(`isReclaimError`)
+- `mux/mp4.js`: Mediabunny로 MP4 먹싱 (첫 영상 키프레임을 0초로). 결과는 Blob: fastStart 'reserve'(앞에 moov 자리, 패킷 수로 크기를 정함) + StreamTarget으로 나오는 조각을 바로 Blob에 모은다 (MP4 한 덩어리 ArrayBuffer와 Blob 사본을 만들지 않음)
+- `mux/pack.js`: 꺼낸 구간을 MP4로 묶고 저장 정보(소리 없음·부족 이유 `audioNote` 포함)를 만듦(`packSnapshot`). 세션 없이도 됨: iframe 녹화를 받은 최상위 편집 창
+
+### output/ 파일·진단
+
+- `download.js`: 파일 이름, 다운로드
+- `screenshot.js`: 스크린샷(현재 프레임 → PNG). 클립보드용은 조금씩 나눠 만드는 압축 없는 PNG, 파일·다른 탭에 보낼 것은 toBlob
+- `diagnose.js`: 패킷 분석, MP4 다시 읽어 검증 (진단용)
+
+### ui/ 화면
+
+- `layer.js`: Shadow DOM + popover 최상위 레이어 (전체 화면 대응, 입력이 페이지로 새지 않게)
+- `toast.js`: 페이지를 멈추지 않는 알림
+- `hotkey.js`: 단축키 문자열('Ctrl+KeyS', e.code 기준)과 전역 단축키
+- `pointer.js`: 마지막 마우스 위치가 녹화 대상 영상 위인지와 그 변화, 마우스 아래 영상(대상이 아니면 보이는 영상 중 가장 작은 것)
+- `overlay.js`: 마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 시작/중단·녹화 저장·스크린샷·설정)
+  - 영상을 벗어나면 바로 숨김. 설정에서 숨기면 Shift를 누른 채 올릴 때만 뜸 (메뉴가 없는 스크립트 관리자에서도 설정 창을 열 수 있게)
+  - 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장, 두 번 누르면 기본 위치
+  - 버튼 줄이 안 보일 때 단축키 스크린샷 결과는 영상 오른쪽 아래에 짧게 띄우고, 버튼 줄 자리와 겹치면 다른 구석(왼쪽 아래 → 오른쪽 위 → 왼쪽 위)으로
+- `settings.js`: 설정 창
+  - 탭: 일반(영상 위 버튼·사이트별 동작·사이트 추가/삭제)·녹화·스크린샷·단축키 (저장 버튼·스크린샷 버튼의 클릭·오른쪽 클릭 동작 바꾸기 포함)
+  - 저장·취소는 모든 탭 공통, "이 탭 기본값"은 보고 있는 탭만. 탭 내용을 한 칸에 겹쳐 창 높이를 가장 긴 탭에 맞춤
+- `shutter.js`: 스크린샷 셔터음 (설정 screenshotSound)
+  - 녹음(shutter-sound.js, Ogg Opus 32kbps 모노 base64 약 2.3KB)을 decodeAudioData로 풀어 냄 (<audio>+data URL은 페이지 CSP에 막힐 수 있음)
+  - 사용자 동작 안에서 AudioContext를 깨워 두고 성공하면 냄. iframe 영상의 단축키는 키를 받은 최상위가 냄
+
+### ui/editor/ 편집 창
+
+- `editor.js`: 녹화 편집 창
+  - 미리보기, 썸네일 타임라인, 시작·끝 손잡이(시작은 키프레임에 맞춤, 끝은 프레임 단위), 시간 입력, 구간 재생(소리 포함, 음소거 버튼), 예상 크기
+  - 최상위에 띄움 (iframe 영상이면 frames.js로 녹화를 받아서. iframe이 전체 화면이거나 최상위와 연결되지 않았으면 iframe 안). 낮은 창은 안내를 빼고 줄임
+  - 키: Space·←/→(Shift 1초)·I/O·M·Enter·Esc
+- `preview.js`: 편집 창 미리보기 `ClipPlayer`
+  - 잡아 둔 H.264 패킷을 VideoDecoder로 캔버스에 (blob URL·MP4 사본 없음)
+  - 옮기기는 그 GOP 키프레임부터 그 프레임까지 디코딩, 재생은 이어서 디코딩하며 소리 시각(없으면 실제 시간)에 맞춰 그림, 썸네일은 키프레임만
+- `preview-audio.js`: 편집 창 미리보기 소리 `ClipAudio`
+  - 소리 패킷(AAC·Opus)을 AudioDecoder로 재생 위치 앞 1.5초씩만 풀어 0.25초씩 모아 AudioContext에 패킷 시각대로 예약
+  - `now()`는 getOutputTimestamp로 지금 들리는 소리의 시각. AudioContext는 재생 버튼·Space 안에서 깨움. 디코딩할 수 없으면 소리 없이 재생
+
+### test/·tools/
+
+- `test/replay.html`: 개발 서버용 재현 시험 페이지 ("재현 시험 페이지")
+- `test/frame.html`: iframe 시험. 최상위 프레임 쪽 연결만 붙이고 replay.html을 iframe으로 띄움 (파라미터는 그대로 넘김)
+- `test/blank.html`: 영상 없는 페이지 (다른 창 영상 저장·스크린샷 시험에서 초점을 둘 창. 개발 서버 `/`는 Tampermonkey 설치 페이지로 넘어가므로 쓰지 않음)
+- `tools/dev-test.mjs`: 자동화 시험용 개발 서버 (3101부터 빈 포트, 작업 폴더마다 따로)
+- `tools/browser/`: 시험 브라우저 도구 ("Tampermonkey 실제 환경 시험")
 
 ## 재현 시험 페이지
 
@@ -158,6 +252,7 @@ MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 
   - 사용자가 거들어야 하면(화면을 보거나 조작해 달라고 함, 띄워 두라고 함 등) 그대로 두고 그 이유를 응답에 적는다. 그 밖에는 `pnpm browser:stop`으로 닫는다
 - Firefox BiDi로 확장 페이지(`moz-extension://…`, Tampermonkey 설치 창)에서 스크립트를 실행하려면 환경 변수 `MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1`로 띄워야 한다 (Firefox 160. 없으면 "System access is required"). `firefox.mjs`가 넣어 띄운다. 확장 페이지 주소는 `about:blank`로 알려질 때가 있어 탭 안의 `location.href`로 찾는다
 - **Firefox BiDi 입력(`page.mouse`·`page.keyboard`)은 Fission이 켜져 있으면 교차 출처 iframe에 닿지 않는다** (이벤트가 최상위 문서에만 옴). iframe 영상 위 버튼·단축키(마우스가 영상 위여야 함)를 시험할 때는 `RR_NO_FISSION=1 node tools/browser/firefox.mjs restart`로 시험 프로필의 Fission을 끄고, 끝나면 `node tools/browser/firefox.mjs restart`로 되돌린다. `check-embed.mjs --firefox`도 이렇게 띄워야 한다
+- **시험 Firefox에서는 YouTube 본 페이지가 약 45초·2분마다 영상 소스를 갈아 끼우고, 60초 넘게 재생하면 무한 로딩으로 멈춘다** (영상·녹화와 관계없음. `navigator.webdriver`가 true). 긴 녹화는 `timeupdate`에서 30초를 넘으면 0초로 되돌려 반복하거나 임베드(`test/embed.html`, 소스 교체 없음)에서 한다. 소스가 바뀌면 버퍼가 비므로 Firefox 본 페이지 버퍼는 2분을 넘지 못한다
 - **puppeteer의 Firefox BiDi `evaluate`·`$eval`은 사용자 활성화를 준다** (부를 때마다 `navigator.userActivation`이 켜짐). 자동 재생 정책(사용자 동작 전 AudioContext 정지)을 시험할 때는 `evaluateOnNewDocument`로 페이지 안에서 진행하고 콘솔로만 읽는다. Firefox의 `media.autoplay.block-webaudio`는 `media.autoplay.default`가 0(모두 허용)이면 적용되지 않는다 → 1(Firefox 기본, 소리 있는 자동 재생 차단)
 - `tools/browser/meter.ps1 -Seconds 20 -IntervalMs 500`: Windows 소리 세션별 출력 피크 (`시각 pid:피크`). 페이지 소리 크기 비교에 쓴다. Firefox는 메인 프로세스 pid로 나오고, 사용자의 다른 프로그램 소리도 섞이므로 pid로 걸러 본다
 - 사용자가 창을 함께 조작하면 오류 원인을 잘못 짚기 쉽다. 오류가 사람 조작과 겹칠 수 있으면 조작하지 말아 달라고 부탁하고 다시 잰다
@@ -215,7 +310,9 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 - **YouTube는 Trusted Types를 써서 `innerHTML` 대입이 막힌다.** DOM은 `createElement`로 만든다.
 - **YouTube는 페이지 CSP 때문에 blob URL로 AudioWorklet 모듈을 불러올 수 없다.** Worker도 같다: `new Worker(blob URL)`은 Trusted Types에 막히고, 정책을 만들어 넘겨도 `script-src` 허용 목록에 `blob:`·`data:`가 없어 불러오지 못한다 (Tampermonkey CSP 설정 "자동").
 - **Chrome의 `canvas.toBlob`(메인 스레드 `OffscreenCanvas.convertToBlob`도) PNG는 메인 스레드가 한가할 때 조금씩 인코딩한다.** YouTube에서 추천 영상으로 넘어간 직후처럼 페이지가 바쁘면 720p도 1~2초 밀린다. `toDataURL`은 바로 인코딩하지만 그동안 페이지를 멈춰(1080p 약 0.1초, 4K 0.15~0.4초) 4K면 녹화 시계가 그 구간을 잘라 낸다. `CompressionStream`도 압축이 메인 스레드에서 돈다.
-- **Chrome 클립보드(`navigator.clipboard.write`)는 이미지로 `image/png`만 받고, 받은 PNG를 브라우저 프로세스에서 풀어 다시 압축해 넣는다** → 클립보드용 스크린샷은 압축 없는 PNG(zlib stored 블록)를 행 단위로 10ms씩 나눠 만든다 (`exporter.js` `rawPng`. 4K 한 번에 최대 약 70ms, 대부분 첫 `getImageData`). 압축 없는 PNG도 받아 주고 꺼낸 픽셀이 원본과 같다.
+- **Chrome 클립보드(`navigator.clipboard.write`)는 이미지로 `image/png`만 받고, 받은 PNG를 브라우저 프로세스에서 풀어 다시 압축해 넣는다** → 클립보드용 스크린샷은 압축 없는 PNG(zlib stored 블록)를 행 단위로 10ms씩 나눠 만든다 (`output/screenshot.js` `rawPng`. 4K 한 번에 최대 약 70ms, 대부분 첫 `getImageData`). 압축 없는 PNG도 받아 주고 꺼낸 픽셀이 원본과 같다.
+- **다른 프로세스의 프레임에 큰 ArrayBuffer를 postMessage로 넘기면(transfer 포함) 받는 쪽 메인 스레드가 통째로 복사하며 멈춘다** (Chrome 487MB: 보내기 0.37초, 받는 최상위 0.57초 멈춤). Blob으로 보내면 보내기는 바로 끝나고 받는 쪽이 `arrayBuffer()`로 비동기로 읽는다 (Chrome 0.77초·Firefox 1.4초, 그동안 브라우저(메인) 프로세스가 같은 크기를 잠깐 들고 있음) → 편집 창 녹화(`frames.js` `packClip`)
+- **Firefox는 재생 중 YouTube가 영상 소스를 바꾸는 순간 `new VideoFrame(video)`가 InvalidStateError를 낸다** ("The video has not been initialized yet"·"not ready yet"). 그 프레임만 건너뛴다 (`capture/video-source.js`. 교차 출처 SecurityError는 그대로 멈춤)
 
 ### 탭 사이 blob URL
 

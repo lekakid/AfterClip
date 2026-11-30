@@ -99,7 +99,7 @@ tools/                 dev-test.mjs 시험 서버 · browser/ 시험 브라우�
 
 ### record/ 녹화
 
-- `detector.js`: 처음 녹화할 video 찾기 (재생 중인 것 중 가장 큰 것, 없으면 그냥 가장 큰 것)
+- `detector.js`: 처음 녹화할 video 찾기 (재생 중인 것 중 가장 큰 것, 없으면 그냥 가장 큰 것), 썸네일 미리보기 영상 판정 `isPreviewVideo` (링크 `<a>`·YouTube `ytd-video-preview` 안. 녹화 대상·버튼 줄·단축키에서 뺌)
 - `manager.js`: 녹화 관리
   - 사이트 켜고 끄기(`setEnabled`: 끄면 녹화·버퍼·대상을 비움), 녹화 켜기·끄기(`armed`, 수동 사이트는 꺼진 채 시작), 녹화 대상 video 선택
   - 꺼져 있을 때 녹화 가능 여부 미리 확인(`probe`: DRM·프레임 한 장)

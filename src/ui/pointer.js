@@ -1,3 +1,5 @@
+import { isPreviewVideo } from '../record/detector.js';
+
 export const MIN_VIDEO_W = 240; // 이보다 작게 보이는 영상 위에는 버튼 줄을 띄우지 않는다
 const MIN_VISIBLE = 0.25; // 영상 높이(화면보다 크면 화면 높이)에서 화면에 보여야 하는 비율
 
@@ -56,7 +58,7 @@ export function trackPointer(getVideo, anyVideo) {
     pos = null;
     notify();
   }, { capture: true, passive: true });
-  /** 마우스 아래 영상. 녹화 대상을 먼저 보고, 없으면 보이는 영상 중 가장 작은 것 (위에 얹힌 쪽일 가능성이 큼) */
+  /** 마우스 아래 영상. 녹화 대상을 먼저 보고, 없으면 보이는 영상 중 가장 작은 것 (위에 얹힌 쪽일 가능성이 큼, 미리보기 제외) */
   const videoUnder = () => {
     if (onTarget()) return getVideo();
     if (!pos || !anyVideo()) return null;
@@ -64,7 +66,7 @@ export function trackPointer(getVideo, anyVideo) {
     let bestArea = Infinity;
     for (const v of document.querySelectorAll('video')) {
       const r = visibleRect(v);
-      if (!r || !inside(r, pos)) continue;
+      if (!r || !inside(r, pos) || isPreviewVideo(v)) continue;
       if (r.width * r.height < bestArea) [best, bestArea] = [v, r.width * r.height];
     }
     return best;

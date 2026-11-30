@@ -1,6 +1,7 @@
 import { createLayer, el } from './layer.js';
 import { hotkeyLabel } from './hotkey.js';
 import { visibleRect } from './pointer.js';
+import { isPreviewVideo } from '../record/detector.js';
 
 /**
  * 마우스가 올라가 있는 영상의 오른쪽 위에 녹화 상태와 버튼(녹화 시작/중단, 녹화 저장, 스크린샷, 설정)을 띄운다.
@@ -428,14 +429,14 @@ export class Overlay {
     return visibleRect(v);
   }
 
-  /** 좌표 아래의 영상. 녹화 대상을 먼저 보고, 겹치면 작은 쪽(위에 얹힌 쪽일 가능성이 큼)을 고른다 */
+  /** 좌표 아래의 영상. 녹화 대상을 먼저 보고, 겹치면 작은 쪽(위에 얹힌 쪽일 가능성이 큼)을 고른다. 미리보기 영상은 뺀다 */
   #videoAt(x, y) {
     const target = this.getTarget();
     let best = null;
     let bestArea = Infinity;
     for (const v of new Set([target, ...document.querySelectorAll('video')])) {
       const r = this.#rectOf(v);
-      if (!r || !inside(r, x, y)) continue;
+      if (!r || !inside(r, x, y) || isPreviewVideo(v)) continue;
       const area = r.width * r.height;
       if (area < bestArea) [best, bestArea] = [v, area];
     }

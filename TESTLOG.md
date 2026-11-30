@@ -2,6 +2,11 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-11-30 미리보기 영상 제외 (Chrome Tampermonkey, 개발 서버 설치본)
+- 미리보기 영상의 자리: YouTube 첫 화면 `ytd-video-preview` 안 `a`(420×236), Bilibili `a.bili-video-card__image--link`(244×137), 치지직 `a._thumbnail…`(312×175), Kick `a.group`(237×133), SOOP 첫 화면 `#PREVIEW_PLAYER`(href 없는 `a`). 본 영상(YouTube 시청·Twitch 첫 화면·TikTok 탐색)은 링크 밖
+- YouTube 첫 화면(자동 녹화): 고치기 전 미리보기 위에 버튼 줄이 뜨고 미리보기에서 `상시 녹화 시작`. 고친 뒤 버튼 줄 안 뜸·녹화 시작 안 함. Bilibili·치지직·Kick 미리보기 위 버튼 줄 안 뜸. YouTube 시청 페이지 본 영상 위에는 그대로 뜸
+- 빌드: 배포 274,385B(+221B)·디버그 703,785B
+
 ## 2026-11-30 끝난 영상이 옮겨진 자리에서 버튼 줄 숨김 (Chrome Tampermonkey, YouTube `jNQXAC9IVRw` 19초)
 - 끝나면 `<video>`가 (36,68 1052×789)에서 (36,−721)로 옮겨짐. 고치기 전: 다음 영상 자동 재생 전까지 마우스가 머리말 줄(y<68)을 지날 때마다 버튼 줄이 화면 맨 위(top=4)에 뜸. 고친 뒤: 그 동안 한 번도 안 뜸, 재생 중·다음 영상에서는 (884,78)에 그대로 뜸
 - 빌드: 디버그 703,630B

@@ -1,5 +1,6 @@
 import { createLayer, el } from './layer.js';
 import { hotkeyLabel } from './hotkey.js';
+import { visibleRect } from './pointer.js';
 
 /**
  * 마우스가 올라가 있는 영상의 오른쪽 위에 녹화 상태와 버튼(녹화 시작/중단, 녹화 저장, 스크린샷, 설정)을 띄운다.
@@ -12,12 +13,12 @@ import { hotkeyLabel } from './hotkey.js';
  *   위치는 영상 안 여백을 뺀 남는 공간에서의 비율 { x, y } (0~1)로 다뤄 영상 크기가 바뀌어도 같은 자리에 온다.
  *
  * 영상 위의 플레이어 컨트롤 등이 포인터 이벤트를 먼저 받으므로, 대상 요소 대신 좌표로 영상 위인지 판단한다.
+ * 영상은 화면에 보이는 부분만 보고(visibleRect), 버튼 줄·알림도 그 안에 놓는다.
  * 보이는 동안에만 UPDATE_MS마다 위치와 상태를 고친다 (안 보일 때는 pointermove 말고는 아무 일도 하지 않음).
  */
 const HIDE_MS = 2500;
 const UPDATE_MS = 250;
 const MOVE_CHECK_MS = 50; // pointermove마다 영상 위치를 재지 않도록. 마지막 움직임은 이 간격 뒤 한 번 더 확인한다
-export const MIN_VIDEO_W = 240; // 이보다 작게 보이는 영상 위에는 띄우지 않는다
 const MARGIN = 10; // 영상 가장자리와의 여백
 const FLASH_MS = 1200; // 스크린샷 결과(체크·X)를 버튼에 보여 주는 시간
 const NOTICE_MS = 1600; // 영상 구석 알림을 보여 주는 시간
@@ -424,9 +425,7 @@ export class Overlay {
   }
 
   #rectOf(v) {
-    if (!v?.isConnected) return null;
-    const r = v.getBoundingClientRect();
-    return r.width >= MIN_VIDEO_W && r.height > 0 ? r : null;
+    return visibleRect(v);
   }
 
   /** 좌표 아래의 영상. 녹화 대상을 먼저 보고, 겹치면 작은 쪽(위에 얹힌 쪽일 가능성이 큼)을 고른다 */

@@ -2,6 +2,10 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
 
+## 2026-12-03 버튼 줄 위치 iframe 따로 저장 (Chrome, 시험 페이지)
+
+- `replay.html?ui=1`(최상위)와 `frame.html?ui=1`(iframe)에서 손잡이를 끌어 `rr-overlayPositions` 확인: 최상위는 `localhost`, iframe은 `localhost (iframe)` 키로 저장. 최상위를 다시 옮겨도 iframe 값은 그대로 (y 0.1858 유지, 최상위만 0.3693)
+
 ## 2026-11-30 미리보기 영상 제외 (Chrome Tampermonkey, 개발 서버 설치본)
 - 미리보기 영상의 자리: YouTube 첫 화면 `ytd-video-preview` 안 `a`(420×236), Bilibili `a.bili-video-card__image--link`(244×137), 치지직 `a._thumbnail…`(312×175), Kick `a.group`(237×133), SOOP 첫 화면 `#PREVIEW_PLAYER`(href 없는 `a`). 본 영상(YouTube 시청·Twitch 첫 화면·TikTok 탐색)은 링크 밖
 - YouTube 첫 화면(자동 녹화): 고치기 전 미리보기 위에 버튼 줄이 뜨고 미리보기에서 `상시 녹화 시작`. 고친 뒤 버튼 줄 안 뜸·녹화 시작 안 함. Bilibili·치지직·Kick 미리보기 위 버튼 줄 안 뜸. YouTube 시청 페이지 본 영상 위에는 그대로 뜸

@@ -71,6 +71,8 @@ export function createApp({
   let config = loadConfig();
   const getConfig = () => config;
   let positions = loadPositions();
+  // 버튼 줄 위치 키: 호스트. 같은 호스트라도 다른 페이지에 끼워 넣은 iframe(YouTube embed 등)은 따로 기억한다
+  const positionKey = window.top === window ? location.hostname : `${location.hostname} (iframe)`;
 
   // 녹화를 켠 영상을 녹화할 수 없으면 한 번 알린다 (영상 위 버튼에도 "녹화 불가"로 표시됨)
   manager.onUnavailable = (_video, reason) => toast(`이 영상은 녹화할 수 없음\n${reason}`, { error: true, duration: 8000 });
@@ -86,11 +88,11 @@ export function createApp({
     onSettings: () => showSettings(),
     isBlocked: () => isSettingsOpen() || isEditorOpen(),
     // 사이트별 위치. 저장할 때 새로 읽어 다른 사이트의 위치(다른 탭에서 바꾼 것)를 덮어쓰지 않는다
-    getPosition: () => positions[location.hostname] ?? null,
+    getPosition: () => positions[positionKey] ?? null,
     setPosition: (pos) => {
       positions = { ...loadPositions() };
-      if (pos) positions[location.hostname] = pos;
-      else delete positions[location.hostname];
+      if (pos) positions[positionKey] = pos;
+      else delete positions[positionKey];
       savePositions(positions);
     },
   });

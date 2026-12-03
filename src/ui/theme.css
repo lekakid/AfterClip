@@ -1,0 +1,48 @@
+/*
+ * 모든 화면 층(알림·영상 위 버튼·설정 창·편집 창)이 함께 쓰는 값.
+ * layer.js의 createLayer가 층마다 CSS 앞에 붙인다. 층 CSS에는 색·글꼴·모서리 값을 직접 쓰지 않고 이 변수를 쓴다.
+ * 이름은 페이지 변수와 겹치지 않게 --ac- 로 시작한다.
+ */
+:host {
+  /* 강조색: 주 버튼, 선택한 탭, 입력 칸 초점 */
+  --ac-accent: #3a6ff7;
+  /* 노랑: 고른 구간·손잡이, 저장 중 점, 단축키 입력 대기 */
+  --ac-highlight: #fc3;
+  /* 주의 글자 (경고 안내, 미리보기 안내) */
+  --ac-warn: #fc6;
+  /* 성공 */
+  --ac-success: #2a9d4b;
+  /* 빨강: 녹화 중·실패 */
+  --ac-danger: #c63a3a;                  /* 버튼 배경 (녹화 중, 실패) */
+  --ac-danger-surface: rgba(160,30,30,.95); /* 오류 알림 배경 */
+  --ac-rec: #f33;                        /* 녹화 중 점 */
+  --ac-rec-icon: #f55;                   /* 녹화 시작 아이콘 */
+  --ac-error: #f66;                      /* 녹화할 수 없음 표시 */
+  --ac-error-text: #f99;
+
+  /* 글자 */
+  --ac-text-strong: #fff;  /* 버튼 글자, 영상 위 떠 있는 것 */
+  --ac-text: #eee;         /* 창 본문 */
+  --ac-text-label: #ccc;   /* 항목 이름 */
+  --ac-text-muted: #999;   /* 안내, 비활성 탭 */
+  --ac-text-dim: #888;     /* 꺼진 항목 */
+
+  /* 바탕 */
+  --ac-surface: #1e1f22;   /* 창 */
+  --ac-field: #2b2d31;     /* 입력 칸 */
+  --ac-border: #444;
+  --ac-float-rgb: 20,20,20; /* 영상 위에 떠 있는 것(버튼 줄·알림) 바탕. rgba(var(--ac-float-rgb), 투명도)로 쓴다 */
+  --ac-secondary: rgba(255,255,255,.14); /* 보조 버튼 */
+
+  /* 그림자 */
+  --ac-shadow-float: 0 1px 6px rgba(0,0,0,.35);
+  --ac-shadow-window: 0 8px 32px rgba(0,0,0,.5);
+
+  /* 모서리 */
+  --ac-radius-sm: 4px;  /* 버튼·입력 칸 */
+  --ac-radius: 6px;     /* 떠 있는 것, 미리보기 */
+  --ac-radius-lg: 10px; /* 창 */
+
+  /* 글꼴 */
+  --ac-font: system-ui, sans-serif;
+}

@@ -84,3 +84,4 @@ docs/                  개발 문서 (위 "문서")
 - 페이지 CSP 때문에 blob URL로 Worker·AudioWorklet을 불러올 수 없다.
 - 소리 위치는 도착 시각이 아니라 받은 샘플 수로 잇고, 소리 공백은 무음 샘플로 채운다 (인코더·MP4가 타임스탬프 공백을 표현하지 못함).
 - GM API는 `prefs/config.js`와 `main.js`만 직접 쓰고, 나머지는 넘겨받는다.
+- 화면 층의 CSS는 `.css` 파일에 두고 `import CSS from './x.css?inline'`으로 가져온다. `?inline`을 빼면 Shadow DOM이 아니라 페이지 문서에 들어간다. 색·글꼴·모서리는 `ui/theme.css`의 `--ac-*` 변수를 쓰고 값을 직접 쓰지 않는다 ([docs/architecture.md](docs/architecture.md) `layer.js`).

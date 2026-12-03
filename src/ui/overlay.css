@@ -1,0 +1,32 @@
+.bar { display: flex; align-items: center; gap: 4px; font: 12px/1 var(--ac-font); color: var(--ac-text-strong);
+       background: rgba(var(--ac-float-rgb), .78); padding: 3px; border-radius: var(--ac-radius);
+       box-shadow: var(--ac-shadow-float); user-select: none; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ac-text-dim); flex: none; margin-right: 2px; }
+.recording .dot { background: var(--ac-rec); animation: blink 1.6s infinite; }
+.saving .dot { background: var(--ac-highlight); }
+.unavailable .dot { background: transparent; border: 2px solid var(--ac-error); width: 6px; height: 6px; }
+.unavailable .label { color: var(--ac-error-text); }
+@keyframes blink { 50% { opacity: .35; } }
+.label { white-space: nowrap; font-variant-numeric: tabular-nums; margin-right: 2px; }
+.warn { color: var(--ac-warn); }
+button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+         color: var(--ac-text-strong); background: var(--ac-secondary); border: 0; border-radius: var(--ac-radius-sm); cursor: pointer; }
+button.primary { background: var(--ac-accent); }
+button.primary:disabled { background: var(--ac-secondary); }
+button.rec { color: var(--ac-rec-icon); }
+button.rec.on { color: var(--ac-text-strong); background: var(--ac-danger); }
+button.done { background: var(--ac-success); }
+button.fail { background: var(--ac-danger); }
+button:disabled { opacity: .4; cursor: default; }
+button:hover:not(:disabled) { filter: brightness(1.2); }
+svg { width: 16px; height: 16px; display: block; }
+.sep { width: 1px; height: 18px; background: rgba(255,255,255,.25); flex: none; }
+.grip { display: flex; align-items: center; justify-content: center; width: 14px; height: 26px; color: var(--ac-text-muted);
+        cursor: grab; touch-action: none; border-radius: var(--ac-radius-sm); }
+.grip:hover { color: var(--ac-text-strong); background: rgba(255,255,255,.1); }
+.grip svg { width: 10px; height: 18px; }
+.dragging .grip { cursor: grabbing; color: var(--ac-text-strong); }
+/* 버튼 줄이 영상 왼쪽에 있을 때: 손잡이·상태 점·시간을 거울처럼 오른쪽 끝(영상 안쪽)으로 */
+.flip .label { order: 1; margin: 0 0 0 2px; }
+.flip .dot { order: 2; margin: 0 0 0 2px; }
+.flip .grip { order: 3; }

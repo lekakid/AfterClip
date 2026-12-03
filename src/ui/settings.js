@@ -3,69 +3,43 @@ import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
 import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, hostPattern, normalizeCustomSites, normalizeSiteModes, siteCovering, siteOf } from '../prefs/sites.js';
+import CSS from './settings.css?inline';
 
 /**
  * 설정 창. 화면 가운데에 뜨고, 저장하면 onSave(새 설정)를 부른다.
  * 창 안의 입력은 페이지로 전달하지 않는다 (YouTube 단축키가 입력란 글자에 반응하지 않도록).
  */
-const CSS = `
-  .back { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center;
-          justify-content: center; font: 13px/1.5 system-ui, sans-serif; color: #eee; }
-  .box { background: #1e1f22; border-radius: 10px; width: min(560px, calc(100vw - 32px)); display: flex; flex-direction: column;
-         max-height: calc(100vh - 32px); overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,.5); box-sizing: border-box; }
-  .box:focus { outline: none; }
-  h2 { font-size: 16px; margin: 0; padding: 16px 20px 10px; font-weight: 600; }
-  .tabs { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid #444; flex: none; }
-  .tabs button { color: #999; background: none; border-radius: 4px 4px 0 0; padding: 6px 12px 7px;
-                 border-bottom: 2px solid transparent; margin-bottom: -1px; }
-  .tabs button:hover { color: #eee; background: rgba(255,255,255,.06); }
-  .tabs button[aria-selected=true] { color: #eee; border-bottom-color: #3a6ff7; font-weight: 600; }
-  .tabs button:focus-visible { outline: 2px solid #3a6ff7; outline-offset: -2px; }
-  /* 탭 내용을 한 칸에 겹쳐 두어 창 높이를 가장 긴 탭에 맞춘다 (탭을 바꿔도 창 크기가 그대로). 창이 낮으면 이 부분만 스크롤 */
-  .panels { display: grid; overflow: auto; min-height: 0; padding: 2px 20px 0; }
-  .panel { grid-area: 1 / 1; min-width: 0; }
-  .panel.hidden { visibility: hidden; }
-  .row { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; align-items: center; margin: 10px 0; }
-  .row > label { color: #ccc; }
-  .hint { grid-column: 2; font-size: 12px; color: #999; }
-  .hint.warn { color: #fc6; }
-  input, select { font: inherit; color: #eee; background: #2b2d31; border: 1px solid #444; border-radius: 4px;
-                  padding: 4px 6px; box-sizing: border-box; }
-  /* 줄의 입력 칸은 칸을 꽉 채우지 않고 왼쪽에 둔다. 숫자·선택·단축키 칸은 같은 너비(150px)에서 시작하고 긴 선택지만 넓어진다 */
-  .row > input, .row > select, .row > .hk, .row > label { justify-self: start; }
-  .row > input[type=number] { width: 150px; }
-  .row > select { min-width: 150px; }
-  input:focus, select:focus { outline: 2px solid #3a6ff7; outline-offset: -1px; }
-  .hk { display: flex; gap: 6px; }
-  .hk input { width: 150px; cursor: pointer; }
-  .hk input.listening { outline: 2px solid #fc3; }
-  .note { font-size: 12px; color: #999; margin: 14px 0 12px; white-space: pre-line; }
-  .mark { color: #fc6; font-weight: 700; }
-  .buttons { display: flex; gap: 6px; padding: 12px 20px 16px; border-top: 1px solid #444; flex: none; }
-  .buttons .space { flex: 1; }
-  button { font: inherit; color: #fff; background: #3a6ff7; border: 0; border-radius: 4px; padding: 5px 14px; cursor: pointer; }
-  button.secondary { background: rgba(255,255,255,.14); }
-  h3 { font-size: 13px; font-weight: 600; color: #ccc; margin: 16px 0 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-  h3 .hint { font-weight: 400; }
-  .panel > h3:first-child { margin-top: 4px; }
-  /* 사이트 한 줄: 이름 · 동작 · 지우기 칸. 기본 사이트도 지우기 칸을 비워 두어 추가한 사이트와 열이 맞는다 */
-  .sites { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
-  .sites label { display: grid; grid-template-columns: minmax(0, 1fr) 100px 22px; gap: 4px; align-items: center; min-width: 0; color: #ddd; }
-  .sites label.off .name { color: #888; }
-  .sites label.here { font-weight: 600; }
-  .sites .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sites select { width: 100%; padding: 1px 4px; font-weight: 400; }
-  .sites button.del { align-self: stretch; padding: 0; line-height: 1; font-weight: 400; }
-  .add { display: flex; gap: 6px; margin: 10px 0 0; }
-  .add input { flex: 1; min-width: 0; }
-  .add button { flex: none; }
-  .add-hint { font-size: 12px; color: #fc6; margin: 4px 0 0; }
-`;
-
 const sideLabel = (s) => `${s}p`;
 const mbps = (bps) => `${+(bps / 1e6).toFixed(1)}Mbps`;
 
 let open = null; // 이미 열린 창이 있으면 다시 열지 않는다
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** 마우스 그림. side('left' | 'right') 버튼을 칠한다. Trusted Types 때문에 innerHTML 없이 만든다 */
+function mouseIcon(side) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'mouse');
+  svg.setAttribute('viewBox', '0 0 16 22');
+  svg.setAttribute('aria-hidden', 'true');
+  const add = (tag, attrs) => {
+    const n = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    svg.append(n);
+  };
+  // 몸통 위쪽 반원(중심 8,8 반지름 6.5)을 가운데 선으로 나눈 한쪽
+  add('path', { class: 'pressed', d: side === 'left' ? 'M8 1.5A6.5 6.5 0 0 0 1.5 8H8Z' : 'M8 1.5A6.5 6.5 0 0 1 14.5 8H8Z' });
+  add('rect', { class: 'body', x: 1.5, y: 1.5, width: 13, height: 19, rx: 6.5 });
+  add('path', { class: 'body', d: 'M8 1.5V8M1.5 8H14.5' });
+  return svg;
+}
+
+/** 버튼의 클릭·오른쪽 클릭 동작을 마우스 그림과 함께 box에 보인다 (화면 읽기 프로그램에는 글로) */
+function clickMap(box, click, rightClick) {
+  const item = (side, name, action) => el('span', { className: 'click', title: `${name}: ${action}` },
+    mouseIcon(side), el('span', { className: 'sr', textContent: `${name}: ` }), action);
+  box.replaceChildren(item('left', '클릭', click), item('right', '오른쪽 클릭', rightClick));
+}
 
 /** 이 프레임에 설정 창이 떠 있는지 (떠 있는 동안 영상 위 버튼을 띄우지 않는다) */
 export const isSettingsOpen = () => !!open;
@@ -129,17 +103,17 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const shotSound = el('input', { type: 'checkbox', checked: config.screenshotSound });
   const debug = el('input', { type: 'checkbox', checked: config.debug });
   const shotSwap = el('input', { type: 'checkbox', checked: config.screenshotButtonSwap });
-  const shotSwapHint = el('div', { className: 'hint' });
-  const refreshShotSwap = () => (shotSwapHint.textContent = shotSwap.checked
-    ? '클릭: PNG 파일 · 오른쪽 클릭: 클립보드'
-    : '클릭: 클립보드 · 오른쪽 클릭: PNG 파일');
+  const shotSwapHint = el('div', { className: 'hint clicks' });
+  const refreshShotSwap = () => (shotSwap.checked
+    ? clickMap(shotSwapHint, 'PNG 파일', '클립보드')
+    : clickMap(shotSwapHint, '클립보드', 'PNG 파일'));
   shotSwap.addEventListener('change', refreshShotSwap);
   refreshShotSwap();
   const saveSwap = el('input', { type: 'checkbox', checked: config.saveButtonSwap });
-  const swapHint = el('div', { className: 'hint' });
-  const refreshSwap = () => (swapHint.textContent = saveSwap.checked
-    ? '클릭: 편집 창 · 오른쪽 클릭: 바로 저장'
-    : '클릭: 바로 저장 · 오른쪽 클릭: 편집 창');
+  const swapHint = el('div', { className: 'hint clicks' });
+  const refreshSwap = () => (saveSwap.checked
+    ? clickMap(swapHint, '편집 창', '바로 저장')
+    : clickMap(swapHint, '바로 저장', '편집 창'));
   saveSwap.addEventListener('change', refreshSwap);
   refreshSwap();
 

@@ -1,0 +1,3 @@
+/* 영상 구석 알림 (Overlay.notice) */
+.n { font: 12px/1.4 var(--ac-font); color: var(--ac-text-strong); background: rgba(var(--ac-float-rgb), .85); padding: 5px 9px;
+     border-radius: var(--ac-radius); white-space: nowrap; box-shadow: var(--ac-shadow-float); }

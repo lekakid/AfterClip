@@ -2,6 +2,8 @@ import { createLayer, el } from './layer.js';
 import { hotkeyLabel } from './hotkey.js';
 import { visibleRect } from './pointer.js';
 import { isPreviewVideo } from '../record/detector.js';
+import CSS from './overlay.css?inline';
+import NOTICE_CSS from './overlay-notice.css?inline';
 
 /**
  * 마우스가 올라가 있는 영상의 오른쪽 위에 녹화 상태와 버튼(녹화 시작/중단, 녹화 저장, 스크린샷, 설정)을 띄운다.
@@ -29,47 +31,6 @@ export const DEFAULT_POS = { x: 1, y: 0 }; // 오른쪽 위
 // 숨김 설정에서 버튼 줄을 불러내는 키. Alt는 놓을 때 브라우저 메뉴(Firefox 메뉴 막대, Chrome 메뉴 초점)가 잡히고,
 // Ctrl은 스크린샷 버튼의 Ctrl+클릭과 겹쳐서 Shift를 쓴다
 export const REVEAL_KEY = 'Shift';
-
-const CSS = `
-  .bar { display: flex; align-items: center; gap: 4px; font: 12px/1 system-ui, sans-serif; color: #fff;
-         background: rgba(20,20,20,.78); padding: 3px; border-radius: 6px;
-         box-shadow: 0 1px 6px rgba(0,0,0,.35); user-select: none; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: #888; flex: none; margin-right: 2px; }
-  .recording .dot { background: #f33; animation: blink 1.6s infinite; }
-  .saving .dot { background: #fc3; }
-  .unavailable .dot { background: transparent; border: 2px solid #f66; width: 6px; height: 6px; }
-  .unavailable .label { color: #f99; }
-  @keyframes blink { 50% { opacity: .35; } }
-  .label { white-space: nowrap; font-variant-numeric: tabular-nums; margin-right: 2px; }
-  .warn { color: #fc6; }
-  button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
-           color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 4px; cursor: pointer; }
-  button.primary { background: #3a6ff7; }
-  button.primary:disabled { background: rgba(255,255,255,.14); }
-  button.rec { color: #f55; }
-  button.rec.on { color: #fff; background: #c63a3a; }
-  button.done { background: #2a9d4b; }
-  button.fail { background: #c63a3a; }
-  button:disabled { opacity: .4; cursor: default; }
-  button:hover:not(:disabled) { filter: brightness(1.2); }
-  svg { width: 16px; height: 16px; display: block; }
-  .sep { width: 1px; height: 18px; background: rgba(255,255,255,.25); flex: none; }
-  .grip { display: flex; align-items: center; justify-content: center; width: 14px; height: 26px; color: #999;
-          cursor: grab; touch-action: none; border-radius: 4px; }
-  .grip:hover { color: #fff; background: rgba(255,255,255,.1); }
-  .grip svg { width: 10px; height: 18px; }
-  .dragging .grip { cursor: grabbing; color: #fff; }
-  /* 버튼 줄이 영상 왼쪽에 있을 때: 손잡이·상태 점·시간을 거울처럼 오른쪽 끝(영상 안쪽)으로 */
-  .flip .label { order: 1; margin: 0 0 0 2px; }
-  .flip .dot { order: 2; margin: 0 0 0 2px; }
-  .flip .grip { order: 3; }
-`;
-
-// 영상 구석 알림 (Overlay.notice)
-const NOTICE_CSS = `
-  .n { font: 12px/1.4 system-ui, sans-serif; color: #fff; background: rgba(20,20,20,.85); padding: 5px 9px;
-       border-radius: 6px; white-space: nowrap; box-shadow: 0 1px 6px rgba(0,0,0,.35); }
-`;
 
 // 아이콘 (24x24 기준 SVG path). Trusted Types 때문에 innerHTML 없이 만든다
 const ICONS = {

@@ -2,6 +2,7 @@ import { createLayer, el } from '../layer.js';
 import { ClipPlayer } from './preview.js';
 import { ClipAudio } from './preview-audio.js';
 import { sliceSnapshot } from '../../record/ring-buffer.js';
+import CSS from './editor.css?inline';
 
 /**
  * 녹화 편집 창: 잡아 둔 녹화(ReplaySession.capture)를 미리 보고 저장할 구간을 고른다.
@@ -11,59 +12,6 @@ import { sliceSnapshot } from '../../record/ring-buffer.js';
  * - 창 안의 입력은 페이지로 전달하지 않는다 (layer.js isolate).
  * 키: Space 재생/멈춤, ←/→ 한 프레임 (Shift: 1초), I 시작을 여기로, O 끝을 여기로, M 소리 켜기/끄기, Enter 저장, Esc 닫기
  */
-const CSS = `
-  .back { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center;
-          justify-content: center; font: 13px/1.5 system-ui, sans-serif; color: #eee; outline: none; }
-  .box { background: #1e1f22; border-radius: 10px; padding: 14px 16px; width: min(960px, calc(100vw - 16px));
-         max-height: calc(100vh - 16px); overflow: auto; box-shadow: 0 8px 32px rgba(0,0,0,.5); box-sizing: border-box;
-         display: flex; flex-direction: column; gap: 10px; --tlh: 54px; }
-  .box > * { flex: none; } /* 창이 작으면 줄어들지 않고 창 안에서 스크롤 */
-  .head { display: flex; align-items: center; gap: 10px; }
-  .head .space { flex: 1; }
-  h2 { font-size: 15px; margin: 0; font-weight: 600; }
-  .meta { color: #999; font-size: 12px; }
-  .stage { position: relative; background: #000; border-radius: 6px; overflow: hidden; display: flex; justify-content: center; }
-  canvas.view { display: block; max-width: 100%; max-height: max(120px, calc(100vh - 300px)); }
-  .msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
-         padding: 16px; color: #fc6; background: rgba(0,0,0,.6); white-space: pre-wrap; }
-  .msg[hidden] { display: none; } /* display: flex가 hidden 속성보다 앞서므로 따로 숨김 */
-  .bar { display: flex; align-items: center; gap: 10px; }
-  .time { font-variant-numeric: tabular-nums; color: #ccc; min-width: 120px; }
-  /* 손잡이가 양 끝(0%·100%)에서도 다 보이고 잡히도록 타임라인 양옆에 여백을 둔다 */
-  .track { position: relative; padding: 0 7px; cursor: pointer; touch-action: none; user-select: none; }
-  .tl { position: relative; height: var(--tlh); border-radius: 4px; overflow: hidden; background: #111; }
-  .marks { position: absolute; top: 0; height: var(--tlh); left: 7px; right: 7px; pointer-events: none; }
-  canvas.thumbs { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .shade { position: absolute; top: 0; bottom: 0; background: rgba(0,0,0,.62); pointer-events: none; }
-  .sel { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 2px solid #fc3; border-left: 0; border-right: 0;
-         pointer-events: none; }
-  .h { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; background: #fc3; border-radius: 3px;
-       cursor: ew-resize; display: flex; align-items: center; justify-content: center; }
-  .h::after { content: ''; width: 2px; height: 18px; background: rgba(0,0,0,.45); border-radius: 1px; }
-  .ph { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: #fff;
-        box-shadow: 0 0 3px #000; pointer-events: none; }
-  canvas.keys { display: block; width: 100%; height: 6px; margin-top: -6px; }
-  .range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
-  .range label { display: flex; align-items: center; gap: 6px; color: #ccc; }
-  input { font: inherit; color: #eee; background: #2b2d31; border: 1px solid #444; border-radius: 4px;
-          padding: 3px 6px; width: 80px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
-  input:focus { outline: 2px solid #3a6ff7; outline-offset: -1px; }
-  .len { color: #ddd; font-variant-numeric: tabular-nums; }
-  .hint { color: #999; font-size: 12px; }
-  button { font: inherit; color: #fff; background: #3a6ff7; border: 0; border-radius: 4px; padding: 5px 14px; cursor: pointer; }
-  button.secondary { background: rgba(255,255,255,.14); }
-  button.small { padding: 2px 8px; font-size: 12px; }
-  button:disabled { opacity: .5; cursor: default; }
-  button.play { width: 34px; padding: 5px 0; }
-  /* 낮은 창(작은 임베드 iframe): 안내를 빼고 미리보기·타임라인을 줄인다. 닫기·저장은 제목 줄에 있어 늘 보인다 */
-  @media (max-height: 480px) {
-    .box { padding: 8px 10px; gap: 6px; --tlh: 40px; }
-    .hint { display: none; }
-    canvas.view { max-height: max(60px, calc(100vh - 190px)); }
-    button { padding: 3px 10px; }
-  }
-`;
-
 const MIN_LEN = 0.5; // 저장 구간 최소 길이(초)
 const HANDLE_GRAB_PX = 10; // 손잡이를 잡는 거리
 

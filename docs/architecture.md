@@ -111,6 +111,8 @@ docs/                  개발 문서
 ## ui/ 화면
 
 - `layer.js`: Shadow DOM + popover 최상위 레이어 (전체 화면 대응, 입력이 페이지로 새지 않게)
+  - 층마다 스타일은 JS 옆의 `.css` 파일(`toast.css`·`overlay.css`·`overlay-notice.css`·`settings.css`·`editor/editor.css`)에 두고 `import CSS from './x.css?inline'`으로 문자열을 받아 `createLayer({ css })`로 Shadow DOM의 `<style>`에 넣는다. `?inline` 없이 가져오면 vite-plugin-monkey가 `GM_addStyle`로 페이지 문서에 넣어 Shadow DOM에는 적용되지 않고 페이지를 건드린다. 빌드(배포·디버그 모두)에서 CSS는 압축된다
+  - 색·글자색·바탕·그림자·모서리·글꼴은 `theme.css`의 `:host` 변수(`--ac-accent` 강조색, `--ac-highlight` 노랑, `--ac-text-*`, `--ac-surface` 등)로 모아 두고, `createLayer`가 층마다 CSS 앞에 붙인다. 층 CSS에서는 이 변수를 쓰고 값을 직접 쓰지 않는다. 직접 쓰는 것은 검정·흰색 반투명 겹침(배경 가림, 미리보기 가림)과 영상 바탕(`#000`)뿐이다. 새 역할의 색이 필요하면 `theme.css`에 변수를 더한다
 - `toast.js`: 페이지를 멈추지 않는 알림
 - `hotkey.js`: 단축키 문자열('Ctrl+KeyS', e.code 기준)과 전역 단축키
 - `pointer.js`: 마지막 마우스 위치가 녹화 대상 영상 위인지와 그 변화, 마우스 아래 영상(대상이 아니면 보이는 영상 중 가장 작은 것). 영상은 화면에 보이는 부분만 본다(`visibleRect`, 영상 높이의 1/4 넘게 보여야 함. 오버레이도 씀)
@@ -120,7 +122,7 @@ docs/                  개발 문서
   - 버튼 줄이 영상 왼쪽 절반에 있으면 손잡이·상태 점·시간이 영상 안쪽(오른쪽 끝)으로 간다. 끄는 중에는 손잡이가 가운데를 넘는 순간 바뀜
   - 버튼 줄이 안 보일 때 단축키 스크린샷 결과는 영상 오른쪽 아래에 짧게 띄우고, 버튼 줄 자리와 겹치면 다른 구석(왼쪽 아래 → 오른쪽 위 → 왼쪽 위)으로
 - `settings.js`: 설정 창
-  - 탭: 일반(영상 위 버튼·사이트별 동작·사이트 추가/삭제)·녹화·스크린샷·단축키 (저장 버튼·스크린샷 버튼의 클릭·오른쪽 클릭 동작 바꾸기 포함)
+  - 탭: 일반(영상 위 버튼·사이트별 동작·사이트 추가/삭제)·녹화·스크린샷·단축키 (저장 버튼·스크린샷 버튼의 클릭·오른쪽 클릭 동작 바꾸기 포함. 그 아래에 누르는 쪽을 칠한 마우스 그림과 동작 이름으로 지금 동작을 보인다, `clickMap`)
   - 저장·취소는 모든 탭 공통, "이 탭 기본값"은 보고 있는 탭만. 탭 내용을 한 칸에 겹쳐 창 높이를 가장 긴 탭에 맞춤
 - `shutter.js`: 스크린샷 셔터음 (설정 screenshotSound)
   - 녹음(shutter-sound.js, Ogg Opus 32kbps 모노 base64 약 2.3KB)을 decodeAudioData로 풀어 냄 (<audio>+data URL은 페이지 CSP에 막힐 수 있음)

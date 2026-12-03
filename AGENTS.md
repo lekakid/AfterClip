@@ -14,7 +14,7 @@
   - 스크립트는 `pnpm <스크립트> [인자]`로 부른다. pnpm은 `--`를 스크립트에 그대로 넘기므로 `npm run`처럼 `--`를 붙이지 않는다. 패키지에 딸린 실행 파일은 `npx` 대신 `pnpm exec`로 부른다.
   - `git config core.longpaths true`를 켜 두었다. pnpm의 `node_modules`는 경로가 깊어 이 설정이 없으면 `git worktree remove`가 "Filename too long"으로 실패한다. 새로 clone할 때는 `git clone -c core.symlinks=true -c core.longpaths=true`로 받는다.
 - 여러 세션이 함께 작업할 때는 맨 아래 "여러 세션이 동시에 작업할 때"를 따른다.
-- **이 안내 문서는 `AGENT.md`를 고친다.** `CLAUDE.md`는 `AGENT.md`를 가리키는 심볼릭 링크라, `CLAUDE.md`를 `sed -i` 등으로 고치면 링크가 일반 파일로 바뀐다. 고친 뒤 `CLAUDE.md`가 여전히 링크인지(`ls -l CLAUDE.md` → `CLAUDE.md -> AGENT.md`) 확인한다.
+- **이 안내 문서는 `AGENTS.md`를 고친다.** `CLAUDE.md`는 `AGENTS.md`를 가리키는 심볼릭 링크라, `CLAUDE.md`를 `sed -i` 등으로 고치면 링크가 일반 파일로 바뀐다. 고친 뒤 `CLAUDE.md`가 여전히 링크인지(`ls -l CLAUDE.md` → `CLAUDE.md -> AGENTS.md`) 확인한다.
 - PROGRESS.md 갱신
   - "지금 되는 것"은 기능 영역별로 지금 동작을 한 줄씩만 적는다. 기능을 바꾸면 그 영역의 줄을 고치고, 새 줄은 새 기능일 때만 붙인다.
   - 예전 동작이나 바뀐 경위("~에서 ~로 바꿈")는 적지 않는다 (git에 있다). 어떻게 동작하는지는 이 문서의 구조·설계 절에 적는다.
@@ -374,5 +374,5 @@ Tampermonkey 전용 프로필(Chrome 9333·Firefox 9334)은 한 번에 한 작�
 ### 머지 충돌 줄이기
 
 - **버전**(`package.json`)은 기능 브랜치에서 올리지 않는다. `develop`에 머지한 뒤 배포할 때 올린다.
-- 스쿼시 머지 전에 `develop`을 rebase해 PROGRESS.md·TESTLOG.md·AGENT.md 등의 충돌을 브랜치 쪽에서 푼다. TESTLOG.md는 맨 위에 붙이므로 자주 겹친다.
+- 스쿼시 머지 전에 `develop`을 rebase해 PROGRESS.md·TESTLOG.md·AGENTS.md 등의 충돌을 브랜치 쪽에서 푼다. TESTLOG.md는 맨 위에 붙이므로 자주 겹친다.
 - 여러 기능이 함께 쓰는 파일(`app.js`·`manager.js`·`replay-session.js`·`defaults.js`·`ui/settings.js` 등)을 크게 바꿔야 하면 그 변경을 먼저 작은 브랜치로 `develop`에 넣고, 다른 세션은 rebase해 받는다. 두 세션이 같은 공용 파일을 동시에 고치지 않는다.

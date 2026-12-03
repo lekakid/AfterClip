@@ -487,8 +487,10 @@ export class Overlay {
     const b = isTarget ? brief : { state: brief.armed ? 'none' : 'idle', armed: brief.armed };
     const cfg = this.getConfig();
     const hk = hotkeyLabel(cfg.hotkey);
+    const ehk = hotkeyLabel(cfg.editHotkey);
     const rhk = hotkeyLabel(cfg.recordHotkey);
     const shk = hotkeyLabel(cfg.screenshotHotkey);
+    const sfhk = hotkeyLabel(cfg.screenshotFileHotkey);
     const held = b.state === 'stopped' && b.bufferedSec > 0;
     let text;
     let mode = '';
@@ -546,17 +548,16 @@ export class Overlay {
 
     // 저장: 녹화 중이거나, 중단하고 남긴 녹화가 있을 때 (단축키는 녹화 중일 때만)
     this.saveBtn.disabled = this.saving || !isTarget || !(b.state === 'recording' || held);
-    const hkEdit = cfg.saveHotkeyAction === 'edit';
     const quick = held ? '남은 녹화를 바로 MP4로 저장' : `최근 ${cfg.bufferSeconds}초를 바로 MP4로 저장`;
     const edit = held ? '남은 녹화를 편집해 저장' : '녹화를 편집해 저장';
     const [click, right] = cfg.saveButtonSwap ? [edit, quick] : [quick, edit];
-    this.saveBtn.title = `${click}${held ? ' (저장하면 비워짐)' : ''}\n오른쪽 클릭: ${right}${!held && hk ? `\n${hk}: ${hkEdit ? '편집 창' : '바로 저장'}` : ''}`;
+    this.saveBtn.title = `${click}${held ? ' (저장하면 비워짐)' : ''}\n오른쪽 클릭: ${right}${!held && hk ? `\n${hk}: 바로 저장` : ''}${!held && ehk ? `\n${ehk}: 편집 창` : ''}`;
     this.saveBtn.ariaLabel = this.saveBtn.title;
     const shotOk = video.readyState >= 2 && video.videoWidth > 0 && b.state !== 'unavailable';
     this.shotBtn.disabled = !shotOk;
     const [shotClick, shotRight] = cfg.screenshotButtonSwap ? ['PNG 파일로 저장', '클립보드에 복사'] : ['클립보드에 복사', 'PNG 파일로 저장'];
     this.shotBtn.title = shotOk
-      ? `스크린샷: ${shotClick} (원본 해상도)\n오른쪽 클릭: ${shotRight}${shk ? `\n${shk}: 클립보드에 복사` : ''}`
+      ? `스크린샷: ${shotClick} (원본 해상도)\n오른쪽 클릭: ${shotRight}${sfhk ? `\n${sfhk}: PNG 파일로 저장` : ''}${shk ? `\n${shk}: 클립보드에 복사` : ''}`
       : '스크린샷을 찍을 수 없음';
     this.shotBtn.ariaLabel = this.shotBtn.title;
 

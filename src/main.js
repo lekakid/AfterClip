@@ -117,7 +117,7 @@ function start(onLoad = true) {
       fetchBlob,
       isRecording: () => manager.recording || !!topBridge?.recording(),
       hover: () => app?.hoverState() ?? { save: false, shot: false },
-      onSave: () => app.remoteSave(),
+      onSave: (opts) => app.remoteSave(opts),
       onShot: (opts) => app.remoteShot(opts),
     })
     : null;

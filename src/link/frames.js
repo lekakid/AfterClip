@@ -397,10 +397,10 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     return best;
   }
 
-  function send(kind, f) {
+  function send(kind, f, { edit = false } = {}) {
     if (!f) return false;
-    console.log('[AfterClip]', `iframe(${f.host})에 ${kind} 명령을 넘김`);
-    bus.send({ tabId, frameId: f.frameId, kind, title: document.title, n: randomId() });
+    console.log('[AfterClip]', `iframe(${f.host})에 ${kind}${edit ? '(편집 창)' : ''} 명령을 넘김`);
+    bus.send({ tabId, frameId: f.frameId, kind, edit, title: document.title, n: randomId() });
     return true;
   }
 
@@ -409,7 +409,8 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     delegate: (kind) => send(kind, pick()),
     /** 녹화 중인 iframe이 있는지 */
     recording: () => !!pick(),
-    delegateHovered: (kind) => send(kind, pick({ hovered: true, recording: kind === 'save' })),
+    /** edit: 'save'를 편집 창으로 (편집 창 단축키) */
+    delegateHovered: (kind, opts) => send(kind, pick({ hovered: true, recording: kind === 'save' }), opts),
     /**
      * 마우스 아래 iframe 영상의 지금 화면 PNG를 받는다. 그런 iframe이 없으면 null.
      * 기본은 클립보드용 압축 없는 PNG, compressed면 압축한 PNG (다른 탭에 넘길 때)
@@ -515,7 +516,7 @@ export function createFrameBridge({ bus, manager, app }) {
       return checkKeys();
     }
     if (!tabId || m?.tabId !== tabId || m.frameId !== frameId) return;
-    if (m.kind === 'save') app.save({ title: typeof m.title === 'string' ? m.title : undefined });
+    if (m.kind === 'save') app.save({ title: typeof m.title === 'string' ? m.title : undefined, edit: m.edit === true });
     else if (m.kind === 'toggle') app.toggle();
     else if (m.kind === 'settingsLocal') app.showSettings({ local: true, draft: m.draft });
     else if (m.kind === 'fullscreenExit') app.settingsFullscreenExit();

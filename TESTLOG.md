@@ -2,6 +2,15 @@
 
 기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 코드 구조와 동작은 [docs/](docs/)에 있다.
 
+## 2026-12-04 편집 창 단축키·스크린샷 파일 단축키 (Chrome, 시험 페이지)
+
+- `replay.html?ui=1`, 기본 설정에서 영상 위 Ctrl+S → `__shots`에 PNG 1개(21,618B), MP4 저장 없음
+- 편집 창 단축키(Alt+E로 켬) → 편집 창 열림, 한 번 더 → 고른 구간 저장(`info.edited` true, 7.87초). 녹화 저장 단축키(Alt+Q) → 바로 저장(`edited` false, 편집 창 안 뜸)
+- `frame.html`, 최상위 초점·마우스는 iframe 영상 위: Ctrl+S → 최상위가 iframe PNG를 받아 내려받음(`__topSelfSaves` 1), 편집 창 단축키 → 최상위에 편집 창(`__topEditorOpened`)
+- 예전 설정 옮기기: `saveHotkeyAction: 'edit'`만 저장돼 있으면 편집 창 Ctrl+S·스크린샷 파일 꺼짐(겹침), `hotkey: 'F9'`와 함께면 편집 창 F9·스크린샷 파일 Ctrl+S
+- 설정 창 단축키 탭: 녹화·스크린샷 머리글 아래 다섯 줄, 설명 문구·안내문 없음
+- 빌드: 배포 274,829B(+444B)·디버그 705,016B
+
 ## 2026-12-03 버튼 줄 위치 iframe 따로 저장 (Chrome, 시험 페이지)
 
 - `replay.html?ui=1`(최상위)와 `frame.html?ui=1`(iframe)에서 손잡이를 끌어 `rr-overlayPositions` 확인: 최상위는 `localhost`, iframe은 `localhost (iframe)` 키로 저장. 최상위를 다시 옮겨도 iframe 값은 그대로 (y 0.1858 유지, 최상위만 0.3693)

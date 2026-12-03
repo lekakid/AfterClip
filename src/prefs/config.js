@@ -1,12 +1,12 @@
 import { GM_getValue, GM_setValue } from '$';
 
-import { DEFAULTS, normalizeConfig } from './defaults.js';
+import { DEFAULTS, migrateConfig, normalizeConfig } from './defaults.js';
 
 export { DEFAULTS, SHORT_SIDES, autoBitrate, normalizeConfig } from './defaults.js';
 
 export function loadConfig() {
-  // 예전 버전에서 저장한 값(1440p, 10분 등)은 지원 범위로 맞춘다. 저장소는 다음에 설정을 저장할 때 고쳐진다
-  return normalizeConfig({ ...DEFAULTS, ...GM_getValue('config', {}) });
+  // 예전 버전에서 저장한 값(1440p, 10분, 저장 단축키 동작 등)은 지금 설정으로 맞춘다. 저장소는 다음에 설정을 저장할 때 고쳐진다
+  return normalizeConfig({ ...DEFAULTS, ...migrateConfig(GM_getValue('config', {})) });
 }
 
 /**

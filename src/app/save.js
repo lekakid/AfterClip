@@ -15,7 +15,7 @@ const summaryToast = (info, summary) => toast(summary, { error: !!info.audioNote
  * @param {object} ctx
  * @param {import('../record/manager.js').ReplayManager} ctx.manager
  * @param {string} ctx.version 스크립트 버전 (저장·진단 로그에 붙임)
- * @param {() => object} ctx.getConfig 지금 설정 (saveHotkeyAction·debug)
+ * @param {() => object} ctx.getConfig 지금 설정 (debug)
  * @param {import('../ui/overlay.js').Overlay} ctx.overlay 저장 중 표시
  * @param {(data: Blob, name: string) => void} ctx.download MP4 파일 내려받기
  * @param {(text: string) => void} ctx.copyText 진단 로그 복사
@@ -30,9 +30,9 @@ export function createSaver({ manager, version, getConfig, overlay, download, co
    * 녹화를 저장한다: 바로 저장(최근 저장 길이만큼)하거나 편집 창을 열어 고른 구간을 저장한다.
    * @param {object} [opts]
    * @param {string} [opts.title] 파일 이름에 쓸 제목 (iframe에서는 최상위 페이지 제목을 받는다)
-   * @param {boolean} [opts.edit] 편집 창을 열지. 없으면 단축키 설정(saveHotkeyAction)을 따른다 (단축키·최상위가 넘긴 저장)
+   * @param {boolean} [opts.edit=false] 편집 창을 열지 (저장 버튼 오른쪽 클릭·편집 창 단축키)
    */
-  async function save({ title, edit = getConfig().saveHotkeyAction === 'edit' } = {}) {
+  async function save({ title, edit = false } = {}) {
     if (isEditorOpen()) return currentEditor().focus();
     if (saving) return;
     if (!manager.canSave && delegate?.('save')) return; // 녹화 중인 iframe이 없으면 아래에서 이유를 알린다

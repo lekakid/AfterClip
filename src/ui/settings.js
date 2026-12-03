@@ -46,6 +46,7 @@ const CSS = `
   button.secondary { background: rgba(255,255,255,.14); }
   h3 { font-size: 13px; font-weight: 600; color: #ccc; margin: 16px 0 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
   h3 .hint { font-weight: 400; }
+  .panel > h3:first-child { margin-top: 4px; }
   /* 사이트 한 줄: 이름 · 동작 · 지우기 칸. 기본 사이트도 지우기 칸을 비워 두어 추가한 사이트와 열이 맞는다 */
   .sites { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
   .sites label { display: grid; grid-template-columns: minmax(0, 1fr) 100px 22px; gap: 4px; align-items: center; min-width: 0; color: #ddd; }
@@ -85,7 +86,6 @@ function cleanDraft(draft) {
     if (Object.hasOwn(DEFAULTS, k) && typeof v === typeof DEFAULTS[k]) values[k] = v;
   }
   if (!SHORT_SIDES.includes(values.outputShortSide)) delete values.outputShortSide;
-  if (!['save', 'edit'].includes(values.saveHotkeyAction)) delete values.saveHotkeyAction;
   const tab = Number.isInteger(draft.tab) ? draft.tab : 0;
   return {
     values,
@@ -114,11 +114,15 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const side = el('select', {}, ...SHORT_SIDES.map((s) => el('option', { value: s, textContent: sideLabel(s) })));
   side.value = String(config.outputShortSide); // loadConfig가 지원하는 값으로 맞춰 둔다
   const sizeHint = el('div', { className: 'hint' });
-  // 단축키 칸 셋. 다른 칸과 같은 조합은 받지 않는다
-  const saveKey = hotkeyField(config.hotkey, () => [recKey, shotKey], '녹화 저장');
-  const recKey = hotkeyField(config.recordHotkey, () => [saveKey, shotKey], '녹화 시작/중단');
-  const shotKey = hotkeyField(config.screenshotHotkey, () => [saveKey, recKey], '스크린샷');
-  const listening = () => saveKey.listening || recKey.listening || shotKey.listening;
+  // 단축키 칸. 다른 칸과 같은 조합은 받지 않는다
+  const others = (self) => keyFields.filter((f) => f !== self);
+  const recKey = hotkeyField(config.recordHotkey, () => others(recKey), '녹화 시작/중단');
+  const saveKey = hotkeyField(config.hotkey, () => others(saveKey), '녹화 저장');
+  const editKey = hotkeyField(config.editHotkey, () => others(editKey), '편집 창');
+  const shotFileKey = hotkeyField(config.screenshotFileHotkey, () => others(shotFileKey), '스크린샷 파일로 저장');
+  const shotKey = hotkeyField(config.screenshotHotkey, () => others(shotKey), '스크린샷 클립보드 복사');
+  const keyFields = [recKey, saveKey, editKey, shotFileKey, shotKey];
+  const listening = () => keyFields.some((f) => f.listening);
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
   const overlay = el('input', { type: 'checkbox', checked: config.showOverlay });
   const shotSound = el('input', { type: 'checkbox', checked: config.screenshotSound });
@@ -130,10 +134,6 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     : '클릭: 클립보드 · 오른쪽 클릭: PNG 파일');
   shotSwap.addEventListener('change', refreshShotSwap);
   refreshShotSwap();
-  const saveAction = el('select', {},
-    el('option', { value: 'save', textContent: '바로 저장 (최근 저장 길이만큼)' }),
-    el('option', { value: 'edit', textContent: '편집 창 열기' }));
-  saveAction.value = config.saveHotkeyAction;
   const saveSwap = el('input', { type: 'checkbox', checked: config.saveButtonSwap });
   const swapHint = el('div', { className: 'hint' });
   const refreshSwap = () => (swapHint.textContent = saveSwap.checked
@@ -243,9 +243,10 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     bufferSeconds: Math.round(clamp(Number(seconds.value), MIN_BUFFER_SECONDS, MAX_BUFFER_SECONDS, saved.bufferSeconds)),
     outputShortSide: Number(side.value),
     hotkey: saveKey.value,
-    saveHotkeyAction: saveAction.value,
+    editHotkey: editKey.value,
     saveButtonSwap: saveSwap.checked,
     recordHotkey: recKey.value,
+    screenshotFileHotkey: shotFileKey.value,
     screenshotHotkey: shotKey.value,
     audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
     showOverlay: overlay.checked,
@@ -319,17 +320,21 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     {
       name: '단축키',
       content: [
-        row('녹화 저장', saveKey.box, saveKey.hint, hint('녹화 중인 영상 위에서만 (다른 창의 영상도)')),
-        row('저장 단축키 동작', saveAction),
-        row('녹화 시작/중단', recKey.box, recKey.hint, hint('마우스 아래 영상. 중단해도 남은 녹화는 버튼으로 저장')),
-        row('스크린샷', shotKey.box, shotKey.hint, hint('항상 클립보드에 복사 (다른 창의 영상도)')),
-        note('단축키는 마우스가 영상 위에 있을 때만 동작합니다. 같은 조합은 두 곳에 쓸 수 없습니다.'),
+        el('h3', {}, '녹화'),
+        // 설명 문구는 두지 않는다 (사용자 결정). 칸 아래에는 겹침 경고만 뜬다
+        row('녹화 시작/중단', recKey.box, recKey.hint),
+        row('녹화 저장', saveKey.box, saveKey.hint),
+        row('편집 창', editKey.box, editKey.hint),
+        el('h3', {}, '스크린샷'),
+        row('파일로 저장', shotFileKey.box, shotFileKey.hint),
+        row('클립보드 복사', shotKey.box, shotKey.hint),
       ],
       reset() {
-        // 기본값끼리는 겹치지 않으므로 넷을 함께 되돌리면 겹침이 생기지 않는다
-        saveKey.set(DEFAULTS.hotkey);
-        saveAction.value = DEFAULTS.saveHotkeyAction;
+        // 기본값끼리는 겹치지 않으므로 모두 함께 되돌리면 겹침이 생기지 않는다
         recKey.set(DEFAULTS.recordHotkey);
+        saveKey.set(DEFAULTS.hotkey);
+        editKey.set(DEFAULTS.editHotkey);
+        shotFileKey.set(DEFAULTS.screenshotFileHotkey);
         shotKey.set(DEFAULTS.screenshotHotkey);
       },
     },

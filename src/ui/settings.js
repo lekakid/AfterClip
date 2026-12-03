@@ -39,7 +39,8 @@ const CSS = `
   .hk { display: flex; gap: 6px; }
   .hk input { width: 150px; cursor: pointer; }
   .hk input.listening { outline: 2px solid #fc3; }
-  .note { font-size: 12px; color: #999; margin: 14px 0 12px; }
+  .note { font-size: 12px; color: #999; margin: 14px 0 12px; white-space: pre-line; }
+  .mark { color: #fc6; font-weight: 700; }
   .buttons { display: flex; gap: 6px; padding: 12px 20px 16px; border-top: 1px solid #444; flex: none; }
   .buttons .space { flex: 1; }
   button { font: inherit; color: #fff; background: #3a6ff7; border: 0; border-radius: 4px; padding: 5px 14px; cursor: pointer; }
@@ -229,7 +230,9 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   };
   for (const i of [seconds, side]) i.addEventListener('input', refreshHints);
 
-  const row = (label, control, ...hints) => el('div', { className: 'row' }, el('label', { textContent: label }), control, ...hints);
+  const row = (label, control, ...hints) => el('div', { className: 'row' }, el('label', {}, ...[label].flat()), control, ...hints);
+  // 바꾸면 녹화를 다시 시작하는 설정: 이름 끝과 그 설명 앞에 같은 표시를 단다
+  const mark = () => el('span', { className: 'mark', textContent: '*' });
 
   const close = () => {
     document.removeEventListener('fullscreenchange', onFullscreen);
@@ -270,11 +273,13 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       name: '일반',
       content: [
         row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 눌러야 보임`)),
-        el('h3', {}, '사이트별 동작', el('span', { className: 'hint', textContent: '수동: 시작 버튼으로 녹화 · 자동: 재생하면 바로 녹화' })),
+        el('h3', {}, '사이트별 동작'),
         siteGrid,
         addRow,
         addHint,
-        note('사용 안 함으로 둔 사이트에서는 녹화·버튼·단축키가 동작하지 않습니다. 목록에 없는 사이트는 주소를 넣어 추가합니다 (저장하면 바로 반영). 자동으로 바꾼 사이트는 페이지를 새로 불러온 뒤부터 자동으로 녹화합니다.'),
+        note('수동: 시작 버튼을 눌러야 녹화합니다.\n'
+          + '자동: 재생하면 바로 녹화합니다 (페이지를 새로 불러온 뒤부터).\n'
+          + '사용 안 함: 녹화·버튼·단축키가 동작하지 않습니다.'),
       ],
       reset() {
         overlay.checked = DEFAULTS.showOverlay;
@@ -288,12 +293,12 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       name: '녹화',
       content: [
         row('저장 길이 (초)', seconds, hint(`${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)`)),
-        row('출력 해상도', side, sizeHint),
-        row('소리 싱크 보정 (ms)', offset, hint('+면 소리를 늦게, -면 빠르게')),
+        row(['출력 해상도 ', mark()], side, sizeHint),
+        row(['소리 싱크 보정 (ms) ', mark()], offset, hint('+면 소리를 늦게, -면 빠르게')),
         row('저장 버튼', el('label', {}, saveSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), swapHint),
         // 디버그 모드는 디버그 빌드에만 있다 (배포 빌드에는 MP4 재분석 기능이 없음)
         __DEBUG_BUILD__ ? row('디버그 모드', el('label', {}, debug, ' 켜기'), hint('저장 뒤 진단 로그 복사')) : null,
-        note('해상도나 싱크 보정을 바꾸면 녹화를 처음부터 다시 시작합니다.'),
+        el('p', { className: 'note' }, mark(), ' 표시한 설정을 바꾸면 녹화를 처음부터 다시 시작합니다.'),
       ],
       reset() {
         seconds.value = DEFAULTS.bufferSeconds;

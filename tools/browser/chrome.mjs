@@ -16,12 +16,11 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
-import { ROOT, makeWithBrowser, openPage } from './profiles.mjs';
+import { ROOT, browserPath, chromeWindowArgs, makeWithBrowser, openPage } from './profiles.mjs';
 import { acquireLock, afterStop, describeLock, mayStop } from './lock.mjs';
 
 export const PROFILE = path.join(ROOT, 'chrome');
 export const PORT = 9333;
-const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const BROWSER_URL = `http://127.0.0.1:${PORT}`;
 
 export async function alive() {
@@ -33,14 +32,13 @@ export async function alive() {
   }
 }
 
-/** 전용 프로필 Chrome을 띄운다 (오른쪽 모니터 DISPLAY1). 이미 떠 있으면 그대로 */
+/** 전용 프로필 Chrome을 띄운다 (창 위치는 profiles.mjs의 WINDOW). 이미 떠 있으면 그대로 */
 export async function start() {
   if (await alive()) return false;
-  const child = spawn(CHROME, [
+  const child = spawn(browserPath('chrome'), [
     `--user-data-dir=${PROFILE}`,
     `--remote-debugging-port=${PORT}`,
-    '--window-position=1920,0',
-    '--window-size=1600,1000',
+    ...chromeWindowArgs(),
     '--autoplay-policy=no-user-gesture-required',
     '--no-first-run',
     '--no-default-browser-check',

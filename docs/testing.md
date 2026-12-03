@@ -4,6 +4,24 @@
 
 **Claude 앱(데스크톱)의 브라우저 창에서는 시험하지 않는다.** 시험은 모두 설치된 Chrome·Firefox를 `puppeteer-core`로 띄워 직접 잰다.
 
+## 처음 준비 (클론한 뒤)
+
+1. Node.js와 pnpm(`package.json`의 `packageManager` 버전. `corepack enable`로 맞출 수 있다)을 준비하고 `pnpm install`을 한다. 여기까지 하면 `pnpm dev`·`pnpm dev:test`와 [재현 시험 페이지](#재현-시험-페이지)를 브라우저에서 바로 쓸 수 있다
+2. 자동 측정(puppeteer)·Tampermonkey 시험에는 Chrome·Firefox가 필요하다. `pnpm browser:setup --check`로 찾은 실행 파일·창 위치·프로필 상태를 본다
+   - 이 PC에 맞출 값은 `tools/.env`에 적는다. `tools/.env.example`을 같은 폴더에 `.env`로 복사해 필요한 줄만 푼다 (`tools/.env`는 git에 올리지 않음). 시험 도구가 시작할 때 `tools/env.mjs`가 읽는다
+     - 셸에서 준 환경 변수가 먼저고, 워크트리에서는 그 작업 폴더의 `tools/.env` → 메인 작업 폴더의 `tools/.env` 순으로 읽는다. 그래서 워크트리마다 `tools/.env`를 만들지 않아도 된다 (`AFTERCLIP_DEV_PORT`만은 메인 작업 폴더에서 가져오지 않음)
+   - 실행 파일은 흔한 설치 위치(Windows `Program Files`·`LOCALAPPDATA`, macOS `/Applications`, 리눅스 `PATH`)에서 찾는다. 못 찾으면 `AFTERCLIP_CHROME`·`AFTERCLIP_FIREFOX`로 경로를 준다
+   - 시험 창은 기본으로 주 모니터 왼쪽 위(x=0, y=0, 1600×1000)에 뜬다. 다른 모니터에 띄우려면 `AFTERCLIP_WINDOW="x,y[,너비,높이]"`로 정한다
+   - 그 밖에 `AFTERCLIP_PROFILES`(프로필 폴더), `AFTERCLIP_DEV_PORT`(시험 서버 포트). 한 번만 쓰는 `AFTERCLIP_LOCK_STEAL`·`RR_NO_FISSION`은 `tools/.env`에 두지 않고 명령에 붙인다
+3. `pnpm browser:setup`(한쪽만이면 `--chrome`·`--firefox`)으로 Tampermonkey 전용 프로필을 만든다. 시험 브라우저를 띄워 설치 페이지를 열어 주고, 사람이 아래를 누를 때까지 기다린다 (단계마다 최대 10분)
+   - Chrome: 웹 스토어 "Chrome에 추가" → 확장 세부정보 "사용자 스크립트 허용"
+   - Firefox: AMO "Firefox에 추가"와 권한 허용
+   - 두 브라우저 모두 Tampermonkey 대시보드 → 설정 → 설정 모드 "상급자" → "사이트에 만약 콘텐츠 보안 정책(CSP)가 있다면 거기에 Tampermonkey 추가"를 "Remove entirely"로 바꾼다 (자동 확인은 하지 않음. 아래 "시험 서버" 참고)
+4. `pnpm dev:test`를 띄우고 `pnpm build:debug` → `pnpm browser:install`(Firefox는 `--firefox`)로 스크립트를 설치하면 아래 시험을 모두 쓸 수 있다
+
+- `tools/browser/meter.ps1`(소리 크기)과 시험 브라우저 프로세스 정리의 Windows 경로는 PowerShell을 쓴다. 다른 OS에서는 `pkill -f <프로필 경로>`로 정리하고, 소리 크기 측정은 쓸 수 없다
+- 시험 브라우저는 디버그 포트 9333(Chrome)·9334(Firefox)를 쓴다. 다른 프로그램이 쓰고 있으면 비운다
+
 ## 시험 서버 (`pnpm dev:test`)
 
 `pnpm dev`(포트 3100)는 사용자가 직접 띄우는 서버라 에이전트는 끄거나 시험에 쓰지 않는다. 시험은 `pnpm dev:test`로 띄운 서버로 한다.
@@ -15,7 +33,7 @@
   - `src`를 고치면 **페이지를 새로 고친다** (`main.js`의 `import.meta.hot.decline()`. 녹화 중인 인코더·캡처 트랙·Web Audio 그래프(`createMediaElementSource`는 요소마다 한 번)를 새 코드로 옮길 수 없어 모듈만 바꿔 끼우지 않음)
   - 이름·namespace가 같아(`server.prefix: false`) 설치한 빌드를 덮어쓴다. 시험이 끝나면 시험 서버를 내리기 전에 `pnpm build:debug` → `install-script.mjs`로 디버그 빌드를 다시 설치해 둔다 (다른 시험이 YouTube 등에서 스크립트를 기대함. 순서는 [parallel-work.md](parallel-work.md) "작업 하나를 마칠 때")
   - 코드가 Tampermonkey 샌드박스가 아니라 **페이지 문맥**에서 돈다. GM API는 설치본이 `document['__monkeyWindow-<머리글 해시>']`에 넘긴 샌드박스 창에서 `$` 모듈이 꺼내 쓴다 (Chrome·Firefox 모두 저장소 읽기·쓰기·변경 알림·메뉴·클립보드 확인). 그래서 개발 서버는 머리글 버전을 `<package.json 버전>.0`으로 고정한다 (서버를 켤 때마다 버전이 바뀌면 설치본과 해시가 어긋나 `GM_*`가 `undefined`). 같은 이유로 `noCacheMonkeyClient`가 `$` 모듈을 `no-cache`로 내보낸다 (Vite 기본 `immutable`이면 옛 해시의 모듈이 캐시에 남음). `userscript.meta.js`를 바꾸면 다시 설치한다
-  - **페이지 CSP가 있는 사이트(YouTube·임베드 포함)에서는 Tampermonkey 상급자 설정 "사이트에 만약 콘텐츠 보안 정책(CSP)가 있다면 거기에 Tampermonkey 추가"가 "Remove entirely"여야 개발 서버 설치본이 돈다** (Chrome·Firefox. "자동"이면 CSP가 `127.0.0.1:<포트>` 모듈을 막는다). 두 시험 프로필은 지금 "Remove entirely"다. 예전에 스크립트로 바꿨을 때는 나중에 "자동"으로 돌아가 있었으므로, 막히면 먼저 이 값을 확인한다. Chrome 콘솔에 모듈마다 "Unsafe attempt to load URL … Domains, protocols and ports must match" 오류가 찍혀도 모듈은 불러와 돈다
+  - **페이지 CSP가 있는 사이트(YouTube·임베드 포함)에서는 Tampermonkey 상급자 설정 "사이트에 만약 콘텐츠 보안 정책(CSP)가 있다면 거기에 Tampermonkey 추가"가 "Remove entirely"여야 개발 서버 설치본이 돈다** (Chrome·Firefox. "자동"이면 CSP가 `127.0.0.1:<포트>` 모듈을 막는다). 이 값은 나중에 "자동"으로 돌아가 있을 때가 있으므로, 막히면 먼저 이 값을 확인한다. Chrome 콘솔에 모듈마다 "Unsafe attempt to load URL … Domains, protocols and ports must match" 오류가 찍혀도 모듈은 불러와 돈다
 
 ## 재현 시험 페이지
 
@@ -63,25 +81,27 @@ MP4 먹싱의 GOP 보정은 `await (await import('/test/mux-gop.js')).run()`로 
   - 시험 페이지 주소는 `profiles.mjs`의 `devOrigin()`(교차 출처는 `devOrigin('127.0.0.1')`)으로 얻는다. 포트를 적어 넣지 않는다
   - 실행 전 이 작업 폴더의 시험 서버(`pnpm dev:test`)가 켜져 있어야 하고, 시험 중에는 띄운 창이 가려지지 않아야 한다
   - 시험 중 상태(`#status`)를 주기적으로 출력하고, 진행이 멈추면 스스로 끝내게 짠다
-  - 사용자의 Firefox(`-P develop`)는 건드리지 않는다. 남은 프로세스를 정리할 때 시험용으로 띄운 프로필 것만 본다
-  - 창은 **오른쪽 모니터(DISPLAY1, x=1920~3839, 1920×1080)** 에 띄우고, 띄운 뒤 `screenX`가 1920인지 확인한다. 주 모니터(DISPLAY2, x=0)는 사용자가 쓴다. `tools/browser/` 스크립트도 이 위치로 띄운다
+  - 사용자가 평소 쓰는 Firefox·Chrome 프로필은 건드리지 않는다. 남은 프로세스를 정리할 때 시험용으로 띄운 프로필 것만 본다
+  - 창은 `profiles.mjs`의 `WINDOW`(`AFTERCLIP_WINDOW`, 위 "처음 준비") 자리에 띄우고, 띄운 뒤 `screenX`가 `WINDOW.x`인지 확인한다. `tools/browser/` 스크립트도 이 위치로 띄운다
+  - 실행 파일은 `profiles.mjs`의 `browserPath('chrome' | 'firefox')`로 얻는다. 경로를 적어 넣지 않는다
 - Firefox (WebDriver BiDi)
   - Firefox 동작(싱크, fps, 소리 파이프라인)을 잴 때 쓴다
-  - `puppeteer.launch({ browser: 'firefox', executablePath: 'C:\\Program Files\\Mozilla Firefox\\firefox.exe', headless: false, userDataDir, defaultViewport: null, extraPrefsFirefox: { ...QUIET_FIREFOX_PREFS, 'media.autoplay.default': 0, 'media.autoplay.blocking_policy': 0 } })` (Firefox 160. `extraPrefsFirefox`는 자동 재생 허용. `QUIET_FIREFOX_PREFS`(`profiles.mjs`)는 작업 표시줄 고정·기본 브라우저 안내(Windows 알림 포함)를 끈다)
-  - 창 위치 실행 옵션이 없으므로, 새 프로필 폴더에 `xulstore.json`을 `{"chrome://browser/content/browser.xhtml":{"main-window":{"screenX":"1920","screenY":"0","width":"1600","height":"1000","sizemode":"normal"}}}`로 써 두고 `userDataDir`로 넘긴다
+  - `puppeteer.launch({ browser: 'firefox', executablePath: browserPath('firefox'), headless: false, userDataDir, defaultViewport: null, extraPrefsFirefox: { ...QUIET_FIREFOX_PREFS, 'media.autoplay.default': 0, 'media.autoplay.blocking_policy': 0 } })` (Firefox 160. `extraPrefsFirefox`는 자동 재생 허용. `QUIET_FIREFOX_PREFS`(`profiles.mjs`)는 작업 표시줄 고정·기본 브라우저 안내(Windows 알림 포함)를 끈다)
+  - 창 위치 실행 옵션이 없으므로, 새 프로필 폴더에 `xulstore.json`을 `JSON.stringify(firefoxXulstore())`(`profiles.mjs`)로 써 두고 `userDataDir`로 넘긴다
   - **`puppeteer.launch`로 띄운 Firefox는 `requestFullscreen()`이 거부된다** (`document.hasFocus()`가 false. OS 전경 창으로 올리거나 `focusmanager.testmode`를 꺼도 같음). 전체 화면 시험은 `tools/browser/firefox.mjs`의 `start()`·`connect()`로 전용 프로필에서 하고, 버튼을 붙여 `click()`으로 요청한다 (Chrome은 `page.bringToFront()` 뒤 같은 방법으로 됨). CDP·BiDi의 Escape 입력은 전체 화면을 풀지 못하므로 해제는 `document.exitFullscreen()`으로 재현한다
 - Chrome
   - Chrome 동작(기본 소리 파이프라인, 길이·빈 구간·삐 소리 간격, 실제 전체 화면, `framerate` 관련 비트레이트)을 잴 때 쓴다
-  - `puppeteer.launch({ executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', headless: false, defaultViewport: null, args })`, `args`에 `--autoplay-policy=no-user-gesture-required --window-position=1920,0 --window-size=1600,1000`
+  - `puppeteer.launch({ executablePath: browserPath('chrome'), headless: false, defaultViewport: null, args })`, `args`에 `--autoplay-policy=no-user-gesture-required`와 `...chromeWindowArgs()`(`profiles.mjs`)
 
 ## Tampermonkey 실제 환경 시험 (Chrome·Firefox 전용 프로필)
 
-빌드한 유저스크립트를 실제 사이트에서 Tampermonkey로 돌려 볼 때 쓴다. 도구 스크립트는 저장소의 `tools/browser/`에, 프로필(브라우저 데이터)은 용량이 커서 저장소 밖 `C:\Users\Home\.browser-test-profiles\afterclip\`에 둔다 (`profiles.mjs`의 `ROOT`, 환경 변수 `AFTERCLIP_PROFILES`로 바꿀 수 있다). 이 작업 폴더의 시험 서버(`pnpm dev:test`)가 켜져 있어야 스크립트를 설치할 수 있다. 명령은 저장소 루트에서 `node tools/browser/<스크립트>` 또는 `pnpm browser:chrome|firefox|install|check|stop <인자>`로 실행한다.
+빌드한 유저스크립트를 실제 사이트에서 Tampermonkey로 돌려 볼 때 쓴다. 도구 스크립트는 저장소의 `tools/browser/`에, 프로필(브라우저 데이터)은 용량이 커서 저장소 밖 `~/.browser-test-profiles/afterclip/`에 둔다 (`root.mjs`의 `ROOT`, 환경 변수 `AFTERCLIP_PROFILES`로 바꿀 수 있다). 이 작업 폴더의 시험 서버(`pnpm dev:test`)가 켜져 있어야 스크립트를 설치할 수 있다. 명령은 저장소 루트에서 `node tools/browser/<스크립트>` 또는 `pnpm browser:chrome|firefox|install|check|stop|setup <인자>`로 실행한다.
 
-- 프로필 `afterclip\chrome\`, `afterclip\firefox\`: 전용 프로필. 둘 다 Tampermonkey가 설치돼 있다. Tampermonkey 설치(Chrome 웹 스토어 "Chrome에 추가", 확장 세부정보 "사용자 스크립트 허용", Firefox AMO "Firefox에 추가")는 사용자가 직접 눌렀고 프로필에 남는다. 프로필을 지우면 다시 사용자에게 부탁해야 한다. Firefox 프로필의 `user.js`(자동 재생 허용 등)와 `xulstore.json`(창 위치)은 `firefox.mjs`가 띄울 때마다 다시 쓴다
+- 프로필 `afterclip/chrome/`, `afterclip/firefox/`: 전용 프로필. Tampermonkey는 `pnpm browser:setup`(위 "처음 준비")으로 사람이 직접 눌러 설치하고 프로필에 남는다. 프로필이 없거나 지웠으면 사용자에게 `pnpm browser:setup`을 부탁해야 한다. Firefox 프로필의 `user.js`(자동 재생 허용 등)와 `xulstore.json`(창 위치)은 `firefox.mjs`가 띄울 때마다 다시 쓴다
 - `tools/browser/` 스크립트
   - `node tools/browser/chrome.mjs start [url...]` / `status`(탭·잠금) / `stop`: chrome.exe를 직접 띄우고 디버그 포트 9333으로 연결한다 (puppeteer.launch의 기본 옵션 `--disable-extensions`가 확장을 끄기 때문)
   - `node tools/browser/firefox.mjs start [url...]` / `status`(탭·잠금) / `stop` / `restart`: firefox.exe(`-no-remote -profile`)를 직접 띄우고 WebDriver BiDi 포트 9334로 연결한다. `stop`은 명령줄에 이 프로필 경로가 있는 프로세스만 끝낸다
+  - `node tools/browser/setup.mjs [--check | --chrome | --firefox]`: 프로필 준비 (위 "처음 준비"). `--check`는 브라우저를 띄우지 않고 실행 파일·창 위치·Tampermonkey 설치 여부만 보여 준다
   - `node tools/browser/stop.mjs [--chrome | --firefox] [--force]`: 시험 브라우저를 닫는다 (기본은 둘 다, 꺼져 있으면 건너뜀, 다른 작업 폴더가 잠금을 잡았으면 `--force` 없이는 건너뜀)
   - `node tools/browser/install-script.mjs [--firefox] [--dev] [url]`: Tampermonkey에 스크립트를 설치·업데이트한다 (두 브라우저 모두 설치 버튼까지 누름, 사용자 확인 불필요). 기본은 이 작업 폴더에서 빌드한 디버그 빌드(`<시험 서버>/dist/AfterClip.debug.user.js`). 빌드한 뒤 다시 실행한다. 배포 빌드는 `<시험 서버>/dist/AfterClip.user.js`, `--dev`는 개발 서버 설치본(버전 `….0`). 다른 작업 폴더가 잠금을 잡고 있으면 설치하지 않는다
   - 개발 서버 설치본이 https 사이트에서 `127.0.0.1`을 부르므로 시험 프로필은 로컬 네트워크 접근 검사를 끈다 (`chrome.mjs` `--disable-features=LocalNetworkAccessChecks`, `firefox.mjs` `network.lna.*`)

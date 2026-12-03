@@ -1,3 +1,8 @@
 node_modules/
 .claude/worktrees/
 dist/
+
+# 시험 도구 환경 변수 (tools/.env.example을 복사해 씀)
+tools/.env
+tools/.env.*
+!tools/.env.example

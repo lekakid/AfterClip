@@ -144,6 +144,7 @@ docs/                  개발 문서
 - `test/blank.html`: 영상 없는 페이지 (다른 창 영상 저장·스크린샷 시험에서 초점을 둘 창. 개발 서버 `/`는 Tampermonkey 설치 페이지로 넘어가므로 쓰지 않음)
 - `test/embed.html`: 스크립트를 삽입하지 않는 페이지 (localhost 최상위 + YouTube iframe, Tampermonkey에 설치한 빌드로 시험)
 - `tools/dev-test.mjs`: 자동화 시험용 개발 서버 (3101부터 빈 포트, 작업 폴더마다 따로)
+- `tools/env.mjs`: 시험 도구가 `tools/.env`(항목은 `tools/.env.example`)를 읽어 환경 변수로 넣음 ([testing.md](testing.md) "처음 준비")
 - `tools/browser/`: 시험 브라우저 도구 ([testing.md](testing.md) "Tampermonkey 실제 환경 시험")
 
 ## 설계 요점

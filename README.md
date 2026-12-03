@@ -78,12 +78,17 @@ Tampermonkey 메뉴의 "설정"이나 영상 위 설정 버튼으로 엽니다.
 ## 개발
 
 ```sh
+git clone -c core.symlinks=true -c core.longpaths=true https://github.com/lekakid/AfterClip.git
 pnpm install
 pnpm dev          # 개발 서버 (포트 3100), 시험 페이지 http://localhost:3100/test/replay.html
 pnpm dev:test     # 자동화 시험용 개발 서버 (3101번부터 빈 포트)
 pnpm build        # 배포 빌드 dist/AfterClip.user.js
 pnpm build:debug  # 진단 기능이 든 디버그 빌드
 ```
+
+`core.symlinks`는 `CLAUDE.md`(`AGENTS.md`를 가리키는 링크)를, `core.longpaths`는 Windows에서 깊은 `node_modules` 경로를 위한 것입니다. Windows에서 링크를 만들려면 개발자 모드나 관리자 권한이 필요합니다.
+
+시험 페이지는 `pnpm install`만 하면 바로 열 수 있습니다. puppeteer 자동 측정과 Tampermonkey 실제 환경 시험은 Chrome·Firefox와 전용 프로필이 필요하니 [docs/testing.md](docs/testing.md) "처음 준비"를 따라 `pnpm browser:setup`으로 준비합니다.
 
 `main`에 푸시하면 GitHub Actions가 배포 빌드를 release로 올립니다. `package.json` 버전이 바뀌었을 때만 새 release가 만들어집니다.
 

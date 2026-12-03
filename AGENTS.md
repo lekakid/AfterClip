@@ -26,7 +26,7 @@
 - 여러 세션이 함께 작업할 때는 [docs/parallel-work.md](docs/parallel-work.md)를 따른다. 세션마다 워크트리 하나·기능 브랜치 하나, 메인 작업 폴더는 `develop`에 두고 브랜치를 바꾸지 않는다.
 - 패키지 관리자는 **pnpm**이다(`package.json`의 `packageManager`). 워크트리마다 설치가 오래 걸리지 않게 패키지는 공용 store(`pnpm store path`)에 한 번만 받고 작업 폴더에는 하드 링크로 건다. `npm install`은 쓰지 않는다(`package-lock.json`이 다시 생긴다).
   - 스크립트는 `pnpm <스크립트> [인자]`로 부른다. pnpm은 `--`를 스크립트에 그대로 넘기므로 `npm run`처럼 `--`를 붙이지 않는다. 패키지에 딸린 실행 파일은 `npx` 대신 `pnpm exec`로 부른다.
-  - `git config core.longpaths true`를 켜 두었다. pnpm의 `node_modules`는 경로가 깊어 이 설정이 없으면 `git worktree remove`가 "Filename too long"으로 실패한다. 새로 clone할 때는 `git clone -c core.symlinks=true -c core.longpaths=true`로 받는다.
+  - 저장소는 `git clone -c core.symlinks=true -c core.longpaths=true`로 받는다 (git 설정은 저장소를 따라오지 않아 받을 때 켠다). `core.longpaths`가 없으면 pnpm의 깊은 `node_modules` 경로 때문에 `git worktree remove`가 "Filename too long"으로 실패하고, `core.symlinks`가 없으면 `CLAUDE.md`가 링크가 아니라 `AGENTS.md` 글자만 든 파일이 된다. 이미 받았으면 `git config core.longpaths true`·`git config core.symlinks true`를 켜고 `git checkout -- CLAUDE.md`로 링크를 다시 만든다 (Windows는 개발자 모드나 관리자 권한이 있어야 링크를 만든다).
 - **이 안내 문서는 `AGENTS.md`를 고친다.** `CLAUDE.md`는 `AGENTS.md`를 가리키는 심볼릭 링크라, `CLAUDE.md`를 `sed -i` 등으로 고치면 링크가 일반 파일로 바뀐다. 고친 뒤 `CLAUDE.md`가 여전히 링크인지(`ls -l CLAUDE.md` → `CLAUDE.md -> AGENTS.md`) 확인한다.
 
 ## 문서 갱신
@@ -44,7 +44,7 @@
 
 - `pnpm dev`: 개발 서버 (포트 3100). **사용자가 직접 띄우는 서버**라 에이전트는 끄거나 시험에 쓰지 않는다. `.claude/launch.json`의 `dev` 설정과 같다. `preview_start`로 띄우면 Claude 앱 브라우저 창에 탭이 열리지만 그 탭에서는 시험하지 않는다.
 - `pnpm dev:test` / `pnpm dev:test:stop`: **자동화 시험용** 개발 서버 (3101부터 빈 포트, 작업 폴더마다 따로). 시험할 때는 백그라운드로 띄운다. 자세한 것은 [docs/testing.md](docs/testing.md).
-- `pnpm browser:chrome|firefox|install|check|stop <인자>`: Tampermonkey 시험 프로필 도구 ([docs/testing.md](docs/testing.md) "Tampermonkey 실제 환경 시험"). 시험 스크립트는 브라우저를 닫지 않으므로, 사용자가 거들어야 하는 경우가 아니면 턴을 끝내기 전에 `pnpm browser:stop`으로 닫는다.
+- `pnpm browser:chrome|firefox|install|check|stop|setup <인자>`: Tampermonkey 시험 프로필 도구 (처음 준비는 `pnpm browser:setup`) ([docs/testing.md](docs/testing.md) "Tampermonkey 실제 환경 시험"). 시험 스크립트는 브라우저를 닫지 않으므로, 사용자가 거들어야 하는 경우가 아니면 턴을 끝내기 전에 `pnpm browser:stop`으로 닫는다.
 - `pnpm build`: 배포 빌드 `dist/AfterClip.user.js` 생성. `@version`은 `package.json` 버전 그대로다 (Tampermonkey는 버전이 올라가야 업데이트로 인식하므로 배포할 때 올린다).
 - `pnpm build:debug`: 디버그 빌드 `dist/AfterClip.debug.user.js` 생성. 스크립트 이름·namespace가 같아 설치하면 배포 빌드를 덮어쓴다 (둘이 함께 돌지 않음).
   - 코드에서는 `__DEBUG_BUILD__`(vite.config.js `define`)로 나눈다. 개발 서버(시험 페이지)와 디버그 빌드는 `true`, 배포 빌드는 `false`라 그 분기 코드가 빠진다.

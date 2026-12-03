@@ -14,13 +14,11 @@
 //
 // Stop 훅(turn-end.mjs)도 이 파일을 쓰므로 puppeteer를 불러오지 않는다.
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ROOT } from './root.mjs';
 
-/** 프로필 폴더 (profiles.mjs의 ROOT와 같다. 순환 import를 피하려고 여기서도 계산한다) */
-const PROFILES = process.env.AFTERCLIP_PROFILES ?? path.join(os.homedir(), '.browser-test-profiles', 'afterclip');
-const LOCK_DIR = path.join(PROFILES, 'locks');
+const LOCK_DIR = path.join(ROOT, 'locks');
 /** 이 파일이 있는 작업 폴더 (저장소 루트) */
 export const SELF = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 /** 시험 서버 없이 이만큼 쓰지 않으면 버려진 잠금으로 본다 */

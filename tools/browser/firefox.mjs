@@ -13,7 +13,7 @@
 //
 // chrome.mjs와 같이 firefox.exe를 직접 띄우고 원격 포트(WebDriver BiDi)로 붙는다.
 // puppeteer.launch가 넣는 설정(확장 업데이트 끄기 등) 없이 평소처럼 확장을 설치·사용하고, 스크립트가 끝나도 창과 프로필이 남는다.
-// 사용자의 Firefox(-P develop)와 함께 떠 있어도 된다 (-no-remote, 다른 프로필 폴더).
+// 평소 쓰는 Firefox와 함께 떠 있어도 된다 (-no-remote, 다른 프로필 폴더).
 // connect()는 시험 브라우저 잠금(lock.mjs)을 잡는다. 다른 작업 폴더가 쓰는 중이면 오류를 낸다. tryConnect()는 잠금 없이 붙는다 (상태 보기·닫기용).
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -21,12 +21,11 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import puppeteer from 'puppeteer-core';
-import { DOWNLOADS, QUIET_FIREFOX_PREFS, ROOT, makeWithBrowser, openPage } from './profiles.mjs';
+import { DOWNLOADS, QUIET_FIREFOX_PREFS, ROOT, browserPath, firefoxXulstore, makeWithBrowser, openPage } from './profiles.mjs';
 import { acquireLock, afterStop, describeLock, mayStop } from './lock.mjs';
 
 export const PROFILE = path.join(ROOT, 'firefox');
 export const PORT = 9334;
-const FIREFOX = 'C:\\Program Files\\Mozilla Firefox\\firefox.exe';
 const WS = `ws://127.0.0.1:${PORT}/session`;
 
 // 프로필을 처음 만들 때 넣는 설정 (user.js는 시작할 때마다 다시 적용된다)
@@ -54,14 +53,14 @@ const PREFS = {
   // 일어나 Fission(사이트별 프로세스)에서는 교차 출처 iframe에 닿지 않는다 (embed 버튼·단축키 시험용)
   ...(process.env.RR_NO_FISSION === '1' ? { 'fission.autostart': false } : { 'fission.autostart': true }),
 };
-// 오른쪽 모니터(DISPLAY1). Firefox에는 창 위치 실행 옵션이 없어 창 상태 파일로 정한다
-const XULSTORE = { 'chrome://browser/content/browser.xhtml': { 'main-window': { screenX: '1920', screenY: '0', width: '1600', height: '1000', sizemode: 'normal' } } };
 
 function prepareProfile() {
   fs.mkdirSync(PROFILE, { recursive: true });
   const lines = Object.entries(PREFS).map(([k, v]) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`);
   fs.writeFileSync(path.join(PROFILE, 'user.js'), `${lines.join('\n')}\n`);
   // 창 위치는 매번 되돌린다 (사용자가 창을 옮겨 닫으면 그 위치가 저장되므로)
+  // Firefox에는 창 위치 실행 옵션이 없어 창 상태 파일로 정한다 (profiles.mjs의 WINDOW)
+  const XULSTORE = firefoxXulstore();
   const file = path.join(PROFILE, 'xulstore.json');
   let store = {};
   try { store = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
@@ -93,6 +92,10 @@ export async function tryConnect() {
 
 /** 전용 프로필 Firefox 프로세스를 모두 끝낸다 (사용자의 Firefox는 건드리지 않는다: 명령줄에 이 프로필 경로가 있는 것만) */
 function kill() {
+  if (process.platform !== 'win32') {
+    try { execFileSync('pkill', ['-f', '--', PROFILE], { stdio: 'ignore' }); } catch {}
+    return;
+  }
   const ps = `Get-CimInstance Win32_Process -Filter "name='firefox.exe'" | Where-Object { $_.CommandLine -like '*${PROFILE.replace(/'/g, "''")}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
   execFileSync('powershell', ['-NoProfile', '-Command', ps], { stdio: 'ignore' });
 }
@@ -104,7 +107,7 @@ export async function start() {
   // 시스템 접근 허용: 확장 페이지(Tampermonkey 설치 창 moz-extension://)에서 스크립트를 실행하려면 필요하다.
   // 없으면 "System access is required" 오류. Firefox 160은 환경 변수 MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1을 본다
   // (-remote-allow-system-access 실행 옵션은 이전 버전용으로 같이 둔다). 원격 포트는 127.0.0.1에서만 열린다
-  const child = spawn(FIREFOX, ['-no-remote', '-profile', PROFILE, '--remote-debugging-port', String(PORT), '-remote-allow-system-access', 'about:blank'],
+  const child = spawn(browserPath('firefox'), ['-no-remote', '-profile', PROFILE, '--remote-debugging-port', String(PORT), '-remote-allow-system-access', 'about:blank'],
     { detached: true, stdio: 'ignore', env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } });
   child.unref();
   for (let i = 0; i < 75; i++) {

@@ -17,7 +17,8 @@
     "browser:firefox": "node tools/browser/firefox.mjs",
     "browser:install": "node tools/browser/install-script.mjs",
     "browser:check": "node tools/browser/check-site.mjs",
-    "browser:stop": "node tools/browser/stop.mjs"
+    "browser:stop": "node tools/browser/stop.mjs",
+    "browser:setup": "node tools/browser/setup.mjs"
   },
   "dependencies": {
     "mediabunny": "^1.66.2"

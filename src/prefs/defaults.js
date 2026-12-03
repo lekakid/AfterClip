@@ -7,12 +7,13 @@ export const DEFAULTS = {
   maxEncodeQueue: 5, // 인코더 대기열이 이보다 길면 프레임을 버림
   audioBitrate: 128_000, // 소리 비트레이트(bps)
   audioOffsetMs: 0, // 소리 싱크 보정(ms). +면 소리가 늦게, -면 빠르게
-  hotkey: 'Ctrl+KeyS', // 녹화 저장 단축키 (ui/hotkey.js 형식). 녹화 중인 영상 위에서만 브라우저의 '페이지 저장'을 가로챔. 빈 문자열이면 끔
-  saveHotkeyAction: 'save', // 녹화 저장 단축키 동작: 'save'(최근 N초 바로 저장) 또는 'edit'(편집 창)
+  hotkey: '', // 녹화 저장 단축키 (ui/hotkey.js 형식): 최근 N초를 바로 저장. 녹화 중인 영상 위에서만. 빈 문자열이면 끔 (기본)
+  editHotkey: '', // 편집 창 단축키: 녹화를 편집 창으로 연다. 녹화 중인 영상 위에서만. 빈 문자열이면 끔 (기본)
   saveButtonSwap: false, // 저장 버튼: false면 클릭은 바로 저장·오른쪽 클릭은 편집 창, true면 서로 바꿈
   recordHotkey: '', // 녹화 시작/중단 단축키. 마우스 아래 영상. 빈 문자열이면 끔 (기본)
   screenshotSound: true, // 스크린샷을 찍으면 셔터음 (ui/shutter.js)
-  screenshotHotkey: 'Ctrl+KeyC', // 스크린샷 단축키. 항상 클립보드에 복사. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
+  screenshotFileHotkey: 'Ctrl+KeyS', // 스크린샷을 PNG 파일로 저장하는 단축키. 영상 위에서만 브라우저의 '페이지 저장'을 가로챔. 빈 문자열이면 끔
+  screenshotHotkey: 'Ctrl+KeyC', // 스크린샷을 클립보드에 복사하는 단축키. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
   screenshotButtonSwap: false, // 스크린샷 버튼: false면 클릭은 클립보드·오른쪽 클릭은 PNG 파일, true면 서로 바꿈 (예전 screenshotTarget은 버림)
   showOverlay: true, // 영상 위에 녹화 상태와 저장 버튼 표시. false면 Shift를 누른 채 영상에 마우스를 올릴 때만 (ui/overlay.js)
   debug: false, // 디버그 모드: 저장 뒤 MP4를 다시 읽어 분석하고, 진단 로그 복사 알림을 띄운다
@@ -41,7 +42,6 @@ export function normalizeConfig(cfg) {
       ? SHORT_SIDES.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a))
       : SHORT_SIDES.at(-1);
   }
-  if (!['save', 'edit'].includes(out.saveHotkeyAction)) out.saveHotkeyAction = DEFAULTS.saveHotkeyAction;
   out.bufferSeconds = num(out.bufferSeconds, 'bufferSeconds', { min: MIN_BUFFER_SECONDS, max: MAX_BUFFER_SECONDS, int: true });
 
   // 설정 창에 없는 항목도 저장소를 직접 고치거나 값이 깨지면 이상한 값이 올 수 있다.
@@ -52,14 +52,35 @@ export function normalizeConfig(cfg) {
   out.maxEncodeQueue = num(out.maxEncodeQueue, 'maxEncodeQueue', { positive: true, int: true });
   out.keyFrameInterval = num(out.keyFrameInterval, 'keyFrameInterval', { positive: true }); // 0이면 모든 프레임이 키프레임
   // 문자열이 아니면 설정 창의 hotkeyLabel()에서 오류가 나 창이 열리지 않는다
-  for (const k of ['hotkey', 'recordHotkey', 'screenshotHotkey']) {
+  for (const k of HOTKEY_KEYS) {
     if (out[k] !== '' && !(typeof out[k] === 'string' && HOTKEY_RE.test(out[k]))) out[k] = DEFAULTS[k];
   }
-  // 단축키가 겹치면 뒤의 것을 끈다 (설정 창에서는 같은 키를 고를 수 없다)
-  if (out.recordHotkey && out.recordHotkey === out.hotkey) out.recordHotkey = '';
-  if (out.screenshotHotkey && (out.screenshotHotkey === out.hotkey || out.screenshotHotkey === out.recordHotkey)) out.screenshotHotkey = '';
+  // 단축키가 겹치면 HOTKEY_KEYS에서 뒤의 것을 끈다 (설정 창에서는 같은 키를 고를 수 없다)
+  const used = new Set();
+  for (const k of HOTKEY_KEYS) {
+    if (!out[k]) continue;
+    if (used.has(out[k])) out[k] = '';
+    else used.add(out[k]);
+  }
   for (const k of ['showOverlay', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotSound', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
   return out;
+}
+
+/** 단축키 설정 항목. 겹치면 앞의 것이 이긴다 */
+const HOTKEY_KEYS = ['hotkey', 'editHotkey', 'recordHotkey', 'screenshotFileHotkey', 'screenshotHotkey'];
+
+/**
+ * 예전 '저장 단축키 동작'(saveHotkeyAction)을 편집 창 단축키로 옮긴다. 저장소에 든 값(기본값과 다른 것만)을 받는다.
+ * 편집 창으로 두었으면 쓰던 저장 단축키(예전 기본 Ctrl+S)를 편집 창 단축키로 옮기고 녹화 저장 단축키는 끈다.
+ */
+export function migrateConfig(stored) {
+  if (!stored || typeof stored !== 'object' || !('saveHotkeyAction' in stored)) return stored;
+  const { saveHotkeyAction, ...rest } = stored;
+  if (saveHotkeyAction === 'edit' && !('editHotkey' in rest)) {
+    rest.editHotkey = 'hotkey' in rest ? rest.hotkey : 'Ctrl+KeyS';
+    rest.hotkey = '';
+  }
+  return rest;
 }
 
 // 단축키 형식 (ui/hotkey.js): 수정 키 0개 이상 + e.code (예: 'Ctrl+KeyS', 'F9', 'Alt+Shift+Digit1')

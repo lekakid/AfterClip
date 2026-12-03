@@ -1,0 +1,9 @@
+.wrap { display: flex; flex-direction: column; gap: 8px; align-items: flex-end; }
+.t { font: 13px/1.5 var(--ac-font); color: var(--ac-text-strong); background: rgba(var(--ac-float-rgb), .92);
+     padding: 8px 12px; border-radius: var(--ac-radius); max-width: 420px; white-space: pre-wrap;
+     box-shadow: 0 2px 8px rgba(0,0,0,.3); pointer-events: auto; cursor: pointer; }
+.t.error { background: var(--ac-danger-surface); }
+.actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 6px; }
+button { font: inherit; color: var(--ac-text-strong); background: var(--ac-accent); border: 0; border-radius: var(--ac-radius-sm);
+         padding: 3px 10px; cursor: pointer; }
+button.secondary { background: var(--ac-secondary); }

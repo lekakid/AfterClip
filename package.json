@@ -1,6 +1,6 @@
 {
   "name": "afterclip",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "페이지의 video를 항상 버퍼에 녹화해 두고 요청 시 MP4로 저장하는 유저스크립트",
   "license": "MIT",
   "private": true,
@@ -17,7 +17,8 @@
     "browser:firefox": "node tools/browser/firefox.mjs",
     "browser:install": "node tools/browser/install-script.mjs",
     "browser:check": "node tools/browser/check-site.mjs",
-    "browser:stop": "node tools/browser/stop.mjs"
+    "browser:stop": "node tools/browser/stop.mjs",
+    "browser:setup": "node tools/browser/setup.mjs"
   },
   "dependencies": {
     "mediabunny": "^1.66.2"

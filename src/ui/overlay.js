@@ -1,5 +1,9 @@
 import { createLayer, el } from './layer.js';
 import { hotkeyLabel } from './hotkey.js';
+import { visibleRect } from './pointer.js';
+import { isPreviewVideo } from '../record/detector.js';
+import CSS from './overlay.css?inline';
+import NOTICE_CSS from './overlay-notice.css?inline';
 
 /**
  * 마우스가 올라가 있는 영상의 오른쪽 위에 녹화 상태와 버튼(녹화 시작/중단, 녹화 저장, 스크린샷, 설정)을 띄운다.
@@ -12,12 +16,12 @@ import { hotkeyLabel } from './hotkey.js';
  *   위치는 영상 안 여백을 뺀 남는 공간에서의 비율 { x, y } (0~1)로 다뤄 영상 크기가 바뀌어도 같은 자리에 온다.
  *
  * 영상 위의 플레이어 컨트롤 등이 포인터 이벤트를 먼저 받으므로, 대상 요소 대신 좌표로 영상 위인지 판단한다.
+ * 영상은 화면에 보이는 부분만 보고(visibleRect), 버튼 줄·알림도 그 안에 놓는다.
  * 보이는 동안에만 UPDATE_MS마다 위치와 상태를 고친다 (안 보일 때는 pointermove 말고는 아무 일도 하지 않음).
  */
 const HIDE_MS = 2500;
 const UPDATE_MS = 250;
 const MOVE_CHECK_MS = 50; // pointermove마다 영상 위치를 재지 않도록. 마지막 움직임은 이 간격 뒤 한 번 더 확인한다
-export const MIN_VIDEO_W = 240; // 이보다 작게 보이는 영상 위에는 띄우지 않는다
 const MARGIN = 10; // 영상 가장자리와의 여백
 const FLASH_MS = 1200; // 스크린샷 결과(체크·X)를 버튼에 보여 주는 시간
 const NOTICE_MS = 1600; // 영상 구석 알림을 보여 주는 시간
@@ -27,47 +31,6 @@ export const DEFAULT_POS = { x: 1, y: 0 }; // 오른쪽 위
 // 숨김 설정에서 버튼 줄을 불러내는 키. Alt는 놓을 때 브라우저 메뉴(Firefox 메뉴 막대, Chrome 메뉴 초점)가 잡히고,
 // Ctrl은 스크린샷 버튼의 Ctrl+클릭과 겹쳐서 Shift를 쓴다
 export const REVEAL_KEY = 'Shift';
-
-const CSS = `
-  .bar { display: flex; align-items: center; gap: 4px; font: 12px/1 system-ui, sans-serif; color: #fff;
-         background: rgba(20,20,20,.78); padding: 3px; border-radius: 6px;
-         box-shadow: 0 1px 6px rgba(0,0,0,.35); user-select: none; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: #888; flex: none; margin-right: 2px; }
-  .recording .dot { background: #f33; animation: blink 1.6s infinite; }
-  .saving .dot { background: #fc3; }
-  .unavailable .dot { background: transparent; border: 2px solid #f66; width: 6px; height: 6px; }
-  .unavailable .label { color: #f99; }
-  @keyframes blink { 50% { opacity: .35; } }
-  .label { white-space: nowrap; font-variant-numeric: tabular-nums; margin-right: 2px; }
-  .warn { color: #fc6; }
-  button { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
-           color: #fff; background: rgba(255,255,255,.14); border: 0; border-radius: 4px; cursor: pointer; }
-  button.primary { background: #3a6ff7; }
-  button.primary:disabled { background: rgba(255,255,255,.14); }
-  button.rec { color: #f55; }
-  button.rec.on { color: #fff; background: #c63a3a; }
-  button.done { background: #2a9d4b; }
-  button.fail { background: #c63a3a; }
-  button:disabled { opacity: .4; cursor: default; }
-  button:hover:not(:disabled) { filter: brightness(1.2); }
-  svg { width: 16px; height: 16px; display: block; }
-  .sep { width: 1px; height: 18px; background: rgba(255,255,255,.25); flex: none; }
-  .grip { display: flex; align-items: center; justify-content: center; width: 14px; height: 26px; color: #999;
-          cursor: grab; touch-action: none; border-radius: 4px; }
-  .grip:hover { color: #fff; background: rgba(255,255,255,.1); }
-  .grip svg { width: 10px; height: 18px; }
-  .dragging .grip { cursor: grabbing; color: #fff; }
-  /* 버튼 줄이 영상 왼쪽에 있을 때: 손잡이·상태 점·시간을 거울처럼 오른쪽 끝(영상 안쪽)으로 */
-  .flip .label { order: 1; margin: 0 0 0 2px; }
-  .flip .dot { order: 2; margin: 0 0 0 2px; }
-  .flip .grip { order: 3; }
-`;
-
-// 영상 구석 알림 (Overlay.notice)
-const NOTICE_CSS = `
-  .n { font: 12px/1.4 system-ui, sans-serif; color: #fff; background: rgba(20,20,20,.85); padding: 5px 9px;
-       border-radius: 6px; white-space: nowrap; box-shadow: 0 1px 6px rgba(0,0,0,.35); }
-`;
 
 // 아이콘 (24x24 기준 SVG path). Trusted Types 때문에 innerHTML 없이 만든다
 const ICONS = {
@@ -424,19 +387,17 @@ export class Overlay {
   }
 
   #rectOf(v) {
-    if (!v?.isConnected) return null;
-    const r = v.getBoundingClientRect();
-    return r.width >= MIN_VIDEO_W && r.height > 0 ? r : null;
+    return visibleRect(v);
   }
 
-  /** 좌표 아래의 영상. 녹화 대상을 먼저 보고, 겹치면 작은 쪽(위에 얹힌 쪽일 가능성이 큼)을 고른다 */
+  /** 좌표 아래의 영상. 녹화 대상을 먼저 보고, 겹치면 작은 쪽(위에 얹힌 쪽일 가능성이 큼)을 고른다. 미리보기 영상은 뺀다 */
   #videoAt(x, y) {
     const target = this.getTarget();
     let best = null;
     let bestArea = Infinity;
     for (const v of new Set([target, ...document.querySelectorAll('video')])) {
       const r = this.#rectOf(v);
-      if (!r || !inside(r, x, y)) continue;
+      if (!r || !inside(r, x, y) || isPreviewVideo(v)) continue;
       const area = r.width * r.height;
       if (area < bestArea) [best, bestArea] = [v, area];
     }
@@ -487,8 +448,10 @@ export class Overlay {
     const b = isTarget ? brief : { state: brief.armed ? 'none' : 'idle', armed: brief.armed };
     const cfg = this.getConfig();
     const hk = hotkeyLabel(cfg.hotkey);
+    const ehk = hotkeyLabel(cfg.editHotkey);
     const rhk = hotkeyLabel(cfg.recordHotkey);
     const shk = hotkeyLabel(cfg.screenshotHotkey);
+    const sfhk = hotkeyLabel(cfg.screenshotFileHotkey);
     const held = b.state === 'stopped' && b.bufferedSec > 0;
     let text;
     let mode = '';
@@ -546,17 +509,16 @@ export class Overlay {
 
     // 저장: 녹화 중이거나, 중단하고 남긴 녹화가 있을 때 (단축키는 녹화 중일 때만)
     this.saveBtn.disabled = this.saving || !isTarget || !(b.state === 'recording' || held);
-    const hkEdit = cfg.saveHotkeyAction === 'edit';
     const quick = held ? '남은 녹화를 바로 MP4로 저장' : `최근 ${cfg.bufferSeconds}초를 바로 MP4로 저장`;
     const edit = held ? '남은 녹화를 편집해 저장' : '녹화를 편집해 저장';
     const [click, right] = cfg.saveButtonSwap ? [edit, quick] : [quick, edit];
-    this.saveBtn.title = `${click}${held ? ' (저장하면 비워짐)' : ''}\n오른쪽 클릭: ${right}${!held && hk ? `\n${hk}: ${hkEdit ? '편집 창' : '바로 저장'}` : ''}`;
+    this.saveBtn.title = `${click}${held ? ' (저장하면 비워짐)' : ''}\n오른쪽 클릭: ${right}${!held && hk ? `\n${hk}: 바로 저장` : ''}${!held && ehk ? `\n${ehk}: 편집 창` : ''}`;
     this.saveBtn.ariaLabel = this.saveBtn.title;
     const shotOk = video.readyState >= 2 && video.videoWidth > 0 && b.state !== 'unavailable';
     this.shotBtn.disabled = !shotOk;
     const [shotClick, shotRight] = cfg.screenshotButtonSwap ? ['PNG 파일로 저장', '클립보드에 복사'] : ['클립보드에 복사', 'PNG 파일로 저장'];
     this.shotBtn.title = shotOk
-      ? `스크린샷: ${shotClick} (원본 해상도)\n오른쪽 클릭: ${shotRight}${shk ? `\n${shk}: 클립보드에 복사` : ''}`
+      ? `스크린샷: ${shotClick} (원본 해상도)\n오른쪽 클릭: ${shotRight}${sfhk ? `\n${sfhk}: PNG 파일로 저장` : ''}${shk ? `\n${shk}: 클립보드에 복사` : ''}`
       : '스크린샷을 찍을 수 없음';
     this.shotBtn.ariaLabel = this.shotBtn.title;
 

@@ -40,7 +40,8 @@ import { toast } from './ui/toast.js';
  *   넘겼으면 true
  * @param {(kind: 'save' | 'toggle' | 'shot') => boolean} [deps.hoveredFrame] (최상위) 마우스가 iframe의 녹화 대상
  *   영상 위인지. 'save'는 그 iframe이 녹화 중일 때만 (녹화 저장 단축키는 녹화 중일 때만 동작)
- * @param {(kind: 'save' | 'toggle') => boolean} [deps.delegateHovered] (최상위) 마우스 아래 iframe에 일을 넘긴다
+ * @param {(kind: 'save' | 'toggle', opts?: { edit?: boolean }) => boolean} [deps.delegateHovered] (최상위) 마우스 아래 iframe에
+ *   일을 넘긴다. 'save'에 edit이면 그 iframe이 편집 창을 연다
  * @param {(opts?: { compressed?: boolean }) => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null} [deps.shotHovered]
  *   (최상위) 마우스 아래 iframe 영상의 PNG를 받는다. 그런 iframe이 없으면 null
  * @param {(frameId: string) => boolean} [deps.shotCopied] (최상위) 그 iframe에 복사했다고 알려 iframe 영상 구석에
@@ -71,6 +72,8 @@ export function createApp({
   let config = loadConfig();
   const getConfig = () => config;
   let positions = loadPositions();
+  // 버튼 줄 위치 키: 호스트. 같은 호스트라도 다른 페이지에 끼워 넣은 iframe(YouTube embed 등)은 따로 기억한다
+  const positionKey = window.top === window ? location.hostname : `${location.hostname} (iframe)`;
 
   // 녹화를 켠 영상을 녹화할 수 없으면 한 번 알린다 (영상 위 버튼에도 "녹화 불가"로 표시됨)
   manager.onUnavailable = (_video, reason) => toast(`이 영상은 녹화할 수 없음\n${reason}`, { error: true, duration: 8000 });
@@ -86,11 +89,11 @@ export function createApp({
     onSettings: () => showSettings(),
     isBlocked: () => isSettingsOpen() || isEditorOpen(),
     // 사이트별 위치. 저장할 때 새로 읽어 다른 사이트의 위치(다른 탭에서 바꾼 것)를 덮어쓰지 않는다
-    getPosition: () => positions[location.hostname] ?? null,
+    getPosition: () => positions[positionKey] ?? null,
     setPosition: (pos) => {
       positions = { ...loadPositions() };
-      if (pos) positions[location.hostname] = pos;
-      else delete positions[location.hostname];
+      if (pos) positions[positionKey] = pos;
+      else delete positions[positionKey];
       savePositions(positions);
     },
   });
@@ -102,24 +105,7 @@ export function createApp({
   const { save, frameEditorAnswer, openFrameEditor } = saver;
   const { showSettings, settingsFullscreenExit } = createSettingsFlow({ getConfig, applyConfig, saveConfig, loadSiteModes, saveSiteModes, loadCustomSites, saveCustomSites, remoteSettings, settingsInFrame });
   const pointer = trackPointer(() => (passive ? null : manager.target), () => !passive);
-  // 녹화 저장: 마우스가 녹화 중인 이 프레임의 영상 위면 여기서 저장하고, 녹화 중인 iframe 영상 위면 그 iframe에 넘긴다.
-  // 녹화 중이 아니면 가로채지 않는다 (중단하고 남긴 녹화는 버튼으로만 저장). 바로 저장할지 편집 창을 열지는 설정 saveHotkeyAction.
-  // 이 프레임에 편집 창이 떠 있으면 고른 구간을 저장한다. 그동안 다른 단축키는 쉰다
-  // 그 밖에 마우스가 다른 탭(따로 띄운 창)의 녹화 중인 영상 위면 그 탭에 넘긴다 (tabs.js)
-  const saveHere = () => pointer.onTarget() && manager.recording;
-  bindHotkey(
-    () => (isEditorOpen() || saveHere() || hoveredFrame?.('save') || otherTab?.hasOther('save') ? config.hotkey : ''),
-    () => {
-      if (isEditorOpen()) currentEditor().save();
-      else if (saveHere()) save();
-      else if (hoveredFrame?.('save')) delegateHovered('save');
-      else {
-        const host = otherTab?.saveOther();
-        if (host != null) toast(`다른 창의 녹화를 저장함
-${host}`);
-      }
-    },
-  );
+  // 단축키는 설정 창 순서대로: 녹화 시작/중단 · 녹화 저장 · 편집 창 · 스크린샷 파일로 저장 · 클립보드 복사.
   // 녹화 시작/중단: 마우스 아래 영상 (iframe 영상이면 그 iframe에 넘긴다)
   bindHotkey(
     () => (!isEditorOpen() && (pointer.videoUnder() || hoveredFrame?.('toggle')) ? config.recordHotkey : ''),
@@ -129,17 +115,40 @@ ${host}`);
       else delegateHovered?.('toggle');
     },
   );
-  // 스크린샷 단축키는 항상 클립보드에 넣는다. 글자를 선택해 두었으면 원래 복사.
-  // 마우스가 iframe 영상 위면 그 iframe의, 다른 탭(따로 띄운 창)의 영상 위면 그 탭의 이미지를 받아 여기서 넣는다
-  bindHotkey(
-    () => (!isEditorOpen() && (pointer.onTarget() || hoveredFrame?.('shot') || otherTab?.hasOther('shot')) ? config.screenshotHotkey : ''),
+  // 녹화 저장(바로 저장)·편집 창: 마우스가 녹화 중인 이 프레임의 영상 위면 여기서, 녹화 중인 iframe 영상 위면 그 iframe에 넘긴다.
+  // 녹화 중이 아니면 가로채지 않는다 (중단하고 남긴 녹화는 버튼으로만 저장).
+  // 이 프레임에 편집 창이 떠 있으면 둘 다 고른 구간을 저장한다. 그동안 다른 단축키는 쉰다
+  // 그 밖에 마우스가 다른 탭(따로 띄운 창)의 녹화 중인 영상 위면 그 탭에 넘긴다 (tabs.js)
+  const saveHere = () => pointer.onTarget() && manager.recording;
+  const saveKey = (hotkey, edit) => bindHotkey(
+    () => (isEditorOpen() || saveHere() || hoveredFrame?.('save') || otherTab?.hasOther('save') ? hotkey() : ''),
     () => {
-      if (pointer.onTarget()) hotkeyShot();
+      if (isEditorOpen()) currentEditor().save();
+      else if (saveHere()) save({ edit });
+      else if (hoveredFrame?.('save')) delegateHovered('save', { edit });
+      else {
+        const host = otherTab?.saveOther({ edit });
+        if (host != null) toast(`${edit ? '다른 창의 녹화를 편집 창으로 엶' : '다른 창의 녹화를 저장함'}
+${host}`);
+      }
+    },
+  );
+  saveKey(() => config.hotkey, false);
+  saveKey(() => config.editHotkey, true);
+  // 스크린샷: 파일로 저장·클립보드 복사. 클립보드는 글자를 선택해 두었으면 원래 복사.
+  // 마우스가 iframe 영상 위면 그 iframe의, 다른 탭(따로 띄운 창)의 영상 위면 그 탭의 이미지를 받아 여기서 넣거나 내려받는다
+  const shotKey = (hotkey, file, opts) => bindHotkey(
+    () => (!isEditorOpen() && (pointer.onTarget() || hoveredFrame?.('shot') || otherTab?.hasOther('shot')) ? hotkey() : ''),
+    () => {
+      if (pointer.onTarget()) hotkeyShot({ file });
+      else if (file) frameShot(() => (hoveredFrame?.('shot') ? shotHovered?.({ compressed: true }) : otherTab?.shotOther({ compressed: true })), null, { file });
       else if (hoveredFrame?.('shot')) frameShot(() => shotHovered?.(), (p) => shotCopied?.(p.frameId));
       else frameShot(() => otherTab?.shotOther(), (p) => (otherTab.shotCopied(p), true));
     },
-    { passIf: hasTextSelection },
+    opts,
   );
+  shotKey(() => config.screenshotFileHotkey, true);
+  shotKey(() => config.screenshotHotkey, false, { passIf: hasTextSelection });
 
   /**
    * 녹화를 켜거나 끈다. 끄면 녹화한 것을 남겨 저장할 수 있게 한다 (저장하거나 다시 켜면 비워짐).
@@ -211,11 +220,14 @@ ${host}`);
       if (!pending) return null;
       return { png: pending, copied: () => shotCopied?.(pending.frameId) || toast(SHOT_COPIED) };
     },
-    /** 다른 탭에서 저장 단축키를 눌렀다: 마우스 아래 녹화 중인 영상을 저장한다 */
-    remoteSave() {
+    /**
+     * 다른 탭에서 녹화 저장·편집 창 단축키를 눌렀다: 마우스 아래 녹화 중인 영상을 저장하거나 편집 창을 연다.
+     * @param {{ edit?: boolean }} [opts]
+     */
+    remoteSave({ edit = false } = {}) {
       if (isEditorOpen()) return;
-      if (saveHere()) save();
-      else delegateHovered?.('save');
+      if (saveHere()) save({ edit });
+      else delegateHovered?.('save', { edit });
     },
     frameEditorAnswer,
     openFrameEditor,

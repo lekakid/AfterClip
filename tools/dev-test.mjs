@@ -5,7 +5,8 @@
 // stop은 이 작업 폴더가 잡은 시험 브라우저 잠금(tools/browser/lock.mjs)도 푼다.
 // 띄운 포트는 node_modules/.cache/afterclip-dev-test.json에 적어 두고, 시험 도구(tools/browser/profiles.mjs의 devPort)가 읽는다.
 // 작업 폴더(워크트리)마다 따로 적으므로 여러 세션이 함께 시험해도 서로의 서버를 쓰지 않는다.
-// 포트를 정해 쓰려면 AFTERCLIP_DEV_PORT 환경 변수를 준다 (3100은 받지 않는다).
+// 포트를 정해 쓰려면 AFTERCLIP_DEV_PORT 환경 변수(이 작업 폴더의 tools/.env도 됨)를 준다 (3100은 받지 않는다).
+import './env.mjs'; // .env를 먼저 읽는다
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';

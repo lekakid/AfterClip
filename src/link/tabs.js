@@ -61,15 +61,15 @@ function fromBase64(text) {
  *   sendShot/listenShot: 스크린샷 이미지 통로 (GM 저장소 한 칸, 받으면 null로 지움)
  *   isRecording: 이 탭(최상위나 그 iframe)이 녹화 중인지
  *   hover: 마우스가 이 탭의 녹화 중인 영상(save)·녹화 대상 영상(shot) 위인지 (최상위나 iframe)
- *   onSave: 다른 탭에서 저장 단축키를 눌렀다
+ *   onSave: 다른 탭에서 녹화 저장·편집 창 단축키를 눌렀다 ({ edit }: 편집 창)
  *   onShot: 다른 탭에서 스크린샷 단축키를 눌렀다. 마우스 아래 영상의 PNG와 복사됐을 때 부를 함수. 영상이 없으면 null.
  *     compressed: base64로 보낼 때 압축한 PNG, blob URL로 보낼 때는 압축 없는 PNG
  *   fetchBlob: 다른 탭이 만든 blob URL 읽기 (GM_xmlhttpRequest). 없으면 스크린샷을 base64로 받는다
- * @returns {{ hasOther: (kind: 'save' | 'shot') => boolean, saveOther: () => string | null,
- *             shotOther: () => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { tab: string, n: string }) | null,
+ * @returns {{ hasOther: (kind: 'save' | 'shot') => boolean, saveOther: (opts?: { edit?: boolean }) => string | null,
+ *             shotOther: (opts?: { compressed?: boolean }) => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { tab: string, n: string }) | null,
  *             shotCopied: (pending: { tab: string, n: string }) => void }}
- *   saveOther: 다른 탭에 저장 명령을 보내고 그 탭의 호스트를 돌려준다. 그런 탭이 없으면 null
- *   shotOther: 다른 탭에 스크린샷을 요청한다. 그런 탭이 없으면 null
+ *   saveOther: 다른 탭에 저장(edit이면 편집 창) 명령을 보내고 그 탭의 호스트를 돌려준다. 그런 탭이 없으면 null
+ *   shotOther: 다른 탭에 스크린샷을 요청한다. 그런 탭이 없으면 null. compressed: 압축한 PNG (파일로 저장할 때)
  */
 export function createTabLink({ load, store, listen, sendCommand, listenCommand, sendShot, listenShot, isRecording, hover, onSave, onShot, fetchBlob }) {
   const tabId = randomId();
@@ -117,11 +117,11 @@ export function createTabLink({ load, store, listen, sendCommand, listenCommand,
   listenCommand((m) => {
     if (m?.to !== tabId) return;
     if (m.kind === 'save') {
-      console.log('[AfterClip]', '다른 탭의 저장 단축키');
-      onSave();
+      console.log('[AfterClip]', `다른 탭의 ${m.edit === true ? '편집 창' : '저장'} 단축키`);
+      onSave({ edit: m.edit === true });
     } else if (m.kind === 'shot' && typeof m.n === 'string' && typeof m.from === 'string') {
       console.log('[AfterClip]', '다른 탭의 스크린샷 단축키');
-      answerShot(m.from, m.n, m.blob === true);
+      answerShot(m.from, m.n, m.blob === true, m.compressed === true);
     } else if (m.kind === 'shotData' && typeof m.n === 'string') {
       // 받는 탭이 blob URL을 읽지 못했다 → 들고 있던 PNG를 base64로 보낸다
       const h = held.get(m.n);
@@ -149,8 +149,9 @@ export function createTabLink({ load, store, listen, sendCommand, listenCommand,
     URL.revokeObjectURL(h.url);
   }
 
-  async function answerShot(to, n, blob) {
-    const r = onShot({ compressed: !blob });
+  /** compressed: 받는 탭이 파일로 저장할 이미지라 blob URL로 보내도 압축한다 */
+  async function answerShot(to, n, blob, compressed) {
+    const r = onShot({ compressed: compressed || !blob });
     if (!r) return sendShot({ to, n, error: '영상이 없음' });
     try {
       const { buffer, width, height } = await r.png;
@@ -231,13 +232,13 @@ export function createTabLink({ load, store, listen, sendCommand, listenCommand,
 
   return {
     hasOther: (kind) => !!other(kind),
-    saveOther() {
+    saveOther({ edit = false } = {}) {
       const t = other('save');
       if (!t) return null;
-      sendCommand({ to: t.id, kind: 'save', n: randomId() });
+      sendCommand({ to: t.id, kind: 'save', edit, n: randomId() });
       return String(t.host ?? '');
     },
-    shotOther() {
+    shotOther({ compressed = false } = {}) {
       const t = other('shot');
       if (!t) return null;
       const n = randomId();
@@ -249,7 +250,7 @@ export function createTabLink({ load, store, listen, sendCommand, listenCommand,
         waiting.set(n, { resolve, reject, timer });
       });
       console.log('[AfterClip]', `다른 탭(${t.host})에 스크린샷을 요청함`);
-      sendCommand({ to: t.id, from: tabId, kind: 'shot', n, blob: !!fetchBlob });
+      sendCommand({ to: t.id, from: tabId, kind: 'shot', n, blob: !!fetchBlob, compressed });
       return Object.assign(result, { tab: t.id, n });
     },
     shotCopied({ tab, n }) {

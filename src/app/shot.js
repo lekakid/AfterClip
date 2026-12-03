@@ -52,9 +52,12 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
     return shoot(() => grab(video, opts.clipboard !== false), opts); // 클립보드용은 압축 없는 PNG
   }
 
-  /** 단축키 스크린샷 (이 프레임의 영상) */
-  async function hotkeyShot() {
-    shotFeedback(await screenshot(manager.target, { clipboard: true }));
+  /**
+   * 단축키 스크린샷 (이 프레임의 영상)
+   * @param {{ file?: boolean }} [opts] file: PNG 파일로 저장. 없으면 클립보드
+   */
+  async function hotkeyShot({ file = false } = {}) {
+    shotFeedback(await screenshot(manager.target, { clipboard: !file }));
   }
 
   /**
@@ -68,13 +71,15 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
   }
 
   /**
-   * (최상위) 마우스 아래 iframe 영상(이나 다른 탭의 영상)의 스크린샷을 이 프레임에서 클립보드에 넣는다.
+   * (최상위) 마우스 아래 iframe 영상(이나 다른 탭의 영상)의 스크린샷을 이 프레임에서 클립보드에 넣거나 파일로 저장한다.
    * 키를 받은 것은 이 프레임이라 그쪽에는 초점도 사용자 활성화도 없어 클립보드에 쓰지 못한다.
    * 그래서 여기서 바로 클립보드 쓰기를 시작하고(ClipboardItem에 Promise), 이미지는 그쪽에서 받아 채운다.
+   * 파일도 이미지를 받아 여기서 내려받는다 (iframe 파일은 어차피 최상위가 내려받는다).
    * @param {() => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & object) | null | undefined} request 이미지 요청
-   * @param {(pending: object) => boolean} notify 복사했다고 그쪽에 알린다 (그쪽 영상 구석에 알림). 못 알렸으면 false
+   * @param {((pending: object) => boolean) | null} notify 복사했다고 그쪽에 알린다 (그쪽 영상 구석에 알림). 못 알렸으면 false
+   * @param {{ file?: boolean }} [opts] file: 클립보드 대신 PNG 파일로 저장 (notify는 부르지 않는다)
    */
-  async function frameShot(request, notify) {
+  async function frameShot(request, notify, { file = false } = {}) {
     let pending = null;
     const result = await shoot(() => {
       pending = request();
@@ -88,9 +93,9 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
         }),
       };
       return shot;
-    }, { clipboard: true });
+    }, { clipboard: !file });
     // 결과는 그 iframe이 자기 영상 구석에 띄운다
-    if (result === 'clipboard' && !notify(pending)) toast(SHOT_COPIED);
+    if (result === 'clipboard' && !notify?.(pending)) toast(SHOT_COPIED);
   }
 
   /**

@@ -4,12 +4,79 @@
 // - 탭은 openPage(browser)로 얻고 releasePage(browser, page)로 치운다. 띄울 때 생긴 빈 탭을 시험 탭으로 쓰고,
 //   마지막 탭은 닫지 않고 빈 탭으로 되돌린다 (빈 탭을 남긴 채 옆에 새 탭을 열지 않게)
 
-import os from 'node:os';
+import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { USER_PORT, readState } from '../dev-test.mjs';
+import { ROOT } from './root.mjs';
 
-export const ROOT = process.env.AFTERCLIP_PROFILES ?? path.join(os.homedir(), '.browser-test-profiles', 'afterclip');
+export { ROOT };
 export const DOWNLOADS = path.join(ROOT, 'downloads');
+
+/**
+ * 시험 브라우저 창 위치·크기. 기본은 주 모니터 왼쪽 위.
+ * 다른 모니터에 띄우려면 AFTERCLIP_WINDOW="x,y[,width,height]" (tools/.env에 적어도 된다, tools/env.mjs)
+ */
+export const WINDOW = (() => {
+  const w = { x: 0, y: 0, width: 1600, height: 1000 };
+  const env = process.env.AFTERCLIP_WINDOW?.split(',').map(Number);
+  if (env?.length >= 2 && env.every(Number.isFinite)) Object.assign(w, { x: env[0], y: env[1] }, env.length >= 4 && { width: env[2], height: env[3] });
+  return w;
+})();
+
+/** Chrome 실행 옵션의 창 위치·크기 (puppeteer.launch의 args에도 넣는다) */
+export const chromeWindowArgs = () => [`--window-position=${WINDOW.x},${WINDOW.y}`, `--window-size=${WINDOW.width},${WINDOW.height}`];
+
+/** Firefox 창 상태 파일(xulstore.json) 내용. Firefox에는 창 위치 실행 옵션이 없다 */
+export const firefoxXulstore = () => ({
+  'chrome://browser/content/browser.xhtml': {
+    'main-window': { screenX: String(WINDOW.x), screenY: String(WINDOW.y), width: String(WINDOW.width), height: String(WINDOW.height), sizemode: 'normal' },
+  },
+});
+
+const pf = [process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.LOCALAPPDATA].filter(Boolean);
+const CANDIDATES = {
+  chrome: {
+    win32: pf.map((d) => path.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe')),
+    darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'],
+    linux: ['google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'],
+  },
+  firefox: {
+    win32: pf.map((d) => path.join(d, 'Mozilla Firefox', 'firefox.exe')),
+    darwin: ['/Applications/Firefox.app/Contents/MacOS/firefox'],
+    linux: ['firefox'],
+  },
+};
+
+/** 실행 파일 이름을 PATH에서 찾는다 (리눅스) */
+function which(name) {
+  try {
+    return execFileSync('which', [name], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 시험 브라우저 실행 파일. 환경 변수(AFTERCLIP_CHROME·AFTERCLIP_FIREFOX, tools/.env 포함) → 흔한 설치 위치 순으로 찾고, 없으면 null
+ * @param {'chrome' | 'firefox'} name
+ */
+export function findBrowser(name) {
+  const set = process.env[`AFTERCLIP_${name.toUpperCase()}`];
+  if (set) return set;
+  for (const c of CANDIDATES[name][process.platform] ?? []) {
+    const p = path.isAbsolute(c) ? (fs.existsSync(c) ? c : null) : which(c);
+    if (p) return p;
+  }
+  return null;
+}
+
+/** findBrowser와 같고, 없으면 어떻게 정하는지 알려 주는 오류를 낸다 */
+export function browserPath(name) {
+  const p = findBrowser(name);
+  if (p) return p;
+  throw new Error(`${name} 실행 파일을 찾지 못함. 환경 변수 AFTERCLIP_${name.toUpperCase()}에 경로를 준다 (tools/.env에 적어도 된다. tools/.env.example 참고)`);
+}
 
 /**
  * Firefox가 시험 중에 띄우는 안내를 끄는 설정 (firefox.mjs의 user.js, puppeteer.launch의 extraPrefsFirefox에 함께 넣는다).

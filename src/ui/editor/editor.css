@@ -1,0 +1,50 @@
+.back { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center;
+        justify-content: center; font: 13px/1.5 var(--ac-font); color: var(--ac-text); outline: none; }
+.box { background: var(--ac-surface); border-radius: var(--ac-radius-lg); padding: 14px 16px; width: min(960px, calc(100vw - 16px));
+       max-height: calc(100vh - 16px); overflow: auto; box-shadow: var(--ac-shadow-window); box-sizing: border-box;
+       display: flex; flex-direction: column; gap: 10px; --tlh: 54px; }
+.box > * { flex: none; } /* 창이 작으면 줄어들지 않고 창 안에서 스크롤 */
+.head { display: flex; align-items: center; gap: 10px; }
+.head .space { flex: 1; }
+h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.meta { color: var(--ac-text-muted); font-size: 12px; }
+.stage { position: relative; background: #000; border-radius: var(--ac-radius); overflow: hidden; display: flex; justify-content: center; }
+canvas.view { display: block; max-width: 100%; max-height: max(120px, calc(100vh - 300px)); }
+.msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+       padding: 16px; color: var(--ac-warn); background: rgba(0,0,0,.6); white-space: pre-wrap; }
+.msg[hidden] { display: none; } /* display: flex가 hidden 속성보다 앞서므로 따로 숨김 */
+.bar { display: flex; align-items: center; gap: 10px; }
+.time { font-variant-numeric: tabular-nums; color: var(--ac-text-label); min-width: 120px; }
+/* 손잡이가 양 끝(0%·100%)에서도 다 보이고 잡히도록 타임라인 양옆에 여백을 둔다 */
+.track { position: relative; padding: 0 7px; cursor: pointer; touch-action: none; user-select: none; }
+.tl { position: relative; height: var(--tlh); border-radius: var(--ac-radius-sm); overflow: hidden; background: #111; }
+.marks { position: absolute; top: 0; height: var(--tlh); left: 7px; right: 7px; pointer-events: none; }
+canvas.thumbs { position: absolute; inset: 0; width: 100%; height: 100%; }
+.shade { position: absolute; top: 0; bottom: 0; background: rgba(0,0,0,.62); pointer-events: none; }
+.sel { position: absolute; top: 0; bottom: 0; box-sizing: border-box; border: 2px solid var(--ac-highlight); border-left: 0; border-right: 0;
+       pointer-events: none; }
+.h { position: absolute; top: 0; bottom: 0; width: 12px; margin-left: -6px; background: var(--ac-highlight); border-radius: 3px;
+     cursor: ew-resize; display: flex; align-items: center; justify-content: center; }
+.h::after { content: ''; width: 2px; height: 18px; background: rgba(0,0,0,.45); border-radius: 1px; }
+.ph { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: #fff;
+      box-shadow: 0 0 3px #000; pointer-events: none; }
+canvas.keys { display: block; width: 100%; height: 6px; margin-top: -6px; }
+.range { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.range label { display: flex; align-items: center; gap: 6px; color: var(--ac-text-label); }
+input { font: inherit; color: var(--ac-text); background: var(--ac-field); border: 1px solid var(--ac-border); border-radius: var(--ac-radius-sm);
+        padding: 3px 6px; width: 80px; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+input:focus { outline: 2px solid var(--ac-accent); outline-offset: -1px; }
+.len { color: var(--ac-text); font-variant-numeric: tabular-nums; }
+.hint { color: var(--ac-text-muted); font-size: 12px; }
+button { font: inherit; color: var(--ac-text-strong); background: var(--ac-accent); border: 0; border-radius: var(--ac-radius-sm); padding: 5px 14px; cursor: pointer; }
+button.secondary { background: var(--ac-secondary); }
+button.small { padding: 2px 8px; font-size: 12px; }
+button:disabled { opacity: .5; cursor: default; }
+button.play { width: 34px; padding: 5px 0; }
+/* 낮은 창(작은 임베드 iframe): 안내를 빼고 미리보기·타임라인을 줄인다. 닫기·저장은 제목 줄에 있어 늘 보인다 */
+@media (max-height: 480px) {
+  .box { padding: 8px 10px; gap: 6px; --tlh: 40px; }
+  .hint { display: none; }
+  canvas.view { max-height: max(60px, calc(100vh - 190px)); }
+  button { padding: 3px 10px; }
+}

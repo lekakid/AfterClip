@@ -1,5 +1,5 @@
 import { loadConfig } from '../prefs/config.js';
-import { findTargetVideo } from './detector.js';
+import { findTargetVideo, isPreviewVideo } from './detector.js';
 import { ReplaySession, precheck } from './replay-session.js';
 
 const TAG = '[AfterClip]';
@@ -124,7 +124,7 @@ export class ReplayManager {
   consider(video) {
     if (!this.enabled) return;
     if (document.hidden) return; // 다시 보일 때 #onVisibility()가 시작한다
-    if (this.failed.has(video)) return;
+    if (this.failed.has(video) || isPreviewVideo(video)) return;
     if (video.videoWidth < MIN_SIZE || video.videoHeight < MIN_SIZE / 2) return;
     if (this.session?.video === video) return;
     const cur = this.target;

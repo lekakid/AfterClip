@@ -1,6 +1,51 @@
 # 시험 기록
 
-기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 기능이 지금 무엇을 하는지는 [PROGRESS.md](PROGRESS.md)에 있다.
+기능을 고친 뒤 잰 수치. 다시 재서 비교할 기준값만 적고, 새 기록은 위에 붙인다. 코드 구조와 동작은 [docs/](docs/)에 있다.
+
+## 2026-12-04 설정 창 설명 들여쓰기 (Chrome·Firefox)
+
+- 설명 글 시작 x = 칸 왼쪽 끝 +7px (입력 칸 안 글자 위치), 체크박스 줄도 같음: Chrome 529, Firefox 681. 일반·녹화·스크린샷 탭 모든 설명 줄 같음 (단축키 탭 설명은 키가 겹칠 때만 글이 생김)
+- 마우스 그림 줄: 그림 x = 다른 설명 x(Chrome 529, Firefox 681, 그림 12px), 동작 이름은 그림 뒤 4px(Chrome 545, Firefox 697)
+
+## 2026-12-04 설정 창 클릭·오른쪽 클릭 동작 마우스 그림 (Chrome)
+
+- 개발 서버 `test/blank.html` 설정 창: 녹화 탭 저장 버튼 기본 "왼쪽 칠함 바로 저장 · 오른쪽 칠함 편집 창", 바꾸기 체크 → "편집 창 · 바로 저장". 스크린샷 탭 기본 "클립보드 · PNG 파일". 화면 읽기용 글 "클릭: …", "오른쪽 클릭: …"과 title도 같음
+- 칸 너비 고정(92px 두 칸): 저장 기본·바꿈, 스크린샷 기본 모두 두 그림의 x 위치가 같음(522·626px, 창 1280 폭), 동작 이름 넘침 없음
+
+## 2026-12-04 화면 공통 변수 theme.css (Chrome)
+
+- 빌드 크기: 배포 273,440B, 디버그 703,790B (변수 정의를 층마다 붙여 분리 직후보다 약 1.7KB 늘어남)
+- 분리 직후 CSS와, 새 CSS의 `var(--ac-*)`를 `theme.css` 값으로 풀어 넣은 것을 `CSSStyleSheet`로 규칙별 비교: 규칙 수 같음. 다른 값은 맞춘 세 곳뿐 (`.len`·`.sites label` 글자 `#ddd` → `#eee`, 알림 보조 버튼 배경 `.18` → `.14`)
+- 개발 서버 `test/blank.html`의 알림·설정 창 계산된 스타일: 오류 알림 `rgba(160,30,30,.95)`, 알림 `rgba(20,20,20,.92)`, 설정 창 `.box` `rgb(30,31,34)`·모서리 10px, 저장 버튼·선택한 탭 밑줄 `rgb(58,111,247)`
+- 배포 빌드의 압축 CSS에서 `rgba(var(--ac-float-rgb), .78)` 표기 유지 확인
+
+## 2026-12-04 화면 층 CSS를 파일로 분리 (Chrome)
+
+- 빌드 크기: 배포 `AfterClip.user.js` 271,731B (분리 전 274,829B, CSS 압축분), 디버그 702,046B
+- 개발 서버 `test/blank.html`에서 알림·설정 창: Shadow DOM `<style>`에 CSS가 들어가고 스타일 적용 (설정 창 `.back` 배경 `rgba(0,0,0,.45)`, 알림 `.t` 배경 `rgba(20,20,20,.92)`)
+- 원본 CSS와 빌드의 압축 CSS를 `CSSStyleSheet`로 파싱해 규칙별 값 비교: 5개 파일 규칙 수 같음. 다른 것은 표기뿐 (`max-height: 480px` → `height <= 480px`, `background: transparent`/`none` → `0 0`)
+
+## 2026-12-04 편집 창 단축키·스크린샷 파일 단축키 (Chrome, 시험 페이지)
+
+- `replay.html?ui=1`, 기본 설정에서 영상 위 Ctrl+S → `__shots`에 PNG 1개(21,618B), MP4 저장 없음
+- 편집 창 단축키(Alt+E로 켬) → 편집 창 열림, 한 번 더 → 고른 구간 저장(`info.edited` true, 7.87초). 녹화 저장 단축키(Alt+Q) → 바로 저장(`edited` false, 편집 창 안 뜸)
+- `frame.html`, 최상위 초점·마우스는 iframe 영상 위: Ctrl+S → 최상위가 iframe PNG를 받아 내려받음(`__topSelfSaves` 1), 편집 창 단축키 → 최상위에 편집 창(`__topEditorOpened`)
+- 예전 설정 옮기기: `saveHotkeyAction: 'edit'`만 저장돼 있으면 편집 창 Ctrl+S·스크린샷 파일 꺼짐(겹침), `hotkey: 'F9'`와 함께면 편집 창 F9·스크린샷 파일 Ctrl+S
+- 설정 창 단축키 탭: 녹화·스크린샷 머리글 아래 다섯 줄, 설명 문구·안내문 없음
+- 빌드: 배포 274,829B(+444B)·디버그 705,016B
+
+## 2026-12-03 버튼 줄 위치 iframe 따로 저장 (Chrome, 시험 페이지)
+
+- `replay.html?ui=1`(최상위)와 `frame.html?ui=1`(iframe)에서 손잡이를 끌어 `rr-overlayPositions` 확인: 최상위는 `localhost`, iframe은 `localhost (iframe)` 키로 저장. 최상위를 다시 옮겨도 iframe 값은 그대로 (y 0.1858 유지, 최상위만 0.3693)
+
+## 2026-11-30 미리보기 영상 제외 (Chrome Tampermonkey, 개발 서버 설치본)
+- 미리보기 영상의 자리: YouTube 첫 화면 `ytd-video-preview` 안 `a`(420×236), Bilibili `a.bili-video-card__image--link`(244×137), 치지직 `a._thumbnail…`(312×175), Kick `a.group`(237×133), SOOP 첫 화면 `#PREVIEW_PLAYER`(href 없는 `a`). 본 영상(YouTube 시청·Twitch 첫 화면·TikTok 탐색)은 링크 밖
+- YouTube 첫 화면(자동 녹화): 고치기 전 미리보기 위에 버튼 줄이 뜨고 미리보기에서 `상시 녹화 시작`. 고친 뒤 버튼 줄 안 뜸·녹화 시작 안 함. Bilibili·치지직·Kick 미리보기 위 버튼 줄 안 뜸. YouTube 시청 페이지 본 영상 위에는 그대로 뜸
+- 빌드: 배포 274,385B(+221B)·디버그 703,785B
+
+## 2026-11-30 끝난 영상이 옮겨진 자리에서 버튼 줄 숨김 (Chrome Tampermonkey, YouTube `jNQXAC9IVRw` 19초)
+- 끝나면 `<video>`가 (36,68 1052×789)에서 (36,−721)로 옮겨짐. 고치기 전: 다음 영상 자동 재생 전까지 마우스가 머리말 줄(y<68)을 지날 때마다 버튼 줄이 화면 맨 위(top=4)에 뜸. 고친 뒤: 그 동안 한 번도 안 뜸, 재생 중·다음 영상에서는 (884,78)에 그대로 뜸
+- 빌드: 디버그 703,630B
 
 ## 2026-11-28 app.js 나누기 (app/shot·save·settings-flow, ui/pointer. 동작 변경 없음, Chrome)
 - 빌드: 배포 274,164B(+1,031B)·디버그 703,281B(+1,166B). 배포 빌드에 진단 코드(`nonMonotonic`·`gapCount`) 없음

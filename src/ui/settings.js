@@ -3,67 +3,43 @@ import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
 import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, hostPattern, normalizeCustomSites, normalizeSiteModes, siteCovering, siteOf } from '../prefs/sites.js';
+import CSS from './settings.css?inline';
 
 /**
  * 설정 창. 화면 가운데에 뜨고, 저장하면 onSave(새 설정)를 부른다.
  * 창 안의 입력은 페이지로 전달하지 않는다 (YouTube 단축키가 입력란 글자에 반응하지 않도록).
  */
-const CSS = `
-  .back { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center;
-          justify-content: center; font: 13px/1.5 system-ui, sans-serif; color: #eee; }
-  .box { background: #1e1f22; border-radius: 10px; width: min(560px, calc(100vw - 32px)); display: flex; flex-direction: column;
-         max-height: calc(100vh - 32px); overflow: hidden; box-shadow: 0 8px 32px rgba(0,0,0,.5); box-sizing: border-box; }
-  .box:focus { outline: none; }
-  h2 { font-size: 16px; margin: 0; padding: 16px 20px 10px; font-weight: 600; }
-  .tabs { display: flex; gap: 2px; padding: 0 16px; border-bottom: 1px solid #444; flex: none; }
-  .tabs button { color: #999; background: none; border-radius: 4px 4px 0 0; padding: 6px 12px 7px;
-                 border-bottom: 2px solid transparent; margin-bottom: -1px; }
-  .tabs button:hover { color: #eee; background: rgba(255,255,255,.06); }
-  .tabs button[aria-selected=true] { color: #eee; border-bottom-color: #3a6ff7; font-weight: 600; }
-  .tabs button:focus-visible { outline: 2px solid #3a6ff7; outline-offset: -2px; }
-  /* 탭 내용을 한 칸에 겹쳐 두어 창 높이를 가장 긴 탭에 맞춘다 (탭을 바꿔도 창 크기가 그대로). 창이 낮으면 이 부분만 스크롤 */
-  .panels { display: grid; overflow: auto; min-height: 0; padding: 2px 20px 0; }
-  .panel { grid-area: 1 / 1; min-width: 0; }
-  .panel.hidden { visibility: hidden; }
-  .row { display: grid; grid-template-columns: 130px 1fr; gap: 4px 12px; align-items: center; margin: 10px 0; }
-  .row > label { color: #ccc; }
-  .hint { grid-column: 2; font-size: 12px; color: #999; }
-  .hint.warn { color: #fc6; }
-  input, select { font: inherit; color: #eee; background: #2b2d31; border: 1px solid #444; border-radius: 4px;
-                  padding: 4px 6px; box-sizing: border-box; }
-  /* 줄의 입력 칸은 칸을 꽉 채우지 않고 왼쪽에 둔다. 숫자·선택·단축키 칸은 같은 너비(150px)에서 시작하고 긴 선택지만 넓어진다 */
-  .row > input, .row > select, .row > .hk, .row > label { justify-self: start; }
-  .row > input[type=number] { width: 150px; }
-  .row > select { min-width: 150px; }
-  input:focus, select:focus { outline: 2px solid #3a6ff7; outline-offset: -1px; }
-  .hk { display: flex; gap: 6px; }
-  .hk input { width: 150px; cursor: pointer; }
-  .hk input.listening { outline: 2px solid #fc3; }
-  .note { font-size: 12px; color: #999; margin: 14px 0 12px; }
-  .buttons { display: flex; gap: 6px; padding: 12px 20px 16px; border-top: 1px solid #444; flex: none; }
-  .buttons .space { flex: 1; }
-  button { font: inherit; color: #fff; background: #3a6ff7; border: 0; border-radius: 4px; padding: 5px 14px; cursor: pointer; }
-  button.secondary { background: rgba(255,255,255,.14); }
-  h3 { font-size: 13px; font-weight: 600; color: #ccc; margin: 16px 0 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-  h3 .hint { font-weight: 400; }
-  /* 사이트 한 줄: 이름 · 동작 · 지우기 칸. 기본 사이트도 지우기 칸을 비워 두어 추가한 사이트와 열이 맞는다 */
-  .sites { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
-  .sites label { display: grid; grid-template-columns: minmax(0, 1fr) 100px 22px; gap: 4px; align-items: center; min-width: 0; color: #ddd; }
-  .sites label.off .name { color: #888; }
-  .sites label.here { font-weight: 600; }
-  .sites .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sites select { width: 100%; padding: 1px 4px; font-weight: 400; }
-  .sites button.del { align-self: stretch; padding: 0; line-height: 1; font-weight: 400; }
-  .add { display: flex; gap: 6px; margin: 10px 0 0; }
-  .add input { flex: 1; min-width: 0; }
-  .add button { flex: none; }
-  .add-hint { font-size: 12px; color: #fc6; margin: 4px 0 0; }
-`;
-
 const sideLabel = (s) => `${s}p`;
 const mbps = (bps) => `${+(bps / 1e6).toFixed(1)}Mbps`;
 
 let open = null; // 이미 열린 창이 있으면 다시 열지 않는다
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** 마우스 그림. side('left' | 'right') 버튼을 칠한다. Trusted Types 때문에 innerHTML 없이 만든다 */
+function mouseIcon(side) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'mouse');
+  svg.setAttribute('viewBox', '0 0 16 22');
+  svg.setAttribute('aria-hidden', 'true');
+  const add = (tag, attrs) => {
+    const n = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+    svg.append(n);
+  };
+  // 몸통 위쪽 반원(중심 8,8 반지름 6.5)을 가운데 선으로 나눈 한쪽
+  add('path', { class: 'pressed', d: side === 'left' ? 'M8 1.5A6.5 6.5 0 0 0 1.5 8H8Z' : 'M8 1.5A6.5 6.5 0 0 1 14.5 8H8Z' });
+  add('rect', { class: 'body', x: 1.5, y: 1.5, width: 13, height: 19, rx: 6.5 });
+  add('path', { class: 'body', d: 'M8 1.5V8M1.5 8H14.5' });
+  return svg;
+}
+
+/** 버튼의 클릭·오른쪽 클릭 동작을 마우스 그림과 함께 box에 보인다 (화면 읽기 프로그램에는 글로) */
+function clickMap(box, click, rightClick) {
+  const item = (side, name, action) => el('span', { className: 'click', title: `${name}: ${action}` },
+    mouseIcon(side), el('span', { className: 'sr', textContent: `${name}: ` }), action);
+  box.replaceChildren(item('left', '클릭', click), item('right', '오른쪽 클릭', rightClick));
+}
 
 /** 이 프레임에 설정 창이 떠 있는지 (떠 있는 동안 영상 위 버튼을 띄우지 않는다) */
 export const isSettingsOpen = () => !!open;
@@ -85,7 +61,6 @@ function cleanDraft(draft) {
     if (Object.hasOwn(DEFAULTS, k) && typeof v === typeof DEFAULTS[k]) values[k] = v;
   }
   if (!SHORT_SIDES.includes(values.outputShortSide)) delete values.outputShortSide;
-  if (!['save', 'edit'].includes(values.saveHotkeyAction)) delete values.saveHotkeyAction;
   const tab = Number.isInteger(draft.tab) ? draft.tab : 0;
   return {
     values,
@@ -114,31 +89,31 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const side = el('select', {}, ...SHORT_SIDES.map((s) => el('option', { value: s, textContent: sideLabel(s) })));
   side.value = String(config.outputShortSide); // loadConfig가 지원하는 값으로 맞춰 둔다
   const sizeHint = el('div', { className: 'hint' });
-  // 단축키 칸 셋. 다른 칸과 같은 조합은 받지 않는다
-  const saveKey = hotkeyField(config.hotkey, () => [recKey, shotKey], '녹화 저장');
-  const recKey = hotkeyField(config.recordHotkey, () => [saveKey, shotKey], '녹화 시작/중단');
-  const shotKey = hotkeyField(config.screenshotHotkey, () => [saveKey, recKey], '스크린샷');
-  const listening = () => saveKey.listening || recKey.listening || shotKey.listening;
+  // 단축키 칸. 다른 칸과 같은 조합은 받지 않는다
+  const others = (self) => keyFields.filter((f) => f !== self);
+  const recKey = hotkeyField(config.recordHotkey, () => others(recKey), '녹화 시작/중단');
+  const saveKey = hotkeyField(config.hotkey, () => others(saveKey), '녹화 저장');
+  const editKey = hotkeyField(config.editHotkey, () => others(editKey), '편집 창');
+  const shotFileKey = hotkeyField(config.screenshotFileHotkey, () => others(shotFileKey), '스크린샷 파일로 저장');
+  const shotKey = hotkeyField(config.screenshotHotkey, () => others(shotKey), '스크린샷 클립보드 복사');
+  const keyFields = [recKey, saveKey, editKey, shotFileKey, shotKey];
+  const listening = () => keyFields.some((f) => f.listening);
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
   const overlay = el('input', { type: 'checkbox', checked: config.showOverlay });
   const shotSound = el('input', { type: 'checkbox', checked: config.screenshotSound });
   const debug = el('input', { type: 'checkbox', checked: config.debug });
   const shotSwap = el('input', { type: 'checkbox', checked: config.screenshotButtonSwap });
-  const shotSwapHint = el('div', { className: 'hint' });
-  const refreshShotSwap = () => (shotSwapHint.textContent = shotSwap.checked
-    ? '클릭: PNG 파일 · 오른쪽 클릭: 클립보드'
-    : '클릭: 클립보드 · 오른쪽 클릭: PNG 파일');
+  const shotSwapHint = el('div', { className: 'hint clicks' });
+  const refreshShotSwap = () => (shotSwap.checked
+    ? clickMap(shotSwapHint, 'PNG 파일', '클립보드')
+    : clickMap(shotSwapHint, '클립보드', 'PNG 파일'));
   shotSwap.addEventListener('change', refreshShotSwap);
   refreshShotSwap();
-  const saveAction = el('select', {},
-    el('option', { value: 'save', textContent: '바로 저장 (최근 저장 길이만큼)' }),
-    el('option', { value: 'edit', textContent: '편집 창 열기' }));
-  saveAction.value = config.saveHotkeyAction;
   const saveSwap = el('input', { type: 'checkbox', checked: config.saveButtonSwap });
-  const swapHint = el('div', { className: 'hint' });
-  const refreshSwap = () => (swapHint.textContent = saveSwap.checked
-    ? '클릭: 편집 창 · 오른쪽 클릭: 바로 저장'
-    : '클릭: 바로 저장 · 오른쪽 클릭: 편집 창');
+  const swapHint = el('div', { className: 'hint clicks' });
+  const refreshSwap = () => (saveSwap.checked
+    ? clickMap(swapHint, '편집 창', '바로 저장')
+    : clickMap(swapHint, '바로 저장', '편집 창'));
   saveSwap.addEventListener('change', refreshSwap);
   refreshSwap();
 
@@ -229,7 +204,9 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   };
   for (const i of [seconds, side]) i.addEventListener('input', refreshHints);
 
-  const row = (label, control, ...hints) => el('div', { className: 'row' }, el('label', { textContent: label }), control, ...hints);
+  const row = (label, control, ...hints) => el('div', { className: 'row' }, el('label', {}, ...[label].flat()), control, ...hints);
+  // 바꾸면 녹화를 다시 시작하는 설정: 이름 끝과 그 설명 앞에 같은 표시를 단다
+  const mark = () => el('span', { className: 'mark', textContent: '*' });
 
   const close = () => {
     document.removeEventListener('fullscreenchange', onFullscreen);
@@ -243,9 +220,10 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     bufferSeconds: Math.round(clamp(Number(seconds.value), MIN_BUFFER_SECONDS, MAX_BUFFER_SECONDS, saved.bufferSeconds)),
     outputShortSide: Number(side.value),
     hotkey: saveKey.value,
-    saveHotkeyAction: saveAction.value,
+    editHotkey: editKey.value,
     saveButtonSwap: saveSwap.checked,
     recordHotkey: recKey.value,
+    screenshotFileHotkey: shotFileKey.value,
     screenshotHotkey: shotKey.value,
     audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
     showOverlay: overlay.checked,
@@ -269,11 +247,13 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       name: '일반',
       content: [
         row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 눌러야 보임`)),
-        el('h3', {}, '사이트별 동작', el('span', { className: 'hint', textContent: '수동: 시작 버튼으로 녹화 · 자동: 재생하면 바로 녹화' })),
+        el('h3', {}, '사이트별 동작'),
         siteGrid,
         addRow,
         addHint,
-        note('사용 안 함으로 둔 사이트에서는 녹화·버튼·단축키가 동작하지 않습니다. 목록에 없는 사이트는 주소를 넣어 추가합니다 (저장하면 바로 반영). 자동으로 바꾼 사이트는 페이지를 새로 불러온 뒤부터 자동으로 녹화합니다.'),
+        note('수동: 시작 버튼을 눌러야 녹화합니다.\n'
+          + '자동: 재생하면 바로 녹화합니다 (페이지를 새로 불러온 뒤부터).\n'
+          + '사용 안 함: 녹화·버튼·단축키가 동작하지 않습니다.'),
       ],
       reset() {
         overlay.checked = DEFAULTS.showOverlay;
@@ -287,12 +267,12 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       name: '녹화',
       content: [
         row('저장 길이 (초)', seconds, hint(`${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)`)),
-        row('출력 해상도', side, sizeHint),
-        row('소리 싱크 보정 (ms)', offset, hint('+면 소리를 늦게, -면 빠르게')),
+        row(['출력 해상도 ', mark()], side, sizeHint),
+        row(['소리 싱크 보정 (ms) ', mark()], offset, hint('+면 소리를 늦게, -면 빠르게')),
         row('저장 버튼', el('label', {}, saveSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), swapHint),
         // 디버그 모드는 디버그 빌드에만 있다 (배포 빌드에는 MP4 재분석 기능이 없음)
         __DEBUG_BUILD__ ? row('디버그 모드', el('label', {}, debug, ' 켜기'), hint('저장 뒤 진단 로그 복사')) : null,
-        note('해상도나 싱크 보정을 바꾸면 녹화를 처음부터 다시 시작합니다.'),
+        el('p', { className: 'note' }, mark(), ' 표시한 설정을 바꾸면 녹화를 처음부터 다시 시작합니다.'),
       ],
       reset() {
         seconds.value = DEFAULTS.bufferSeconds;
@@ -319,17 +299,21 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     {
       name: '단축키',
       content: [
-        row('녹화 저장', saveKey.box, saveKey.hint, hint('녹화 중인 영상 위에서만 (다른 창의 영상도)')),
-        row('저장 단축키 동작', saveAction),
-        row('녹화 시작/중단', recKey.box, recKey.hint, hint('마우스 아래 영상. 중단해도 남은 녹화는 버튼으로 저장')),
-        row('스크린샷', shotKey.box, shotKey.hint, hint('항상 클립보드에 복사 (다른 창의 영상도)')),
-        note('단축키는 마우스가 영상 위에 있을 때만 동작합니다. 같은 조합은 두 곳에 쓸 수 없습니다.'),
+        el('h3', {}, '녹화'),
+        // 설명 문구는 두지 않는다 (사용자 결정). 칸 아래에는 겹침 경고만 뜬다
+        row('녹화 시작/중단', recKey.box, recKey.hint),
+        row('녹화 저장', saveKey.box, saveKey.hint),
+        row('편집 창', editKey.box, editKey.hint),
+        el('h3', {}, '스크린샷'),
+        row('파일로 저장', shotFileKey.box, shotFileKey.hint),
+        row('클립보드 복사', shotKey.box, shotKey.hint),
       ],
       reset() {
-        // 기본값끼리는 겹치지 않으므로 넷을 함께 되돌리면 겹침이 생기지 않는다
-        saveKey.set(DEFAULTS.hotkey);
-        saveAction.value = DEFAULTS.saveHotkeyAction;
+        // 기본값끼리는 겹치지 않으므로 모두 함께 되돌리면 겹침이 생기지 않는다
         recKey.set(DEFAULTS.recordHotkey);
+        saveKey.set(DEFAULTS.hotkey);
+        editKey.set(DEFAULTS.editHotkey);
+        shotFileKey.set(DEFAULTS.screenshotFileHotkey);
         shotKey.set(DEFAULTS.screenshotHotkey);
       },
     },

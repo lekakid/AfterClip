@@ -6,6 +6,8 @@
  * - 전체 화면 중에는 전체 화면 요소 안에 붙인다. 그 밖의 요소는 전체 화면에서 그려지지 않기 때문이다.
  */
 
+import THEME_CSS from './theme.css?inline';
+
 // popover 기본 스타일(가운데 정렬, 테두리, 배경)을 지운다. 위치는 각 층이 덧붙인다
 const BASE_HOST_CSS = 'position:fixed;z-index:2147483647;margin:0;padding:0;border:0;'
   + 'background:transparent;overflow:visible;width:auto;height:auto;';
@@ -53,7 +55,7 @@ export function createLayer(tag, { hostCss, css, isolate = false }) {
   if ('popover' in host) host.popover = 'manual';
   const root = host.attachShadow({ mode: 'open' });
   const style = document.createElement('style');
-  style.textContent = css;
+  style.textContent = THEME_CSS + css; // 공통 변수(theme.css) 뒤에 층의 CSS
   root.append(style);
   if (isolate) for (const t of BLOCKED) host.addEventListener(t, (e) => e.stopPropagation());
 

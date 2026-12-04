@@ -106,6 +106,7 @@ docs/                  개발 문서
 
 - `download.js`: 파일 이름, 다운로드
 - `screenshot.js`: 스크린샷(현재 프레임 → PNG). 클립보드용은 조금씩 나눠 만드는 압축 없는 PNG, 파일·다른 탭에 보낼 것은 toBlob
+  - 설정 `screenshotStamp`(구석 위치, 빈 값이면 끔)이면 프레임을 그린 캔버스 구석에 영상 시각 `HH:MM:SS`(`currentTime` 버림)를 흰 글자 + 검은 그림자로 그린다. 글자 크기는 짧은 변의 3.5%, 여백은 글자 크기만큼. 클립보드·파일·iframe·다른 탭 스크린샷이 모두 `captureFrame`을 거치므로 같은 그림이 된다 (iframe·다른 탭은 영상이 있는 프레임의 설정을 따름). 길이가 Infinity인 라이브는 찍지 않는다
 - `diagnose.js`: 패킷 분석, MP4 다시 읽어 검증 (진단용)
 
 ## ui/ 화면

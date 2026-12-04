@@ -1,4 +1,4 @@
-import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, autoBitrate } from '../prefs/defaults.js';
+import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, STAMP_CORNERS, autoBitrate } from '../prefs/defaults.js';
 import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
@@ -10,6 +10,7 @@ import CSS from './settings.css?inline';
  * 창 안의 입력은 페이지로 전달하지 않는다 (YouTube 단축키가 입력란 글자에 반응하지 않도록).
  */
 const sideLabel = (s) => `${s}p`;
+const STAMP_LABELS = { '': '넣지 않음', 'top-left': '왼쪽 위', 'top-right': '오른쪽 위', 'bottom-left': '왼쪽 아래', 'bottom-right': '오른쪽 아래' };
 const mbps = (bps) => `${+(bps / 1e6).toFixed(1)}Mbps`;
 
 let open = null; // 이미 열린 창이 있으면 다시 열지 않는다
@@ -61,6 +62,7 @@ function cleanDraft(draft) {
     if (Object.hasOwn(DEFAULTS, k) && typeof v === typeof DEFAULTS[k]) values[k] = v;
   }
   if (!SHORT_SIDES.includes(values.outputShortSide)) delete values.outputShortSide;
+  if ('screenshotStamp' in values && values.screenshotStamp !== '' && !STAMP_CORNERS.includes(values.screenshotStamp)) delete values.screenshotStamp;
   const tab = Number.isInteger(draft.tab) ? draft.tab : 0;
   return {
     values,
@@ -101,6 +103,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
   const overlay = el('input', { type: 'checkbox', checked: config.showOverlay });
   const shotSound = el('input', { type: 'checkbox', checked: config.screenshotSound });
+  const stamp = el('select', {}, ...['', ...STAMP_CORNERS].map((c) => el('option', { value: c, textContent: STAMP_LABELS[c] })));
+  stamp.value = config.screenshotStamp;
   const debug = el('input', { type: 'checkbox', checked: config.debug });
   const shotSwap = el('input', { type: 'checkbox', checked: config.screenshotButtonSwap });
   const shotSwapHint = el('div', { className: 'hint clicks' });
@@ -229,6 +233,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     showOverlay: overlay.checked,
     screenshotButtonSwap: shotSwap.checked,
     screenshotSound: shotSound.checked,
+    screenshotStamp: stamp.value,
     // 배포 빌드에는 칸이 없으므로 저장된 값을 그대로 둔다
     debug: __DEBUG_BUILD__ ? debug.checked : saved.debug,
   });
@@ -289,11 +294,13 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       content: [
         row('스크린샷 버튼', el('label', {}, shotSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), shotSwapHint),
         row('셔터음', el('label', {}, shotSound, ' 켜기')),
+        row('영상 시각 넣기', stamp),
       ],
       reset() {
         shotSwap.checked = DEFAULTS.screenshotButtonSwap;
         refreshShotSwap();
         shotSound.checked = DEFAULTS.screenshotSound;
+        stamp.value = DEFAULTS.screenshotStamp;
       },
     },
     {

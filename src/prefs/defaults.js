@@ -14,6 +14,7 @@ export const DEFAULTS = {
   screenshotSound: true, // 스크린샷을 찍으면 셔터음 (ui/shutter.js)
   screenshotFileHotkey: 'Ctrl+KeyS', // 스크린샷을 PNG 파일로 저장하는 단축키. 영상 위에서만 브라우저의 '페이지 저장'을 가로챔. 빈 문자열이면 끔
   screenshotHotkey: 'Ctrl+KeyC', // 스크린샷을 클립보드에 복사하는 단축키. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
+  screenshotStamp: '', // 스크린샷 구석에 영상 시각(HH:MM:SS)을 찍을 위치 (STAMP_CORNERS 중 하나). 빈 문자열이면 찍지 않음 (기본)
   screenshotButtonSwap: false, // 스크린샷 버튼: false면 클릭은 클립보드·오른쪽 클릭은 PNG 파일, true면 서로 바꿈 (예전 screenshotTarget은 버림)
   showOverlay: true, // 영상 위에 녹화 상태와 저장 버튼 표시. false면 Shift를 누른 채 영상에 마우스를 올릴 때만 (ui/overlay.js)
   debug: false, // 디버그 모드: 저장 뒤 MP4를 다시 읽어 분석하고, 진단 로그 복사 알림을 띄운다
@@ -24,6 +25,9 @@ export const DEFAULTS = {
  * 자동 비트레이트로 버퍼가 커서(1440p 24Mbps, 4K 54Mbps) 메모리 상한에 걸려 저장 길이가 크게 줄기 때문이다.
  */
 export const SHORT_SIDES = [480, 720, 1080];
+
+/** 스크린샷 영상 시각 위치 (output/screenshot.js) */
+export const STAMP_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
 
 /** 저장 길이 상한(초). 1080p 자동 13.5Mbps로 5분이면 약 490MB로 메모리 상한(500MB) 안에 든다 */
 export const MAX_BUFFER_SECONDS = 300;
@@ -62,6 +66,7 @@ export function normalizeConfig(cfg) {
     if (used.has(out[k])) out[k] = '';
     else used.add(out[k]);
   }
+  if (out.screenshotStamp !== '' && !STAMP_CORNERS.includes(out.screenshotStamp)) out.screenshotStamp = DEFAULTS.screenshotStamp;
   for (const k of ['showOverlay', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotSound', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
   return out;
 }

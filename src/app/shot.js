@@ -22,7 +22,7 @@ function clipboardAllowed() {
  * 스크린샷 흐름: 이 프레임 영상 → 클립보드·파일, iframe·다른 탭 영상 → 이 프레임 클립보드, 다른 프레임·탭에 보낼 PNG.
  * @param {object} ctx
  * @param {import('../record/manager.js').ReplayManager} ctx.manager
- * @param {() => object} ctx.getConfig 지금 설정 (screenshotSound)
+ * @param {() => object} ctx.getConfig 지금 설정 (screenshotSound, screenshotStamp)
  * @param {import('../ui/overlay.js').Overlay} ctx.overlay 단축키 스크린샷 결과를 버튼 줄·영상 구석에 보여 준다
  * @param {(data: ArrayBuffer, name: string) => void} ctx.download PNG 파일 내려받기
  * @param {(blob: Blob | Promise<Blob>) => Promise<void> | null} [ctx.remoteCopy] (iframe) 권한 정책에 막혀 클립보드에
@@ -34,7 +34,7 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
     if (!video) throw new Error('영상이 없음');
     const reason = manager.failed.get(video);
     if (reason) throw new Error(`이 영상은 녹화할 수 없음 - ${reason}`);
-    return captureFrame(video, { raw });
+    return captureFrame(video, { raw, stamp: getConfig().screenshotStamp });
   }
 
   /**

@@ -78,10 +78,13 @@ export function browserPath(name) {
   throw new Error(`${name} 실행 파일을 찾지 못함. 환경 변수 AFTERCLIP_${name.toUpperCase()}에 경로를 준다 (tools/.env에 적어도 된다. tools/.env.example 참고)`);
 }
 
+/** ASRouter 메시지 제공자를 끄는 값. 빈 문자열은 시작할 때 JSON으로 읽지 못해 지워지고(_migrateProviderPrefs) 기본값(켜짐)으로 돌아간다 */
+const offProvider = (id) => JSON.stringify({ id, enabled: false });
+
 /**
  * Firefox가 시험 중에 띄우는 안내를 끄는 설정 (firefox.mjs의 user.js, puppeteer.launch의 extraPrefsFirefox에 함께 넣는다).
- * "작업 표시줄에 고정"·"기본 브라우저로 설정" 같은 안내(Windows 알림·전면 안내·정보 표시줄)는
- * 원격 설정·실험(Nimbus)으로 받은 메시지를 ASRouter가 띄우므로 메시지 제공자와 실험을 모두 끈다
+ * "작업 표시줄에 고정"·"기본 브라우저로 설정" 같은 안내(Windows 시스템 창·전면 안내·정보 표시줄)는
+ * ASRouter 메시지(내장 onboarding, 원격 설정·실험으로 받은 것)가 띄우므로 메시지 제공자와 실험을 모두 끈다
  */
 export const QUIET_FIREFOX_PREFS = {
   'browser.shell.checkDefaultBrowser': false,
@@ -93,13 +96,13 @@ export const QUIET_FIREFOX_PREFS = {
   'browser.startup.homepage_override.mstone': 'ignore',
   'startup.homepage_welcome_url': '',
   'startup.homepage_welcome_url.additional': '',
-  // ASRouter 메시지 (작업 표시줄 고정 안내·추천·새 기능 소개)
-  'browser.newtabpage.activity-stream.asrouter.providers.cfr': '',
-  'browser.newtabpage.activity-stream.asrouter.providers.message-groups': '',
-  'browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments': '',
-  'browser.newtabpage.activity-stream.asrouter.providers.onboarding': '',
-  'browser.newtabpage.activity-stream.asrouter.providers.snippets': '',
-  'browser.newtabpage.activity-stream.asrouter.providers.whats-new-panel': '',
+  // ASRouter 메시지 (작업 표시줄 고정 안내·추천·새 기능 소개).
+  // 내장 onboarding 제공자의 PIN_FIREFOX_TASKBAR_WIN_OS_PROMPT는 새 프로필로 처음 띄우면 Windows "작업 표시줄에 고정하시겠습니까?" 창을 바로 띄운다
+  'browser.newtabpage.activity-stream.asrouter.providers.cfr': offProvider('cfr'),
+  'browser.newtabpage.activity-stream.asrouter.providers.message-groups': offProvider('message-groups'),
+  'browser.newtabpage.activity-stream.asrouter.providers.messaging-experiments': offProvider('messaging-experiments'),
+  'browser.newtabpage.activity-stream.asrouter.providers.onboarding': offProvider('onboarding'),
+  'browser.bypassAutoTriggerActions': true, // 화면 없이 바로 실행되는 메시지(Windows 고정 요청·기본 브라우저 설정 창)를 막는다
   'browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons': false,
   'browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features': false,
   'browser.messaging-system.whatsNewPanel.enabled': false,

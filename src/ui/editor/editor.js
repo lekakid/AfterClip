@@ -10,7 +10,9 @@ import CSS from './editor.css?inline';
  *   소리를 디코딩할 수 없으면 소리 없이 재생한다.
  * - 구간 시작은 키프레임에 맞춘다 (MP4는 키프레임으로 시작해야 하고, 다시 인코딩하지 않는다). 끝은 프레임 단위.
  * - 창 안의 입력은 페이지로 전달하지 않는다 (layer.js isolate).
- * 키: Space 재생/멈춤, ←/→ 한 프레임 (Shift: 1초), I 시작을 여기로, O 끝을 여기로, M 소리 켜기/끄기, Enter 저장, Esc 닫기
+ * - 구간 줄 오른쪽 토글("🎵 소리 포함" ↔ "🎞 영상만")을 켜면 소리 트랙 없이 저장한다 (창을 열 때마다 꺼진 채 시작).
+ * 키: Space 재생/멈춤, ←/→ 한 프레임 (Shift: 1초), I 시작을 여기로, O 끝을 여기로, M 미리보기 소리 켜기/끄기,
+ *     A 소리 빼고 저장 켜기/끄기, Enter 저장, Esc 닫기
  */
 const MIN_LEN = 0.5; // 저장 구간 최소 길이(초)
 const HANDLE_GRAB_PX = 10; // 손잡이를 잡는 거리
@@ -41,8 +43,8 @@ export const currentEditor = () => open;
 
 /**
  * @param {{ clip: import('../../record/replay-session.js').Clip,
- *           onSave: (from: number, to: number) => Promise<boolean>, onClose?: () => void }} opts
- *   onSave: 고른 구간(절대 시각, 초)을 저장한다. 저장했으면 true (창을 닫는다)
+ *           onSave: (from: number, to: number, opts: { dropAudio: boolean }) => Promise<boolean>, onClose?: () => void }} opts
+ *   onSave: 고른 구간(절대 시각, 초)을 저장한다 (dropAudio면 소리 트랙 없이). 저장했으면 true (창을 닫는다)
  * @returns {object} 편집 창 조작 (currentEditor()와 같음)
  */
 export function openEditor({ clip, onSave, onClose }) {
@@ -73,6 +75,11 @@ export function openEditor({ clip, onSave, onClose }) {
   const endIn = el('input', { type: 'text', title: '끝 (분:초)', spellcheck: false });
   const len = el('span', { className: 'len' });
   const saveBtn = el('button', { type: 'button', textContent: '구간 저장' });
+  const hasAudio = clip.audio.length > 0;
+  // 소리 빼기 토글: 두 글자를 한 칸에 겹쳐 하나만 보여서 켜고 꺼도 버튼 폭이 바뀌지 않는다 (바탕색도 그대로)
+  const withAudioText = el('span', { textContent: '🎵 소리 포함' });
+  const videoOnlyText = el('span', { textContent: '🎞 영상만' });
+  const dropBtn = el('button', { className: 'secondary toggle', type: 'button', disabled: !hasAudio }, withAudioText, videoOnlyText);
   const cancelBtn = el('button', { className: 'secondary', type: 'button', textContent: '닫기' });
 
   const player = new ClipPlayer(clip, view, {
@@ -84,7 +91,7 @@ export function openEditor({ clip, onSave, onClose }) {
     onError: (e) => showMessage(`미리보기를 표시할 수 없음\n${e.message}\n(구간 저장은 됩니다)`),
   });
   const keyTimes = player.keyTimes;
-  const state = { start: 0, end: duration, time: 0, saving: false, previewError: null, audioNote: null };
+  const state = { start: 0, end: duration, time: 0, saving: false, previewError: null, audioNote: null, dropAudio: false };
 
   const showMessage = (text) => {
     state.previewError = text;
@@ -123,10 +130,10 @@ export function openEditor({ clip, onSave, onClose }) {
   const estimateMB = () => {
     if (estimate?.start !== state.start || estimate.end !== state.end) {
       const s = sliceSnapshot(clip, clip.start + state.start, clip.start + state.end);
-      const bytes = [...s.video, ...s.audio].reduce((n, p) => n + p.byteLength, 0);
-      estimate = { start: state.start, end: state.end, mb: bytes / 1048576 };
+      const sum = (list) => list.reduce((n, p) => n + p.byteLength, 0);
+      estimate = { start: state.start, end: state.end, video: sum(s.video), audio: sum(s.audio) };
     }
-    return estimate.mb;
+    return (estimate.video + (state.dropAudio ? 0 : estimate.audio)) / 1048576;
   };
   const paint = () => {
     shadeL.style.cssText = `left:0;width:${pct(state.start)}`;
@@ -149,6 +156,10 @@ export function openEditor({ clip, onSave, onClose }) {
       muteBtn.textContent = '🔇';
       muteBtn.title = state.audioNote ? `미리보기 소리 없음: ${state.audioNote}` : '소리 확인 중';
     }
+    dropBtn.setAttribute('aria-pressed', String(state.dropAudio));
+    withAudioText.style.visibility = state.dropAudio ? 'hidden' : '';
+    videoOnlyText.style.visibility = state.dropAudio ? '' : 'hidden';
+    dropBtn.title = !hasAudio ? '녹화에 소리가 없음' : state.dropAudio ? '소리 넣어 저장 (A)' : '소리 빼고 저장 (A)';
     saveBtn.disabled = state.saving;
     saveBtn.textContent = state.saving ? '저장 중…' : '구간 저장';
   };
@@ -231,7 +242,7 @@ export function openEditor({ clip, onSave, onClose }) {
     paint();
     let ok = false;
     try {
-      ok = await onSave(clip.start + state.start, clip.start + state.end);
+      ok = await onSave(clip.start + state.start, clip.start + state.end, { dropAudio: state.dropAudio });
     } finally {
       state.saving = false;
       if (open === api) {
@@ -250,6 +261,13 @@ export function openEditor({ clip, onSave, onClose }) {
     paint();
   };
   muteBtn.addEventListener('click', toggleMute);
+  /** 소리 빼고 저장. on을 주지 않으면 뒤집는다 */
+  const setDropAudio = (on = !state.dropAudio) => {
+    if (!hasAudio) return;
+    state.dropAudio = !!on;
+    paint();
+  };
+  dropBtn.addEventListener('click', () => setDropAudio());
   saveBtn.addEventListener('click', save);
   cancelBtn.addEventListener('click', close);
   const toStart = el('button', { className: 'secondary small', type: 'button', textContent: '여기서 시작 (I)', onclick: () => setStart(state.time) });
@@ -264,8 +282,8 @@ export function openEditor({ clip, onSave, onClose }) {
     el('div', { className: 'bar' }, playBtn, muteBtn, timeText),
     track,
     el('div', { className: 'range' },
-      el('label', {}, '시작', startIn), el('label', {}, '끝', endIn), toStart, toEnd, len),
-    el('div', { className: 'hint', textContent: '시작은 키프레임(약 1초 간격, 타임라인 아래 눈금)에 맞춰집니다. Space 재생 · ←/→ 한 프레임(Shift: 1초) · I/O 시작/끝 · M 소리 · Enter 저장' }));
+      el('label', {}, '시작', startIn), el('label', {}, '끝', endIn), toStart, toEnd, len, el('span', { className: 'space' }), dropBtn),
+    el('div', { className: 'hint', textContent: '시작은 키프레임(약 1초 간격, 타임라인 아래 눈금)에 맞춰집니다. Space 재생 · ←/→ 한 프레임(Shift: 1초) · I/O 시작/끝 · M 미리보기 소리 · A 소리 빼기 · Enter 저장' }));
   const back = el('div', { className: 'back', tabIndex: -1 }, box);
   back.addEventListener('keydown', (e) => {
     const inInput = e.composedPath()[0] instanceof HTMLInputElement;
@@ -289,6 +307,7 @@ export function openEditor({ clip, onSave, onClose }) {
     else if (e.code === 'KeyI') setStart(state.time);
     else if (e.code === 'KeyO') setEnd(state.time);
     else if (e.code === 'KeyM') toggleMute();
+    else if (e.code === 'KeyA') setDropAudio();
     else return;
     e.preventDefault();
   });
@@ -306,6 +325,7 @@ export function openEditor({ clip, onSave, onClose }) {
     play,
     pause,
     setRange,
+    setDropAudio,
     player,
     get state() {
       return { ...state, duration, keyTimes, playing: player.playing, stats: { ...player.stats }, audio: player.audio ? { usable: player.audio.usable, ...player.audio.stats } : null };

@@ -330,8 +330,8 @@ export class ReplayManager {
     const clip = await held.capture();
     const drop = this.#heldDropper(held);
     const exportRange = clip.export;
-    clip.export = async (from, to) => {
-      const result = await exportRange(from, to);
+    clip.export = async (from, to, opts) => {
+      const result = await exportRange(from, to, opts);
       drop();
       return result;
     };

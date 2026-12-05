@@ -36,6 +36,10 @@ input { font: inherit; color: var(--ac-text); background: var(--ac-field); borde
 input:focus { outline: 2px solid var(--ac-accent); outline-offset: -1px; }
 .len { color: var(--ac-text); font-variant-numeric: tabular-nums; }
 .hint { color: var(--ac-text-muted); font-size: 12px; }
+.range .space { flex: 1; }
+/* 소리 빼기 토글: 두 글자를 한 칸에 겹쳐 폭을 긴 쪽에 고정 (켜도 바탕색은 그대로, 글자만 바뀜) */
+button.toggle { display: inline-grid; }
+button.toggle > span { grid-area: 1 / 1; text-align: center; }
 button { font: inherit; color: var(--ac-text-strong); background: var(--ac-accent); border: 0; border-radius: var(--ac-radius-sm); padding: 5px 14px; cursor: pointer; }
 button.secondary { background: var(--ac-secondary); }
 button.small { padding: 2px 8px; font-size: 12px; }

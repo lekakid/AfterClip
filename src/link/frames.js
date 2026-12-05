@@ -296,7 +296,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     let released = false;
     const tracks = { video: clip.decoderConfig, audio: clip.audioConfig, audioCodec: clip.audioCodec };
     // 받은 녹화로 직접 묶는다 (ReplaySession.capture의 export와 같은 저장 정보, 세션 상태는 잡은 때의 값)
-    clip.export = async (from, to) => {
+    clip.export = async (from, to, { dropAudio = false } = {}) => {
       const result = await packSnapshot(sliceSnapshot(clip, from, to), tracks, {
         extra: {
           requestedSec: +(to - from).toFixed(3),
@@ -306,6 +306,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
         },
         audio: clip.audioState,
         status: () => clip.status,
+        dropAudio,
       });
       download(result.blob, makeFileName('mp4', document.title));
       return result;

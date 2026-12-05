@@ -1,4 +1,4 @@
-import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, STAMP_CORNERS, autoBitrate } from '../prefs/defaults.js';
+import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, SHOT_FORMATS, STAMP_CORNERS, autoBitrate } from '../prefs/defaults.js';
 import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
@@ -13,6 +13,7 @@ import CSS from './settings.css?inline';
  */
 const sideLabel = (s) => `${s}p`;
 const STAMP_LABELS = { '': '넣지 않음', 'top-left': '왼쪽 위', 'top-right': '오른쪽 위', 'bottom-left': '왼쪽 아래', 'bottom-right': '오른쪽 아래' };
+const FORMAT_LABELS = { png: 'PNG', jpg: 'JPG', webp: 'WebP' };
 const mbps = (bps) => `${+(bps / 1e6).toFixed(1)}Mbps`;
 
 let open = null; // 이미 열린 창이 있으면 다시 열지 않는다
@@ -64,6 +65,7 @@ function cleanDraft(draft) {
     if (Object.hasOwn(DEFAULTS, k) && typeof v === typeof DEFAULTS[k]) values[k] = v;
   }
   if (!SHORT_SIDES.includes(values.outputShortSide)) delete values.outputShortSide;
+  if ('screenshotFormat' in values && !SHOT_FORMATS.includes(values.screenshotFormat)) delete values.screenshotFormat;
   if ('screenshotStamp' in values && values.screenshotStamp !== '' && !STAMP_CORNERS.includes(values.screenshotStamp)) delete values.screenshotStamp;
   const tab = Number.isInteger(draft.tab) ? draft.tab : 0;
   return {
@@ -109,13 +111,16 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const stamp = el('select', {}, ...['', ...STAMP_CORNERS].map((c) => el('option', { value: c, textContent: STAMP_LABELS[c] })));
   stamp.value = config.screenshotStamp;
   const debug = el('input', { type: 'checkbox', checked: config.debug });
+  const shotFormat = el('select', {}, ...SHOT_FORMATS.map((f) => el('option', { value: f, textContent: FORMAT_LABELS[f] })));
+  shotFormat.value = config.screenshotFormat;
   const shotSwap = el('input', { type: 'checkbox', checked: config.screenshotButtonSwap });
   const shotSwapHint = el('div', { className: 'hint clicks' });
-  const refreshShotSwap = () => (shotSwap.checked
-    ? clickMap(shotSwapHint, 'PNG 파일', '클립보드')
-    : clickMap(shotSwapHint, '클립보드', 'PNG 파일'));
+  const refreshShotSwap = () => {
+    const file = `${FORMAT_LABELS[shotFormat.value]} 파일`;
+    if (shotSwap.checked) clickMap(shotSwapHint, file, '클립보드');
+    else clickMap(shotSwapHint, '클립보드', file);
+  };
   shotSwap.addEventListener('change', refreshShotSwap);
-  refreshShotSwap();
   const saveSwap = el('input', { type: 'checkbox', checked: config.saveButtonSwap });
   const swapHint = el('div', { className: 'hint clicks' });
   const refreshSwap = () => (saveSwap.checked
@@ -125,7 +130,14 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   refreshSwap();
   // 파일 이름 틀 (녹화·스크린샷 따로)
   const recName = fileNameField({ value: config.recordFileName, tokens: NAME_TOKENS.record, ext: 'mp4', root: layer.root });
-  const shotName = fileNameField({ value: config.screenshotFileName, tokens: NAME_TOKENS.screenshot, ext: 'png', root: layer.root });
+  const shotName = fileNameField({ value: config.screenshotFileName, tokens: NAME_TOKENS.screenshot, ext: shotFormat.value, root: layer.root });
+  // 파일 유형을 바꾸면 버튼 동작 안내와 파일 이름 미리보기의 확장자도 바꾼다
+  const refreshShotFormat = () => {
+    refreshShotSwap();
+    shotName.setExt(shotFormat.value);
+  };
+  shotFormat.addEventListener('change', refreshShotFormat);
+  refreshShotSwap();
 
   // 사이트별 동작 (사용 안 함·수동·자동). 이 창을 띄운 페이지의 사이트는 굵게 표시한다.
   // 기본 사이트 뒤에 사용자가 추가한 사이트를 두고, 그것만 지울 수 있다 (저장을 눌러야 반영)
@@ -233,6 +245,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     editHotkey: editKey.value,
     saveButtonSwap: saveSwap.checked,
     recordFileName: recName.value,
+    screenshotFormat: shotFormat.value,
     screenshotFileName: shotName.value,
     recordHotkey: recKey.value,
     screenshotFileHotkey: shotFileKey.value,
@@ -311,12 +324,14 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         row('셔터음', el('label', {}, shotSound, ' 켜기')),
         el('h3', {}, '저장 설정'),
         row('영상 시각 넣기', stamp),
+        row('파일 유형', shotFormat),
         row('파일 이름', shotName.field, shotName.tokenBar),
         row('미리보기', shotName.preview),
       ],
       reset() {
         shotSwap.checked = DEFAULTS.screenshotButtonSwap;
-        refreshShotSwap();
+        shotFormat.value = DEFAULTS.screenshotFormat;
+        refreshShotFormat();
         shotSound.checked = DEFAULTS.screenshotSound;
         stamp.value = DEFAULTS.screenshotStamp;
         shotName.set(DEFAULTS.screenshotFileName);

@@ -1,16 +1,25 @@
-/** 스크린샷: 영상의 지금 프레임 → PNG (클립보드용 압축 없는 PNG, 파일·다른 탭에 보낼 압축한 PNG) */
+/** 스크린샷: 영상의 지금 프레임 → 이미지 (클립보드용 압축 없는 PNG, 파일(PNG·JPG·WebP)·다른 탭에 보낼 압축한 PNG) */
+
+/** 스크린샷 파일 유형 → MIME (prefs/defaults.js SHOT_FORMATS) */
+export const SHOT_TYPES = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
+/** JPG·WebP 화질 (canvas.toBlob quality). 0.92는 Chrome·Firefox JPEG 기본값 */
+const LOSSY_QUALITY = 0.92;
+
+/** MIME → 확장자. 브라우저가 요청한 유형을 만들지 못해 PNG로 돌려준 경우에도 맞는 확장자를 붙이게 */
+export const shotExt = (type) => Object.keys(SHOT_TYPES).find((k) => SHOT_TYPES[k] === type) ?? 'png';
 
 /**
  * 영상의 지금 프레임을 원본 해상도 PNG로. 교차 출처 영상이면 바로 SecurityError.
  * 그리기는 바로 하고 PNG(blob)는 Promise로 돌려준다: 클립보드에 넣을 때 사용자 동작(클릭) 직후
  * clipboard.write를 기다림 없이 불러야 하므로 (ClipboardItem은 Promise<Blob>을 받는다).
  * @param {HTMLVideoElement} video
- * @param {{ raw?: boolean, stamp?: string }} [opts] raw: 클립보드용 압축 없는 PNG (rawPng). 아니면 압축한 PNG (파일·다른 탭에 보낼 것)
+ * @param {{ raw?: boolean, stamp?: string, format?: string }} [opts] raw: 클립보드용 압축 없는 PNG (rawPng). 아니면 file()
+ *   format: file()의 유형 (SHOT_TYPES 키). 기본 png (다른 탭에 보낼 것)
  *   stamp: 영상 시각을 찍을 구석 (prefs/defaults.js STAMP_CORNERS). 빈 문자열이면 찍지 않는다
  * @returns {{ width: number, height: number, blob: Promise<Blob>, file: () => Promise<Blob> }}
- *   file: 같은 프레임의 압축한 PNG (클립보드에 넣지 못해 파일로 대신 저장할 때)
+ *   file: 같은 프레임을 format으로 압축한 이미지 (파일로 저장할 때, 클립보드에 넣지 못해 파일로 대신 저장할 때)
  */
-export function captureFrame(video, { raw = false, stamp = '' } = {}) {
+export function captureFrame(video, { raw = false, stamp = '', format = 'png' } = {}) {
   const w = video.videoWidth;
   const h = video.videoHeight;
   if (!w || !h || video.readyState < 2) throw new Error('아직 표시된 화면이 없음');
@@ -22,7 +31,7 @@ export function captureFrame(video, { raw = false, stamp = '' } = {}) {
   // 라이브(길이가 Infinity)는 재생 위치가 영상 속 시각이 아니므로 찍지 않는다
   if (stamp && Number.isFinite(video.duration)) drawStamp(ctx, w, h, stampText(video.currentTime), stamp);
   let packed = null;
-  const file = () => (packed ??= canvasPng(canvas));
+  const file = () => (packed ??= canvasBlob(canvas, SHOT_TYPES[format] ?? SHOT_TYPES.png));
   // 교차 출처 영상을 그린 캔버스는 읽을 수 없다: toBlob·getImageData가 바로 SecurityError를 던진다
   return { width: w, height: h, blob: raw ? rawPng(ctx, w, h) : file(), file };
 }
@@ -62,14 +71,32 @@ function drawStamp(ctx, w, h, text, corner) {
   ctx.restore();
 }
 
-/** canvas.toBlob을 Promise로 (Chrome은 메인 스레드가 한가할 때 조금씩 압축한다) */
-function canvasPng(canvas) {
+/** canvas.toBlob을 Promise로 (Chrome은 메인 스레드가 한가할 때 조금씩 압축한다). JPG·WebP는 LOSSY_QUALITY */
+function canvasBlob(canvas, type = SHOT_TYPES.png) {
   let done;
   const blob = new Promise((resolve, reject) => {
     done = { resolve, reject };
   });
-  canvas.toBlob((b) => (b ? done.resolve(b) : done.reject(new Error('이미지를 만들지 못함'))), 'image/png');
+  canvas.toBlob((b) => (b ? done.resolve(b) : done.reject(new Error('이미지를 만들지 못함'))), type, type === SHOT_TYPES.png ? undefined : LOSSY_QUALITY);
   return blob;
+}
+
+/**
+ * 받은 PNG(다른 프레임·탭이 찍은 것)를 파일 유형으로 바꾼다. PNG면 그대로.
+ * @param {Blob} blob PNG
+ * @param {string} format SHOT_TYPES 키
+ * @returns {Promise<Blob>}
+ */
+export async function convertImage(blob, format) {
+  const type = SHOT_TYPES[format];
+  if (!type || type === blob.type) return blob;
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement('canvas');
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext('2d').drawImage(bitmap, 0, 0);
+  bitmap.close();
+  return canvasBlob(canvas, type);
 }
 
 /*

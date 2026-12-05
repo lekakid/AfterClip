@@ -230,9 +230,11 @@ $('start').onclick = async () => {
           saveConfig: (next) => ({ ...Object.assign(cfg, next) }),
           copyText: (t) => navigator.clipboard.writeText(t).catch(() => {}),
           download: (data, name) => {
-            if (name.endsWith('.png')) {
-              // 스크린샷(ArrayBuffer): 내려받지 않고 기록만 (iframe 시험이면 최상위에 맡기고 최상위의 __topDownloads에도 남음)
-              (window.__shots ??= []).push({ name, bytes: data.byteLength, sentToTop: frameBridge?.sendFile(data, name) ?? null });
+            if (/\.(png|jpg|webp)$/.test(name)) {
+              // 스크린샷(ArrayBuffer): 내려받지 않고 기록만 (iframe 시험이면 최상위에 맡기고 최상위의 __topDownloads에도 남음).
+              // magic: 첫 12바이트 (PNG 89504e47, JPG ffd8ff, WebP 52494646…57454250)
+              const magic = [...new Uint8Array(data, 0, Math.min(12, data.byteLength))].map((b) => b.toString(16).padStart(2, '0')).join('');
+              (window.__shots ??= []).push({ name, bytes: data.byteLength, magic, sentToTop: frameBridge?.sendFile(data, name) ?? null });
               return;
             }
             // MP4는 Blob. 파일 이름은 window.__savedNames에 남긴다

@@ -23,12 +23,13 @@ const SAMPLE = {
  * @param {string[]} opts.tokens 넣을 수 있는 항목 (output/file-name.js NAME_TOKENS)
  * @param {string} opts.ext 미리보기에 붙일 확장자
  * @param {ShadowRoot | Document} opts.root 칸이 든 루트 (선택 영역을 읽는다)
- * @returns {{ field: HTMLElement, tokenBar: HTMLElement, preview: HTMLElement, value: string, set: (v: string) => void }}
+ * @returns {{ field: HTMLElement, tokenBar: HTMLElement, preview: HTMLElement, value: string, set: (v: string) => void, setExt: (ext: string) => void }}
  */
 export function fileNameField({ value, tokens, ext, root }) {
   const field = el('div', { className: 'name-field', contentEditable: 'true', spellcheck: false, role: 'textbox', ariaLabel: '파일 이름' });
   const previewName = el('span');
-  const preview = el('div', { className: 'name-preview' }, previewName, el('span', { className: 'ext', textContent: `.${ext}` }));
+  const extName = el('span', { className: 'ext', textContent: `.${ext}` });
+  const preview = el('div', { className: 'name-preview' }, previewName, extName);
   const values = fileNameValues(SAMPLE);
 
   const chip = (token) => el('span', { className: 'chip', contentEditable: 'false', textContent: token, title: NAME_TOKEN_HINTS[token], dataset: { token } });
@@ -121,6 +122,10 @@ export function fileNameField({ value, tokens, ext, root }) {
       caret = null;
       draw(v);
       refresh();
+    },
+    /** 미리보기 확장자를 바꾼다 (스크린샷 파일 유형) */
+    setExt(e) {
+      extName.textContent = `.${e}`;
     },
   };
 }

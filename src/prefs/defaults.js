@@ -15,9 +15,10 @@ export const DEFAULTS = {
   saveButtonSwap: false, // 저장 버튼: false면 클릭은 바로 저장·오른쪽 클릭은 편집 창, true면 서로 바꿈
   recordHotkey: '', // 녹화 시작/중단 단축키. 마우스 아래 영상. 빈 문자열이면 끔 (기본)
   screenshotSound: true, // 스크린샷을 찍으면 셔터음 (ui/shutter.js)
-  screenshotFileHotkey: 'Ctrl+KeyS', // 스크린샷을 PNG 파일로 저장하는 단축키. 영상 위에서만 브라우저의 '페이지 저장'을 가로챔. 빈 문자열이면 끔
+  screenshotFileHotkey: 'Ctrl+KeyS', // 스크린샷을 파일로 저장하는 단축키. 영상 위에서만 브라우저의 '페이지 저장'을 가로챔. 빈 문자열이면 끔
   screenshotHotkey: 'Ctrl+KeyC', // 스크린샷을 클립보드에 복사하는 단축키. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
   screenshotStamp: '', // 스크린샷 구석에 영상 시각(HH:MM:SS)을 찍을 위치 (STAMP_CORNERS 중 하나). 빈 문자열이면 찍지 않음 (기본)
+  screenshotFormat: 'png', // 스크린샷 파일 유형 (SHOT_FORMATS 중 하나). 클립보드는 늘 PNG
   screenshotFileName: DEFAULT_FILE_NAME, // 스크린샷 파일 이름 틀
   screenshotButtonSwap: false, // 스크린샷 버튼: false면 클릭은 클립보드·오른쪽 클릭은 PNG 파일, true면 서로 바꿈 (예전 screenshotTarget은 버림)
   showOverlay: true, // 영상 위에 녹화 상태와 저장 버튼 표시. false면 Shift를 누른 채 영상에 마우스를 올릴 때만 (ui/overlay.js)
@@ -32,6 +33,9 @@ export const SHORT_SIDES = [480, 720, 1080];
 
 /** 스크린샷 영상 시각 위치 (output/screenshot.js) */
 export const STAMP_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+
+/** 스크린샷 파일 유형 (output/screenshot.js SHOT_TYPES) */
+export const SHOT_FORMATS = ['png', 'jpg', 'webp'];
 
 /** 저장 길이 상한(초). 1080p 자동 13.5Mbps로 5분이면 약 490MB로 메모리 상한(500MB) 안에 든다 */
 export const MAX_BUFFER_SECONDS = 300;
@@ -71,6 +75,7 @@ export function normalizeConfig(cfg) {
     else used.add(out[k]);
   }
   if (out.screenshotStamp !== '' && !STAMP_CORNERS.includes(out.screenshotStamp)) out.screenshotStamp = DEFAULTS.screenshotStamp;
+  if (!SHOT_FORMATS.includes(out.screenshotFormat)) out.screenshotFormat = DEFAULTS.screenshotFormat;
   for (const k of ['recordFileName', 'screenshotFileName']) out[k] = normalizeFileName(out[k]);
   for (const k of ['showOverlay', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotSound', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
   return out;

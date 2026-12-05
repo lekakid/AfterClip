@@ -133,11 +133,11 @@ function unpackClip(meta, buffer) {
   };
 }
 
-/** 파일 이름 보정: 경로 문자를 지우고 확장자는 .mp4(녹화)나 .png(스크린샷)만 둔다 */
+/** 파일 이름 보정: 경로 문자를 지우고 확장자는 .mp4(녹화)나 .png·.jpg·.webp(스크린샷)만 둔다 */
 function safeFileName(name) {
   const raw = String(name ?? '');
-  const ext = /\.png$/i.test(raw) ? 'png' : 'mp4';
-  const base = raw.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.(mp4|png)$/i, '').trim().slice(0, 120);
+  const ext = /\.(png|jpg|webp)$/i.exec(raw)?.[1].toLowerCase() ?? 'mp4';
+  const base = raw.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.(mp4|png|jpg|webp)$/i, '').trim().slice(0, 120);
   return `${base || 'replay'}.${ext}`;
 }
 

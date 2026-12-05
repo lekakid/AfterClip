@@ -15,7 +15,7 @@ src/
   capture/             시계, 영상·소리 캡처
   encode/              H.264·AAC/Opus 인코더
   mux/                 mp4 먹싱 · pack 저장 정보
-  output/              download · file-name 파일 이름 틀 · screenshot PNG · diagnose 진단
+  output/              download · file-name 파일 이름 틀 · screenshot 스크린샷 이미지 · diagnose 진단
   ui/                  layer · toast · hotkey · pointer · overlay · settings · file-name-field · shutter
   ui/editor/           editor 편집 창 · preview 영상 · preview-audio 소리
 test/                  replay.html · frame.html · blank.html · embed.html
@@ -32,9 +32,9 @@ docs/                  개발 문서
 - `app.js`: 사용자 기능 연결 (GM API는 넘겨받음). 스크린샷·저장·설정 창 흐름은 `app/`의 모듈이 맡고, `createApp`은 공유 상태(설정·버튼 위치·사이트 켜짐)를 들고 버튼·단축키·다른 프레임 요청을 그 흐름에 잇는다.
   - 녹화 시작/중단: 버튼 오른쪽 클릭은 버퍼를 비우고 중단
   - 저장: 저장 버튼 클릭은 바로 저장·오른쪽 클릭은 편집 창 (설정 saveButtonSwap이면 서로 바꿈). 단축키는 녹화 저장(hotkey, 바로 저장)·편집 창(editHotkey) 둘로 나뉜다. 편집 창이 떠 있으면 둘 다 고른 구간 저장이고 다른 단축키는 쉰다
-  - 스크린샷: 버튼 클릭은 클립보드·오른쪽 클릭은 PNG 파일 (설정 screenshotButtonSwap이면 서로 바꿈)
+  - 스크린샷: 버튼 클릭은 클립보드·오른쪽 클릭은 파일 (설정 screenshotButtonSwap이면 서로 바꿈). 클립보드는 늘 PNG, 파일은 설정 screenshotFormat(PNG·JPG·WebP)
   - 단축키: 마우스가 영상 위일 때만. 시작/중단·녹화 저장·편집 창은 기본 없음(저장·편집 창은 녹화 중일 때만), 스크린샷 파일 Ctrl+S, 스크린샷 클립보드 Ctrl+C(글자를 선택해 두었으면 가로채지 않음). 겹치면 `normalizeConfig`가 HOTKEY_KEYS 순서로 뒤의 것을 끈다
-  - iframe·다른 탭 영상: 저장·편집 창은 그쪽에 명령(`save`, `edit` 플래그)을 넘기고, 스크린샷은 이미지를 받아 이 프레임에서 클립보드에 넣거나 내려받는다 (파일은 압축한 PNG로 받음)
+  - iframe·다른 탭 영상: 저장·편집 창은 그쪽에 명령(`save`, `edit` 플래그)을 넘기고, 스크린샷은 이미지를 받아 이 프레임에서 클립보드에 넣거나 내려받는다 (파일은 압축한 PNG로 받아 이 프레임이 screenshotFormat으로 바꿈: `convertImage`)
   - 예전 설정 saveHotkeyAction 'edit'은 `migrateConfig`(prefs/defaults.js)가 읽을 때 쓰던 저장 단축키를 편집 창 단축키로 옮긴다
 - `app/shot.js`: 스크린샷 흐름 `createShots`
   - 이 프레임 영상 → 클립보드(못 넣으면 파일)·파일, 셔터음
@@ -110,7 +110,7 @@ docs/                  개발 문서
   - 제목은 `stripSiteName`으로 사이트 이름을 뗀다: 영상·페이지 호스트의 사이트(`sites.js` `titles`)와 호스트 이름 부분(목록에 없는 사이트)이 구분 기호(`- | – — · • / :`, `_`, ` on `)와 함께 앞이나 뒤에 붙은 것을 한 번씩만 (`가수 - 숲 - YouTube` → `가수 - 숲`). YouTube 알림 수 `(3) `도 뗀다
   - 채운 뒤 경로·제어 문자는 `_`, 끝의 점·공백은 지우고 120자로 자르며 Windows 예약 이름(CON 등)에는 `_`를 붙인다. 빈 결과는 `AfterClip`
   - 제목은 녹화·스크린샷 모두 영상이 있는 문서의 제목이다 (비었으면 최상위가 bus로 보낸 페이지 제목이나 받는 쪽 제목). 최상위 편집 창 저장은 `save.js`가 iframe이 녹화 사본과 함께 보낸 제목(`clip.title`)·호스트(`clip.host`)로 짓는다. iframe·다른 탭 영상(키를 받은 프레임·탭이 아닌 곳)의 스크린샷은 그쪽이 PNG와 함께 영상 시각·호스트·제목을 보낸다 (`shotPlace`. 다른 탭은 그 탭 iframe 영상이면 iframe 제목, blob 읽기에 실패해 base64로 다시 보낼 때도 같은 값)
-- `screenshot.js`: 스크린샷(현재 프레임 → PNG). 클립보드용은 조금씩 나눠 만드는 압축 없는 PNG, 파일·다른 탭에 보낼 것은 toBlob
+- `screenshot.js`: 스크린샷(현재 프레임 → 이미지). 클립보드용은 조금씩 나눠 만드는 압축 없는 PNG, 파일·다른 탭에 보낼 것은 toBlob (파일은 설정한 유형, JPG·WebP 화질 0.92, 다른 탭에 보낼 것은 PNG). 받은 PNG는 `convertImage`로 바꾸고, 확장자는 만든 이미지의 MIME(`shotExt`)으로 붙인다
   - 설정 `screenshotStamp`(구석 위치, 빈 값이면 끔)이면 프레임을 그린 캔버스 구석에 영상 시각 `HH:MM:SS`(`currentTime` 버림)를 흰 글자 + 검은 그림자로 그린다. 글자 크기는 짧은 변의 3.5%, 여백은 글자 크기만큼. 클립보드·파일·iframe·다른 탭 스크린샷이 모두 `captureFrame`을 거치므로 같은 그림이 된다 (iframe·다른 탭은 영상이 있는 프레임의 설정을 따름). 길이가 Infinity인 라이브는 찍지 않는다
 - `diagnose.js`: 패킷 분석, MP4 다시 읽어 검증 (진단용)
 

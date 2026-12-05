@@ -28,9 +28,10 @@ window.__topConnects = 0;
 // 최상위가 저장한 파일 기록 (실제로 내려받지는 않는다): iframe이 보낸 파일, 최상위 편집 창이 묶은 MP4, iframe 영상의 스크린샷 파일
 window.__topDownloads = [];
 const topDownload = (data, name) => {
-  // MP4는 Blob, PNG는 ArrayBuffer
+  // MP4는 Blob, 스크린샷은 ArrayBuffer (magic: 첫 12바이트)
   const bytes = data instanceof Blob ? data.size : data.byteLength;
-  window.__topDownloads.push({ name, bytes });
+  const magic = data instanceof ArrayBuffer ? [...new Uint8Array(data, 0, Math.min(12, bytes))].map((b) => b.toString(16).padStart(2, '0')).join('') : '';
+  window.__topDownloads.push({ name, bytes, magic });
   // 최상위 편집 창이 묶은 MP4는 iframe에 없으므로, iframe의 __beeps·__sync 등이 분석하도록 iframe 쪽 #out에 넣는다 (같은 출처)
   const out = name.endsWith('.mp4') && bytes ? document.getElementById('child').contentDocument?.getElementById('out') : null;
   if (out) out.src = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));

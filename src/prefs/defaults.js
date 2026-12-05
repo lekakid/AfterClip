@@ -1,4 +1,6 @@
 // 설정 기본값과 계산 (GM API를 쓰지 않으므로 시험 페이지에서도 불러올 수 있다)
+import { DEFAULT_FILE_NAME, normalizeFileName } from '../output/file-name.js';
+
 export const DEFAULTS = {
   bufferSeconds: 30, // 저장할 길이(초), 최대 MAX_BUFFER_SECONDS
   maxBufferMB: 500, // 버퍼 메모리 상한(MB). 넘으면 오래된 부분부터 버림
@@ -9,12 +11,14 @@ export const DEFAULTS = {
   audioOffsetMs: 0, // 소리 싱크 보정(ms). +면 소리가 늦게, -면 빠르게
   hotkey: '', // 녹화 저장 단축키 (ui/hotkey.js 형식): 최근 N초를 바로 저장. 녹화 중인 영상 위에서만. 빈 문자열이면 끔 (기본)
   editHotkey: '', // 편집 창 단축키: 녹화를 편집 창으로 연다. 녹화 중인 영상 위에서만. 빈 문자열이면 끔 (기본)
+  recordFileName: DEFAULT_FILE_NAME, // 녹화 파일 이름 틀 (output/file-name.js). '<제목>'처럼 항목을 < >로 감싼다
   saveButtonSwap: false, // 저장 버튼: false면 클릭은 바로 저장·오른쪽 클릭은 편집 창, true면 서로 바꿈
   recordHotkey: '', // 녹화 시작/중단 단축키. 마우스 아래 영상. 빈 문자열이면 끔 (기본)
   screenshotSound: true, // 스크린샷을 찍으면 셔터음 (ui/shutter.js)
   screenshotFileHotkey: 'Ctrl+KeyS', // 스크린샷을 PNG 파일로 저장하는 단축키. 영상 위에서만 브라우저의 '페이지 저장'을 가로챔. 빈 문자열이면 끔
   screenshotHotkey: 'Ctrl+KeyC', // 스크린샷을 클립보드에 복사하는 단축키. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
   screenshotStamp: '', // 스크린샷 구석에 영상 시각(HH:MM:SS)을 찍을 위치 (STAMP_CORNERS 중 하나). 빈 문자열이면 찍지 않음 (기본)
+  screenshotFileName: DEFAULT_FILE_NAME, // 스크린샷 파일 이름 틀
   screenshotButtonSwap: false, // 스크린샷 버튼: false면 클릭은 클립보드·오른쪽 클릭은 PNG 파일, true면 서로 바꿈 (예전 screenshotTarget은 버림)
   showOverlay: true, // 영상 위에 녹화 상태와 저장 버튼 표시. false면 Shift를 누른 채 영상에 마우스를 올릴 때만 (ui/overlay.js)
   debug: false, // 디버그 모드: 저장 뒤 MP4를 다시 읽어 분석하고, 진단 로그 복사 알림을 띄운다
@@ -67,6 +71,7 @@ export function normalizeConfig(cfg) {
     else used.add(out[k]);
   }
   if (out.screenshotStamp !== '' && !STAMP_CORNERS.includes(out.screenshotStamp)) out.screenshotStamp = DEFAULTS.screenshotStamp;
+  for (const k of ['recordFileName', 'screenshotFileName']) out[k] = normalizeFileName(out[k]);
   for (const k of ['showOverlay', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotSound', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
   return out;
 }

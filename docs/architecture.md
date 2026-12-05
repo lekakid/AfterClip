@@ -15,8 +15,8 @@ src/
   capture/             시계, 영상·소리 캡처
   encode/              H.264·AAC/Opus 인코더
   mux/                 mp4 먹싱 · pack 저장 정보
-  output/              download · screenshot PNG · diagnose 진단
-  ui/                  layer · toast · hotkey · pointer · overlay · settings · shutter
+  output/              download · file-name 파일 이름 틀 · screenshot PNG · diagnose 진단
+  ui/                  layer · toast · hotkey · pointer · overlay · settings · file-name-field · shutter
   ui/editor/           editor 편집 창 · preview 영상 · preview-audio 소리
 test/                  replay.html · frame.html · blank.html · embed.html
 tools/                 dev-test.mjs 시험 서버 · browser/ 시험 브라우저 도구
@@ -104,7 +104,12 @@ docs/                  개발 문서
 
 ## output/ 파일·진단
 
-- `download.js`: 파일 이름, 다운로드
+- `download.js`: 파일 이름(`makeFileName`: 설정의 틀 + 이 문서 제목·이 프레임 호스트 기본값), 다운로드
+- `file-name.js`: 파일 이름 틀. 설정 `recordFileName`·`screenshotFileName`은 `<제목>_<날짜>-<시각>`처럼 항목을 `< >`로 감싼 글자(`< >`는 파일 이름에 못 쓰는 글자라 사용자가 적은 글자와 섞이지 않음, 모르는 `<이름>`은 글자로 남아 `_`로 바뀜)
+  - 항목: 녹화는 제목·사이트·날짜·시각·길이(`30초`), 스크린샷은 제목·사이트·날짜·시각·영상 시각(`01-23-45`, 라이브는 빈 값). 사이트는 영상이 있는 프레임 호스트로 `sites.js` 이름을 찾고, 목록에 없으면 호스트
+  - 제목은 `stripSiteName`으로 사이트 이름을 뗀다: 영상·페이지 호스트의 사이트(`sites.js` `titles`)와 호스트 이름 부분(목록에 없는 사이트)이 구분 기호(`- | – — · • / :`, `_`, ` on `)와 함께 앞이나 뒤에 붙은 것을 한 번씩만 (`가수 - 숲 - YouTube` → `가수 - 숲`). YouTube 알림 수 `(3) `도 뗀다
+  - 채운 뒤 경로·제어 문자는 `_`, 끝의 점·공백은 지우고 120자로 자르며 Windows 예약 이름(CON 등)에는 `_`를 붙인다. 빈 결과는 `AfterClip`
+  - 제목은 녹화·스크린샷 모두 영상이 있는 문서의 제목이다 (비었으면 최상위가 bus로 보낸 페이지 제목이나 받는 쪽 제목). 최상위 편집 창 저장은 `save.js`가 iframe이 녹화 사본과 함께 보낸 제목(`clip.title`)·호스트(`clip.host`)로 짓는다. iframe·다른 탭 영상(키를 받은 프레임·탭이 아닌 곳)의 스크린샷은 그쪽이 PNG와 함께 영상 시각·호스트·제목을 보낸다 (`shotPlace`. 다른 탭은 그 탭 iframe 영상이면 iframe 제목, blob 읽기에 실패해 base64로 다시 보낼 때도 같은 값)
 - `screenshot.js`: 스크린샷(현재 프레임 → PNG). 클립보드용은 조금씩 나눠 만드는 압축 없는 PNG, 파일·다른 탭에 보낼 것은 toBlob
   - 설정 `screenshotStamp`(구석 위치, 빈 값이면 끔)이면 프레임을 그린 캔버스 구석에 영상 시각 `HH:MM:SS`(`currentTime` 버림)를 흰 글자 + 검은 그림자로 그린다. 글자 크기는 짧은 변의 3.5%, 여백은 글자 크기만큼. 클립보드·파일·iframe·다른 탭 스크린샷이 모두 `captureFrame`을 거치므로 같은 그림이 된다 (iframe·다른 탭은 영상이 있는 프레임의 설정을 따름). 길이가 Infinity인 라이브는 찍지 않는다
 - `diagnose.js`: 패킷 분석, MP4 다시 읽어 검증 (진단용)
@@ -112,6 +117,7 @@ docs/                  개발 문서
 ## ui/ 화면
 
 - `layer.js`: Shadow DOM + popover 최상위 레이어 (전체 화면 대응, 입력이 페이지로 새지 않게)
+  - 전체 화면이 아니면 `<html>`에 붙인다. 설정 창만 `inBody`로 `<body>`에 붙인다 (파일 이름 칸이 contenteditable인데 Firefox는 `<body>` 밖 contenteditable에 글자를 넣지 못함. popover라 위치는 `<body>` CSS 영향 없음)
   - 층마다 스타일은 JS 옆의 `.css` 파일(`toast.css`·`overlay.css`·`overlay-notice.css`·`settings.css`·`editor/editor.css`)에 두고 `import CSS from './x.css?inline'`으로 문자열을 받아 `createLayer({ css })`로 Shadow DOM의 `<style>`에 넣는다. `?inline` 없이 가져오면 vite-plugin-monkey가 `GM_addStyle`로 페이지 문서에 넣어 Shadow DOM에는 적용되지 않고 페이지를 건드린다. 빌드(배포·디버그 모두)에서 CSS는 압축된다
   - 색·글자색·바탕·그림자·모서리·글꼴은 `theme.css`의 `:host` 변수(`--ac-accent` 강조색, `--ac-highlight` 노랑, `--ac-text-*`, `--ac-surface` 등)로 모아 두고, `createLayer`가 층마다 CSS 앞에 붙인다. 층 CSS에서는 이 변수를 쓰고 값을 직접 쓰지 않는다. 직접 쓰는 것은 검정·흰색 반투명 겹침(배경 가림, 미리보기 가림)과 영상 바탕(`#000`)뿐이다. 새 역할의 색이 필요하면 `theme.css`에 변수를 더한다
 - `toast.js`: 페이지를 멈추지 않는 알림
@@ -125,7 +131,9 @@ docs/                  개발 문서
   - 버튼 줄이 안 보일 때 단축키 스크린샷 결과는 영상 오른쪽 아래에 짧게 띄우고, 버튼 줄 자리와 겹치면 다른 구석(왼쪽 아래 → 오른쪽 위 → 왼쪽 위)으로
 - `settings.js`: 설정 창
   - 탭: 일반(영상 위 버튼·사이트별 동작·사이트 추가/삭제)·녹화·스크린샷·단축키 (저장 버튼·스크린샷 버튼의 클릭·오른쪽 클릭 동작 바꾸기 포함. 그 아래에 누르는 쪽을 칠한 마우스 그림과 동작 이름으로 지금 동작을 보인다, `clickMap`)
+  - 녹화·스크린샷 탭은 "동작 설정"(버튼 동작·디버그 모드·셔터음)과 "저장 설정"(저장 길이·해상도·싱크 보정·영상 시각 넣기·파일 이름) 두 묶음
   - 저장·취소는 모든 탭 공통, "이 탭 기본값"은 보고 있는 탭만. 탭 내용을 한 칸에 겹쳐 창 높이를 가장 긴 탭에 맞춤
+- `file-name-field.js`: 설정 창의 파일 이름 칸. contenteditable 안에 항목을 `contenteditable=false` 알약(`data-token`)으로 두어 한 글자처럼 지워지고, 칸 아래 단추(mousedown을 막아 칸의 커서 유지)로 커서 자리에 넣는다. Enter는 줄바꿈 대신 창 저장, 붙여 넣기는 글자만. 미리보기는 YouTube 예시 값. Shadow DOM 선택 영역은 Chrome `root.getSelection()`, Firefox `document.getSelection()`
 - `shutter.js`: 스크린샷 셔터음 (설정 screenshotSound)
   - 녹음(shutter-sound.js, Ogg Opus 32kbps 모노 base64 약 2.3KB)을 decodeAudioData로 풀어 냄 (<audio>+data URL은 페이지 CSP에 막힐 수 있음)
   - 사용자 동작 안에서 AudioContext를 깨워 두고 성공하면 냄. iframe 영상의 단축키는 키를 받은 최상위가 냄

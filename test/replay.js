@@ -235,7 +235,8 @@ $('start').onclick = async () => {
               (window.__shots ??= []).push({ name, bytes: data.byteLength, sentToTop: frameBridge?.sendFile(data, name) ?? null });
               return;
             }
-            // MP4는 Blob
+            // MP4는 Blob. 파일 이름은 window.__savedNames에 남긴다
+            (window.__savedNames ??= []).push(name);
             $('out').src = URL.createObjectURL(data);
             // iframe 시험: 실제 스크립트처럼 최상위에 저장을 맡긴다 (최상위의 window.__topDownloads에 남음)
             window.__sentToTop = frameBridge?.sendFile(data, name) ?? null;

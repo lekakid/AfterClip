@@ -40,16 +40,22 @@ export function fullscreenTarget() {
 /** 층을 그 안에 붙여 보이고 누를 수 있는 요소인지 */
 export const canHoldLayer = (el) => !NO_CHILDREN.includes(el.nodeName);
 
-export function layerParent() {
+/**
+ * @param {boolean} [inBody=false] 전체 화면이 아닐 때 <html> 대신 <body>에 붙인다 (contenteditable이 있는 층).
+ *   Firefox는 <body> 밖에 붙은 contenteditable에 글자를 넣지 못한다 (browser-notes.md)
+ */
+export function layerParent(inBody = false) {
   const el = fullscreenTarget();
-  return el && canHoldLayer(el) ? el : document.documentElement;
+  if (el && canHoldLayer(el)) return el;
+  return (inBody && document.body) || document.documentElement;
 }
 
 /**
  * @param {string} tag 사용자 정의 요소 이름 (페이지 요소와 겹치지 않게)
- * @param {{ hostCss: string, css: string, isolate?: boolean }} opts isolate: 입력 이벤트를 페이지로 전달하지 않음
+ * @param {{ hostCss: string, css: string, isolate?: boolean, inBody?: boolean }} opts isolate: 입력 이벤트를 페이지로 전달하지 않음.
+ *   inBody: <body>에 붙인다 (layerParent). popover로 띄우므로 위치는 <body>의 CSS에 영향받지 않는다
  */
-export function createLayer(tag, { hostCss, css, isolate = false }) {
+export function createLayer(tag, { hostCss, css, isolate = false, inBody = false }) {
   const host = document.createElement(tag);
   host.style.cssText = BASE_HOST_CSS + hostCss;
   if ('popover' in host) host.popover = 'manual';
@@ -64,7 +70,7 @@ export function createLayer(tag, { hostCss, css, isolate = false }) {
     root,
     /** 붙이고 최상위로 올린다. 다른 최상위 레이어 요소(전체 화면, 페이지의 popover)보다 위에 오도록 다시 띄운다 */
     show() {
-      const parent = layerParent();
+      const parent = layerParent(inBody);
       if (host.parentNode !== parent) parent.append(host);
       if (!host.popover) return;
       try {

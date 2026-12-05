@@ -2,6 +2,8 @@ import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, STAMP_CO
 import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
+import { fileNameField } from './file-name-field.js';
+import { NAME_TOKENS } from '../output/file-name.js';
 import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, hostPattern, normalizeCustomSites, normalizeSiteModes, siteCovering, siteOf } from '../prefs/sites.js';
 import CSS from './settings.css?inline';
 
@@ -85,7 +87,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const config = draft ? { ...saved, ...draft.values } : saved; // 칸의 처음 값
   const siteModes = draft?.siteModes ?? savedModes;
   const customStart = draft?.customSites ?? normalizeCustomSites(savedCustom);
-  const layer = createLayer('afterclip-settings', { hostCss: 'inset:0;', css: CSS, isolate: true });
+  // 파일 이름 칸이 contenteditable이라 <body>에 붙인다 (layer.js layerParent)
+  const layer = createLayer('afterclip-settings', { hostCss: 'inset:0;', css: CSS, isolate: true, inBody: true });
 
   const seconds = el('input', { type: 'number', min: MIN_BUFFER_SECONDS, max: MAX_BUFFER_SECONDS, step: 5, value: config.bufferSeconds });
   const side = el('select', {}, ...SHORT_SIDES.map((s) => el('option', { value: s, textContent: sideLabel(s) })));
@@ -120,6 +123,9 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     : clickMap(swapHint, '바로 저장', '편집 창'));
   saveSwap.addEventListener('change', refreshSwap);
   refreshSwap();
+  // 파일 이름 틀 (녹화·스크린샷 따로)
+  const recName = fileNameField({ value: config.recordFileName, tokens: NAME_TOKENS.record, ext: 'mp4', root: layer.root });
+  const shotName = fileNameField({ value: config.screenshotFileName, tokens: NAME_TOKENS.screenshot, ext: 'png', root: layer.root });
 
   // 사이트별 동작 (사용 안 함·수동·자동). 이 창을 띄운 페이지의 사이트는 굵게 표시한다.
   // 기본 사이트 뒤에 사용자가 추가한 사이트를 두고, 그것만 지울 수 있다 (저장을 눌러야 반영)
@@ -226,6 +232,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     hotkey: saveKey.value,
     editHotkey: editKey.value,
     saveButtonSwap: saveSwap.checked,
+    recordFileName: recName.value,
+    screenshotFileName: shotName.value,
     recordHotkey: recKey.value,
     screenshotFileHotkey: shotFileKey.value,
     screenshotHotkey: shotKey.value,
@@ -271,12 +279,16 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     {
       name: '녹화',
       content: [
-        row('저장 길이 (초)', seconds, hint(`${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)`)),
-        row(['출력 해상도 ', mark()], side, sizeHint),
-        row(['소리 싱크 보정 (ms) ', mark()], offset, hint('+면 소리를 늦게, -면 빠르게')),
+        el('h3', {}, '동작 설정'),
         row('저장 버튼', el('label', {}, saveSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), swapHint),
         // 디버그 모드는 디버그 빌드에만 있다 (배포 빌드에는 MP4 재분석 기능이 없음)
         __DEBUG_BUILD__ ? row('디버그 모드', el('label', {}, debug, ' 켜기'), hint('저장 뒤 진단 로그 복사')) : null,
+        el('h3', {}, '저장 설정'),
+        row('저장 길이 (초)', seconds, hint(`${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)`)),
+        row(['출력 해상도 ', mark()], side, sizeHint),
+        row(['소리 싱크 보정 (ms) ', mark()], offset, hint('+면 소리를 늦게, -면 빠르게')),
+        row('파일 이름', recName.field, recName.tokenBar),
+        row('미리보기', recName.preview),
         el('p', { className: 'note' }, mark(), ' 표시한 설정을 바꾸면 녹화를 처음부터 다시 시작합니다.'),
       ],
       reset() {
@@ -286,21 +298,27 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         saveSwap.checked = DEFAULTS.saveButtonSwap;
         refreshSwap();
         debug.checked = DEFAULTS.debug;
+        recName.set(DEFAULTS.recordFileName);
         refreshHints();
       },
     },
     {
       name: '스크린샷',
       content: [
+        el('h3', {}, '동작 설정'),
         row('스크린샷 버튼', el('label', {}, shotSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), shotSwapHint),
         row('셔터음', el('label', {}, shotSound, ' 켜기')),
+        el('h3', {}, '저장 설정'),
         row('영상 시각 넣기', stamp),
+        row('파일 이름', shotName.field, shotName.tokenBar),
+        row('미리보기', shotName.preview),
       ],
       reset() {
         shotSwap.checked = DEFAULTS.screenshotButtonSwap;
         refreshShotSwap();
         shotSound.checked = DEFAULTS.screenshotSound;
         stamp.value = DEFAULTS.screenshotStamp;
+        shotName.set(DEFAULTS.screenshotFileName);
       },
     },
     {

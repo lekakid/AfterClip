@@ -62,3 +62,15 @@ svg.mouse { width: 12px; height: 16.5px; flex: none; }
 svg.mouse .body { fill: none; stroke: currentColor; stroke-width: 1.5; }
 svg.mouse .pressed { fill: var(--ac-accent); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* 파일 이름 칸 (file-name-field.js): 항목은 칸 안의 알약, 칸 아래 단추로 넣는다 */
+.name-field { justify-self: stretch; min-height: 28px; padding: 3px 6px; line-height: 20px; color: var(--ac-text); background: var(--ac-field);
+              border: 1px solid var(--ac-border); border-radius: var(--ac-radius-sm); box-sizing: border-box; white-space: pre-wrap; word-break: break-all; cursor: text; }
+.name-field:focus { outline: 2px solid var(--ac-accent); outline-offset: -1px; }
+.chip { display: inline-block; margin: 0 1px; padding: 0 7px; border-radius: 9px; font-size: 12px; line-height: 17px; color: var(--ac-text-strong);
+        background: color-mix(in srgb, var(--ac-accent) 28%, transparent); border: 1px solid color-mix(in srgb, var(--ac-accent) 70%, transparent); user-select: all; }
+.tokens { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px; }
+.tokens button { padding: 0 8px; font-size: 12px; line-height: 20px; color: var(--ac-text-label); background: var(--ac-field); border: 1px solid var(--ac-border); border-radius: 10px; }
+.tokens button::before { content: '+ '; color: var(--ac-text-muted); }
+.tokens button:hover { color: var(--ac-text); border-color: var(--ac-accent); }
+.name-preview { font-size: 12px; padding: 3px 7px; word-break: break-all; border: 1px dashed var(--ac-border); border-radius: var(--ac-radius-sm); }
+.name-preview .ext { color: var(--ac-text-muted); }

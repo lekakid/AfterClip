@@ -22,7 +22,7 @@ function clipboardAllowed() {
  * 스크린샷 흐름: 이 프레임 영상 → 클립보드·파일, iframe·다른 탭 영상 → 이 프레임 클립보드, 다른 프레임·탭에 보낼 PNG.
  * @param {object} ctx
  * @param {import('../record/manager.js').ReplayManager} ctx.manager
- * @param {() => object} ctx.getConfig 지금 설정 (screenshotSound, screenshotStamp)
+ * @param {() => object} ctx.getConfig 지금 설정 (screenshotSound, screenshotStamp, screenshotFileName)
  * @param {import('../ui/overlay.js').Overlay} ctx.overlay 단축키 스크린샷 결과를 버튼 줄·영상 구석에 보여 준다
  * @param {(data: ArrayBuffer, name: string) => void} ctx.download PNG 파일 내려받기
  * @param {(blob: Blob | Promise<Blob>) => Promise<void> | null} [ctx.remoteCopy] (iframe) 권한 정책에 막혀 클립보드에
@@ -34,8 +34,15 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
     if (!video) throw new Error('영상이 없음');
     const reason = manager.failed.get(video);
     if (reason) throw new Error(`이 영상은 녹화할 수 없음 - ${reason}`);
-    return captureFrame(video, { raw, stamp: getConfig().screenshotStamp });
+    const shot = captureFrame(video, { raw, stamp: getConfig().screenshotStamp });
+    return Object.assign(shot, placeOf(video));
   }
+
+  /** 파일 이름에 쓸 영상 시각(길이를 모르는 라이브는 null)과 호스트 */
+  const placeOf = (video) => ({ pos: Number.isFinite(video.duration) ? video.currentTime : null, host: location.hostname });
+
+  /** 스크린샷 파일 이름. shot.pos·host는 찍은 프레임의 값 (다른 프레임·탭이 찍었으면 그쪽이 보낸 값) */
+  const shotName = (shot, title) => makeFileName('png', getConfig().screenshotFileName, { title: title || shot.title, host: shot.host, pos: shot.pos });
 
   /**
    * 영상의 지금 화면을 원본 해상도 PNG로 클립보드에 넣거나 파일로 저장한다 (버튼 클릭·단축키는 클립보드, 버튼 오른쪽 클릭은 파일).
@@ -87,8 +94,8 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
       const shot = {
         width: 0,
         height: 0,
-        blob: pending.then(({ buffer, width, height }) => {
-          Object.assign(shot, { width, height });
+        blob: pending.then(({ buffer, width, height, pos = null, host = '', title = '' }) => {
+          Object.assign(shot, { width, height, pos, host, title });
           return new Blob([buffer], { type: 'image/png' });
         }),
       };
@@ -143,13 +150,13 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
           // 이미지를 만들지 못한 경우(교차 출처 등)는 아래 await에서 그 오류로 바깥에 던져진다. 파일은 압축한 PNG로
           const buffer = await (await (shot.file?.() ?? shot.blob)).arrayBuffer();
           console.warn(TAG, '클립보드 복사 실패 → 파일로 저장', e);
-          download(buffer, makeFileName('png', title));
+          download(buffer, shotName(shot, title));
           toast(`클립보드에 넣지 못해 파일로 저장함: ${size()}
 ${e.message}`, { error: true });
           return 'file';
         }
       }
-      download(await (await shot.blob).arrayBuffer(), makeFileName('png', title));
+      download(await (await shot.blob).arrayBuffer(), shotName(shot, title));
       console.log(TAG, `스크린샷 저장: ${size()}`);
       return 'file';
     } catch (e) {
@@ -165,8 +172,8 @@ ${e.message}`, { error: true });
    */
   async function capturePng({ compressed = false } = {}) {
     try {
-      const { blob, width, height } = grab(manager.target, !compressed);
-      return { buffer: await (await blob).arrayBuffer(), width, height };
+      const { blob, width, height, pos, host } = grab(manager.target, !compressed);
+      return { buffer: await (await blob).arrayBuffer(), width, height, pos, host, title: document.title };
     } catch (e) {
       console.error(TAG, '스크린샷 실패 (최상위에 보낼 이미지)', e);
       throw new Error(shotError(e));

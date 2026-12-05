@@ -11,31 +11,32 @@
  * - manual(수동, 기본): 녹화 대기 상태로 시작해 영상 위 시작 버튼이나 단축키로 녹화를 켠다.
  * - auto(자동): 영상이 재생되면 바로 녹화한다.
  * id는 저장소에 남으므로 바꾸지 않는다.
+ * titles: 그 사이트가 페이지 제목 앞뒤에 붙이는 이름 ('영상 - YouTube'). 파일 이름의 <제목>에서 뗀다 (output/file-name.js).
  *
  * 목록에 없는 사이트는 사용자가 설정 창에서 호스트로 추가한다 (GM 저장소 `customSites` = ['example.com', '*.example.org', …]).
  * 추가한 사이트의 id는 'custom:<호스트>'이고 동작은 같은 `siteModes`에 둔다. main.js가 setCustomSites로 넣어 준다.
  */
 export const SITES = [
   // 국내
-  { id: 'naver', name: '네이버 (치지직·TV·스포츠)', hosts: ['*.naver.com'] },
-  { id: 'soop', name: 'SOOP (아프리카TV)', hosts: ['*.sooplive.co.kr', '*.afreecatv.com'] },
-  { id: 'kakao', name: '다음·카카오TV', hosts: ['*.daum.net', 'tv.kakao.com', 'play-tv.kakao.com'] },
+  { id: 'naver', name: '네이버 (치지직·TV·스포츠)', hosts: ['*.naver.com'], titles: ['치지직', 'CHZZK', 'NAVER', '네이버', '네이버 TV', '네이버TV', 'NAVER TV', '네이버 스포츠', '네이버 블로그', '네이버 카페'] },
+  { id: 'soop', name: 'SOOP (아프리카TV)', hosts: ['*.sooplive.co.kr', '*.afreecatv.com'], titles: ['SOOP', '숲', '아프리카TV', 'AfreecaTV'] },
+  { id: 'kakao', name: '다음·카카오TV', hosts: ['*.daum.net', 'tv.kakao.com', 'play-tv.kakao.com'], titles: ['다음', 'Daum', '카카오TV', 'Kakao TV'] },
   // 해외 방송·동영상
-  { id: 'youtube', name: 'YouTube', hosts: ['*.youtube.com', '*.youtube-nocookie.com'] },
-  { id: 'twitch', name: 'Twitch', hosts: ['*.twitch.tv'] },
-  { id: 'kick', name: 'Kick', hosts: ['*.kick.com'] },
-  { id: 'twitcasting', name: '트위캐스 (TwitCasting)', hosts: ['*.twitcasting.tv'] },
-  { id: 'vimeo', name: 'Vimeo', hosts: ['*.vimeo.com'] },
+  { id: 'youtube', name: 'YouTube', hosts: ['*.youtube.com', '*.youtube-nocookie.com'], titles: ['YouTube'] },
+  { id: 'twitch', name: 'Twitch', hosts: ['*.twitch.tv'], titles: ['Twitch'] },
+  { id: 'kick', name: 'Kick', hosts: ['*.kick.com'], titles: ['Kick'] },
+  { id: 'twitcasting', name: '트위캐스 (TwitCasting)', hosts: ['*.twitcasting.tv'], titles: ['TwitCasting', 'ツイキャス', '트위캐스'] },
+  { id: 'vimeo', name: 'Vimeo', hosts: ['*.vimeo.com'], titles: ['Vimeo'] },
   // SNS
-  { id: 'x', name: 'X (트위터)', hosts: ['*.x.com', '*.twitter.com'] },
-  { id: 'instagram', name: 'Instagram', hosts: ['*.instagram.com'] },
-  { id: 'tiktok', name: 'TikTok', hosts: ['*.tiktok.com'] },
-  { id: 'reddit', name: 'Reddit', hosts: ['*.reddit.com'] },
+  { id: 'x', name: 'X (트위터)', hosts: ['*.x.com', '*.twitter.com'], titles: ['X', 'Twitter'] },
+  { id: 'instagram', name: 'Instagram', hosts: ['*.instagram.com'], titles: ['Instagram'] },
+  { id: 'tiktok', name: 'TikTok', hosts: ['*.tiktok.com'], titles: ['TikTok'] },
+  { id: 'reddit', name: 'Reddit', hosts: ['*.reddit.com'], titles: ['Reddit'] },
   // 기타
-  { id: 'bilibili', name: 'Bilibili', hosts: ['*.bilibili.com'] },
-  { id: 'facebook', name: 'Facebook', hosts: ['*.facebook.com'] },
-  { id: 'dailymotion', name: 'Dailymotion', hosts: ['*.dailymotion.com'] },
-  { id: 'streamable', name: 'Streamable', hosts: ['*.streamable.com'] },
+  { id: 'bilibili', name: 'Bilibili', hosts: ['*.bilibili.com'], titles: ['哔哩哔哩_bilibili', 'bilibili', '哔哩哔哩'] },
+  { id: 'facebook', name: 'Facebook', hosts: ['*.facebook.com'], titles: ['Facebook'] },
+  { id: 'dailymotion', name: 'Dailymotion', hosts: ['*.dailymotion.com'], titles: ['Dailymotion'] },
+  { id: 'streamable', name: 'Streamable', hosts: ['*.streamable.com'], titles: ['Streamable'] },
 ];
 
 const hostMatches = (host, p) => (p.startsWith('*.') ? host === p.slice(2) || host.endsWith(p.slice(1)) : host === p);

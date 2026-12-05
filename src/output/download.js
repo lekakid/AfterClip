@@ -1,17 +1,15 @@
-/** 녹화 저장 파일 이름과 내려받기 */
+/** 저장 파일 이름과 내려받기 */
+import { fileNameValues, fillFileName } from './file-name.js';
 
-const pad = (n) => String(n).padStart(2, '0');
-
-/** 예: 페이지제목_20261122-183005.mp4 */
-export function makeFileName(ext = 'mp4', pageTitle = document.title) {
-  const d = new Date();
-  const stamp = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
-  const title = (pageTitle || document.title || location.hostname)
-    .replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 80);
-  return `${title}_${stamp}.${ext}`;
+/**
+ * 설정의 틀(file-name.js)로 파일 이름을 짓는다. 예: 페이지제목_20261122-183005.mp4
+ * @param {'mp4' | 'png'} ext
+ * @param {string} template recordFileName·screenshotFileName
+ * @param {Parameters<typeof fileNameValues>[0]} [ctx] 제목은 없으면 이 문서 제목, 호스트는 없으면 이 프레임 호스트
+ */
+export function makeFileName(ext, template, ctx = {}) {
+  const values = fileNameValues({ pageHost: location.hostname, ...ctx, title: ctx.title || document.title, host: ctx.host || location.hostname });
+  return `${fillFileName(template, values)}.${ext}`;
 }
 
 const TYPES = { mp4: 'video/mp4', png: 'image/png' };

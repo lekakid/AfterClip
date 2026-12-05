@@ -2,6 +2,12 @@
 
 브라우저 동작과 이후에도 되풀이될 수 있는 현상의 근거 수치만 남긴다. 결론은 [docs/browser-notes.md](docs/browser-notes.md)에 있다. 새 기록은 위에 붙이고, 기준은 [AGENTS.md](AGENTS.md) "문서 갱신".
 
+## 2026-12-05 Firefox contenteditable이 붙은 자리 (puppeteer, Firefox 161.0.1·Chrome 158.0.8127.108, `test/blank.html`·`test/replay.html?ui=1`)
+- 'ab'가 든 contenteditable을 누르고 End → "XY" 입력. Firefox: `<body>` 아래 "abXY", `<html>` 바로 아래 "ab"(입력 안 됨). Chrome은 둘 다 "abXY"
+- Firefox `<body>` 아래에서는 Shadow DOM·popover·`contenteditable=false` 조각·호스트의 keydown/keypress/keyup·마우스 이벤트 `stopPropagation` 어느 조합도 입력을 막지 않음 (6·7가지 경우 모두 "abXY")
+- `<html>` 아래 설정 창 칸에서 X를 누르면 keydown·keypress·beforeinput(막히지 않음)까지 오고 input 없이 `selectionchange`가 `BODY:0`으로 바뀜
+- 시험 환경의 함정: Firefox BiDi `page.keyboard`의 Home·←·→는 contenteditable 커서를 옮기지 못한다 (빈 페이지의 맨 contenteditable "abc" → Home → "H" → "abcH". `<input>`은 "Habc"). 커서 위치를 시험할 때는 `document.getSelection().collapse()`로 둔다
+
 ## 2026-11-30 사이트의 미리보기 영상 자리 (Chrome Tampermonkey)
 - 미리보기 영상은 링크 안에 있다: YouTube 첫 화면 `ytd-video-preview` 안 `a`(420×236), Bilibili `a.bili-video-card__image--link`(244×137), 치지직 `a._thumbnail…`(312×175), Kick `a.group`(237×133), SOOP 첫 화면 `#PREVIEW_PLAYER`(href 없는 `a`). 본 영상(YouTube 시청·Twitch 첫 화면·TikTok 탐색)은 링크 밖
 - 걸러 내지 않으면 YouTube 첫 화면(자동 녹화)에서 미리보기 위에 버튼 줄이 뜨고 미리보기 녹화가 시작된다

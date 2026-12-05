@@ -25,18 +25,19 @@ const PASSIVE = params.has('passive');
 const manager = new ReplayManager({ getConfig: () => cfg, mode: params.get('mode') ?? 'auto' });
 if (!PASSIVE) manager.init();
 window.__topConnects = 0;
-// iframe이 보낸 파일을 최상위가 저장한 기록 (실제로 내려받지는 않는다)
+// 최상위가 저장한 파일 기록 (실제로 내려받지는 않는다): iframe이 보낸 파일, 최상위 편집 창이 묶은 MP4, iframe 영상의 스크린샷 파일
 window.__topDownloads = [];
+const topDownload = (data, name) => {
+  // MP4는 Blob, PNG는 ArrayBuffer
+  const bytes = data instanceof Blob ? data.size : data.byteLength;
+  window.__topDownloads.push({ name, bytes });
+  // 최상위 편집 창이 묶은 MP4는 iframe에 없으므로, iframe의 __beeps·__sync 등이 분석하도록 iframe 쪽 #out에 넣는다 (같은 출처)
+  const out = name.endsWith('.mp4') && bytes ? document.getElementById('child').contentDocument?.getElementById('out') : null;
+  if (out) out.src = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
+};
 const bridge = NOBRIDGE ? null : createTopBridge({
   bus,
-  download: (data, name) => {
-    // MP4는 Blob, PNG는 ArrayBuffer
-    const bytes = data instanceof Blob ? data.size : data.byteLength;
-    window.__topDownloads.push({ name, bytes });
-    // 최상위 편집 창이 묶은 MP4는 iframe에 없으므로, iframe의 __beeps·__sync 등이 분석하도록 iframe 쪽 #out에 넣는다 (같은 출처)
-    const out = name.endsWith('.mp4') && bytes ? document.getElementById('child').contentDocument?.getElementById('out') : null;
-    if (out) out.src = URL.createObjectURL(new Blob([data], { type: 'video/mp4' }));
-  },
+  download: topDownload,
   onConnect: () => window.__topConnects++,
   onSettings: (draft) => {
     window.__topSettingsOpened = (window.__topSettingsOpened ?? 0) + 1;
@@ -57,7 +58,11 @@ window.__top = createApp({
   loadConfig: () => ({ ...cfg }),
   saveConfig: (next) => ({ ...Object.assign(cfg, next) }),
   copyText: () => {},
-  download: () => window.__topSelfSaves++, // 최상위에는 영상이 없으므로 불리면 안 된다
+  // 최상위 앱이 직접 내려받은 횟수 (iframe 영상의 스크린샷 파일, 최상위 편집 창 저장). 기록은 __topDownloads에도 남는다
+  download: (data, name) => {
+    window.__topSelfSaves++;
+    topDownload(data, name);
+  },
   delegate: bridge?.delegate,
   settingsInFrame: bridge?.settingsIn,
   passive: PASSIVE,

@@ -68,8 +68,8 @@ src/
   capture/             시계, 영상·소리 캡처
   encode/              H.264·AAC/Opus 인코더
   mux/                 mp4 먹싱 · pack 저장 정보
-  output/              download · screenshot PNG · diagnose 진단
-  ui/                  layer · toast · hotkey · pointer · overlay · settings · shutter
+  output/              download · file-name 파일 이름 틀 · screenshot PNG · diagnose 진단
+  ui/                  layer · toast · hotkey · pointer · overlay · settings · file-name-field · shutter
   ui/editor/           editor 편집 창 · preview 영상 · preview-audio 소리
 test/                  replay.html · frame.html · blank.html · embed.html
 tools/                 dev-test.mjs 시험 서버 · browser/ 시험 브라우저 도구

@@ -22,6 +22,7 @@
  *   STALE_MS 넘게 새로 쓰지 않은 탭(닫혔거나 멈춤)은 없는 것으로 본다.
  * - GM 저장소는 페이지가 읽거나 쓸 수 없으므로 페이지가 명령을 흉내 내거나 이미지를 엿볼 수 없다.
  */
+import { shotPlace } from '../output/file-name.js';
 const HEARTBEAT_MS = 2000;
 const STALE_MS = 6000;
 const POLL_MS = 150;
@@ -128,7 +129,7 @@ export function createTabLink({ load, store, listen, sendCommand, listenCommand,
       if (!h) return sendShot({ to: m.from, n: m.n, error: '이미지를 이미 거둠' });
       release(m.n);
       toBase64(h.buffer)
-        .then((data) => sendShot({ to: h.to, n: m.n, width: h.width, height: h.height, data }))
+        .then((data) => sendShot({ to: h.to, n: m.n, width: h.width, height: h.height, ...h.place, data }))
         .catch((e) => sendShot({ to: h.to, n: m.n, error: e.message }));
     } else if (m.kind === 'shotGot' && typeof m.n === 'string') {
       release(m.n);
@@ -138,7 +139,7 @@ export function createTabLink({ load, store, listen, sendCommand, listenCommand,
     }
   });
 
-  // blob URL로 보낸 스크린샷 n → { to, buffer, width, height, url, timer }. 받는 탭이 받았다고 하거나(shotGot)
+  // blob URL로 보낸 스크린샷 n → { to, buffer, width, height, place, url, timer }. place: 파일 이름에 쓸 영상 시각·호스트·제목. 받는 탭이 받았다고 하거나(shotGot)
   // base64로 다시 달라고 하거나(shotData) 기다리는 시간이 지나면 URL을 거두고 PNG를 놓는다
   const held = new Map();
   function release(n) {
@@ -154,15 +155,17 @@ export function createTabLink({ load, store, listen, sendCommand, listenCommand,
     const r = onShot({ compressed: compressed || !blob });
     if (!r) return sendShot({ to, n, error: '영상이 없음' });
     try {
-      const { buffer, width, height } = await r.png;
+      const { buffer, width, height, pos, host, title } = await r.png;
+      // 제목은 영상이 있는 문서의 것 (이 탭의 iframe 영상이면 iframe이 보낸 제목, 없으면 이 탭 제목)
+      const place = { pos, host, title: title || document.title };
       sent.set(n, r.copied);
       setTimeout(() => sent.delete(n), SHOT_KEEP_MS);
       if (blob) {
         const url = URL.createObjectURL(new Blob([buffer], { type: 'image/png' }));
-        held.set(n, { to, buffer, width, height, url, timer: setTimeout(() => release(n), SHOT_WAIT_MS * 2) });
-        sendShot({ to, from: tabId, n, width, height, url });
+        held.set(n, { to, buffer, width, height, place, url, timer: setTimeout(() => release(n), SHOT_WAIT_MS * 2) });
+        sendShot({ to, from: tabId, n, width, height, ...place, url });
       } else {
-        sendShot({ to, n, width, height, data: await toBase64(buffer) });
+        sendShot({ to, n, width, height, ...place, data: await toBase64(buffer) });
       }
     } catch (e) {
       sendShot({ to, n, error: e.message });
@@ -182,7 +185,7 @@ export function createTabLink({ load, store, listen, sendCommand, listenCommand,
     if (m?.to !== tabId || typeof m.n !== 'string') return;
     sendShot(null); // 받았으면 바로 지운다
     if (!waiting.has(m.n)) return;
-    const size = { width: Number(m.width) || 0, height: Number(m.height) || 0 };
+    const size = { width: Number(m.width) || 0, height: Number(m.height) || 0, ...shotPlace(m) };
     // blob URL: 이 탭에서 읽는다. blob: 주소만 받는다 (GM_xmlhttpRequest로 다른 주소를 읽게 하지 않게)
     if (typeof m.url === 'string' && m.url.startsWith('blob:') && fetchBlob && typeof m.from === 'string') {
       const { n, from } = m;

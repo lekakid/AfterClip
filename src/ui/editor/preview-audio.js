@@ -30,9 +30,10 @@ export class ClipAudio {
     this.base = clip.video[0].timestamp;
     this.onError = onError;
     this.muted = false;
+    this.volume = 1; // 0~1
     this.failed = null;
     this.ctx = null;
-    this.out = null; // 모든 소리가 지나는 GainNode (음소거)
+    this.out = null; // 모든 소리가 지나는 GainNode (볼륨·음소거)
     this.run = null;
     this.stats = { batches: 0, late: 0, decoded: 0 };
   }
@@ -47,14 +48,24 @@ export class ClipAudio {
       this.ctx = new AudioContext();
       this.out = this.ctx.createGain();
       this.out.connect(this.ctx.destination);
-      this.setMuted(this.muted);
+      this.#applyGain();
     }
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
 
   setMuted(muted) {
     this.muted = muted;
-    if (this.out) this.out.gain.value = muted ? 0 : 1;
+    this.#applyGain();
+  }
+
+  /** @param {number} volume 0~1 */
+  setVolume(volume) {
+    this.volume = Math.max(0, Math.min(1, volume));
+    this.#applyGain();
+  }
+
+  #applyGain() {
+    if (this.out) this.out.gain.value = this.muted ? 0 : this.volume;
   }
 
   /** from초부터 until초 앞까지 재생을 시작한다 (prime() 뒤) */

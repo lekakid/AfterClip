@@ -262,10 +262,11 @@ export class ReplaySession {
    *   start: number, end: number, duration: number, width: number, height: number,
    *   decoderConfig: VideoDecoderConfig, audioConfig: AudioDecoderConfig | null, audioWaitMs: number,
    *   audioCodec: string | null, audioState: { issue: string | null, silent: boolean }, status: object,
-   *   export: (from: number, to: number) => Promise<{ blob: Blob, info: object, snapshot: object | null }>,
+   *   export: (from: number, to: number, opts?: { dropAudio?: boolean }) => Promise<{ blob: Blob, info: object, snapshot: object | null }>,
    *   markSaved?: () => void }} Clip
    *   markSaved: 다른 프레임이 이 녹화를 저장했을 때 부른다 (manager.captureClip: 남겨 둔 버퍼를 비움)
    *   video는 디코딩 순서, start·end·from·to는 절대 시각(초). export는 from 이전의 마지막 키프레임부터 to까지 MP4로 묶는다
+   *   (opts.dropAudio면 소리 트랙 없이)
    */
   async capture() {
     const { snap, waitedMs, tracks } = await this.#take(Infinity);
@@ -280,11 +281,11 @@ export class ReplaySession {
       audioCodec: tracks.audioCodec,
       audioState: this.#audioState(tracks.audio),
       status: this.status(),
-      export: async (from, to) => this.#pack(sliceSnapshot(snap, from, to), tracks, {
+      export: async (from, to, { dropAudio = false } = {}) => this.#pack(sliceSnapshot(snap, from, to), tracks, {
         requestedSec: +(to - from).toFixed(3),
         edited: { fromSec: +(from - snap.start).toFixed(3), toSec: +(to - snap.start).toFixed(3) },
         audioWaitMs: waitedMs,
-      }),
+      }, dropAudio),
     };
   }
 
@@ -311,8 +312,8 @@ export class ReplaySession {
     return { snap, waitedMs, tracks };
   }
 
-  #pack(snap, tracks, extra) {
-    return packSnapshot(snap, tracks, { extra, audio: this.#audioState(tracks.audio), status: () => this.status() });
+  #pack(snap, tracks, extra, dropAudio = false) {
+    return packSnapshot(snap, tracks, { extra, audio: this.#audioState(tracks.audio), status: () => this.status(), dropAudio });
   }
 
   status() {

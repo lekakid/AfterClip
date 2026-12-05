@@ -5,11 +5,12 @@
  * 그리기는 바로 하고 PNG(blob)는 Promise로 돌려준다: 클립보드에 넣을 때 사용자 동작(클릭) 직후
  * clipboard.write를 기다림 없이 불러야 하므로 (ClipboardItem은 Promise<Blob>을 받는다).
  * @param {HTMLVideoElement} video
- * @param {{ raw?: boolean }} [opts] raw: 클립보드용 압축 없는 PNG (rawPng). 아니면 압축한 PNG (파일·다른 탭에 보낼 것)
+ * @param {{ raw?: boolean, stamp?: string }} [opts] raw: 클립보드용 압축 없는 PNG (rawPng). 아니면 압축한 PNG (파일·다른 탭에 보낼 것)
+ *   stamp: 영상 시각을 찍을 구석 (prefs/defaults.js STAMP_CORNERS). 빈 문자열이면 찍지 않는다
  * @returns {{ width: number, height: number, blob: Promise<Blob>, file: () => Promise<Blob> }}
  *   file: 같은 프레임의 압축한 PNG (클립보드에 넣지 못해 파일로 대신 저장할 때)
  */
-export function captureFrame(video, { raw = false } = {}) {
+export function captureFrame(video, { raw = false, stamp = '' } = {}) {
   const w = video.videoWidth;
   const h = video.videoHeight;
   if (!w || !h || video.readyState < 2) throw new Error('아직 표시된 화면이 없음');
@@ -18,10 +19,47 @@ export function captureFrame(video, { raw = false } = {}) {
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   ctx.drawImage(video, 0, 0, w, h);
+  // 라이브(길이가 Infinity)는 재생 위치가 영상 속 시각이 아니므로 찍지 않는다
+  if (stamp && Number.isFinite(video.duration)) drawStamp(ctx, w, h, stampText(video.currentTime), stamp);
   let packed = null;
   const file = () => (packed ??= canvasPng(canvas));
   // 교차 출처 영상을 그린 캔버스는 읽을 수 없다: toBlob·getImageData가 바로 SecurityError를 던진다
   return { width: w, height: h, blob: raw ? rawPng(ctx, w, h) : file(), file };
+}
+
+/** 영상 시각 HH:MM:SS (시는 99를 넘으면 그대로 늘어난다) */
+export function stampText(seconds) {
+  const t = Math.max(0, Math.floor(seconds || 0));
+  const p = (n) => String(n).padStart(2, '0');
+  return `${p(Math.floor(t / 3600))}:${p(Math.floor(t / 60) % 60)}:${p(t % 60)}`;
+}
+
+const STAMP_SIZE = 0.035; // 글자 크기: 프레임 짧은 변에 대한 비율 (1080p → 38px)
+const STAMP_MARGIN = 1; // 프레임 가장자리와의 여백: 글자 크기에 대한 비율
+
+/**
+ * 프레임 구석에 영상 시각을 그린다: 흰 글자 + 검은 그림자 (밝은·흰 화면에서도 읽히게 그림자를 두 번 겹친다).
+ * 캔버스라 ui/theme.css 변수를 쓸 수 없어 글꼴은 system-ui로 정한다.
+ * @param {string} corner 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+ */
+function drawStamp(ctx, w, h, text, corner) {
+  const size = Math.max(12, Math.round(Math.min(w, h) * STAMP_SIZE));
+  const margin = Math.round(size * STAMP_MARGIN);
+  ctx.save();
+  ctx.font = `600 ${size}px system-ui, sans-serif`;
+  ctx.textBaseline = 'alphabetic';
+  const width = ctx.measureText(text).width;
+  const ascent = size * 0.74; // 숫자 높이 (글꼴마다 조금 달라 글자 크기 비율로 잡는다)
+  const descent = size * 0.22;
+  const x = corner.endsWith('right') ? w - margin - width : margin;
+  const y = corner.startsWith('bottom') ? h - margin - descent : margin + ascent;
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+  ctx.shadowBlur = size * 0.25;
+  ctx.shadowOffsetY = size * 0.05;
+  ctx.fillStyle = '#fff';
+  ctx.fillText(text, x, y);
+  ctx.fillText(text, x, y);
+  ctx.restore();
 }
 
 /** canvas.toBlob을 Promise로 (Chrome은 메인 스레드가 한가할 때 조금씩 압축한다) */

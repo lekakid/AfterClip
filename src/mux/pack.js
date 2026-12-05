@@ -5,10 +5,15 @@ import { analyzePackets } from '../output/diagnose.js';
  * 꺼낸 구간(snapshot 모양)을 MP4로 묶고 저장 정보를 만든다. 세션이 없어도 된다 (iframe 녹화를 받은 최상위 편집 창).
  * @param {{ video: object[], audio: object[], duration: number }} snap
  * @param {{ video: VideoDecoderConfig, audio: AudioDecoderConfig | null, audioCodec: string | null }} tracks
- * @param {{ extra: object, audio: { issue: string | null, silent: boolean }, status: () => object }} about
- *   extra: 저장 정보 앞에 붙일 값, audio: 소리 상태(ReplaySession #audioState), status: 세션 상태
+ * @param {{ extra: object, audio: { issue: string | null, silent: boolean }, status: () => object, dropAudio?: boolean }} about
+ *   extra: 저장 정보 앞에 붙일 값, audio: 소리 상태(ReplaySession #audioState), status: 세션 상태,
+ *   dropAudio: 소리 트랙을 빼고 묶는다 (편집 창 "소리 빼기"). 소리가 없다는 알림(audioNote)도 내지 않는다
  */
-export async function packSnapshot(snap, tracks, { extra, audio, status }) {
+export async function packSnapshot(snap, tracks, { extra, audio, status, dropAudio = false }) {
+  if (dropAudio) {
+    snap = { ...snap, audio: [] };
+    tracks = { ...tracks, audio: null };
+  }
   const { blob, gopFix } = await muxMp4({
     video: { packets: snap.video, decoderConfig: tracks.video },
     audio: tracks.audio && snap.audio.length
@@ -27,7 +32,8 @@ export async function packSnapshot(snap, tracks, { extra, audio, status }) {
       gopFix, // GOP 경계에서 순서가 어긋난 프레임을 옮긴 통계 (Firefox B-프레임)
       durationSec: +snap.duration.toFixed(2),
       hasAudio: !!tracks.audio && snap.audio.length > 0,
-      audioNote: audioNoteOf(snap, audio),
+      audioDropped: dropAudio, // 사용자가 소리를 빼고 저장함
+      audioNote: dropAudio ? null : audioNoteOf(snap, audio),
       mp4MB: +(blob.size / 1048576).toFixed(1),
       ...status(),
     },

@@ -1,6 +1,6 @@
 # 시험
 
-기능을 고친 뒤 재현·검증하는 방법. 잰 수치는 [TESTLOG.md](../TESTLOG.md) 맨 위에 `## 날짜 기능` 제목으로 붙인다.
+기능을 고친 뒤 재현·검증하는 방법. 잰 수치 중 브라우저 동작이나 되풀이될 현상의 근거만 [TESTLOG.md](../TESTLOG.md)에 남긴다 (기준은 [AGENTS.md](../AGENTS.md) "문서 갱신").
 
 **Claude 앱(데스크톱)의 브라우저 창에서는 시험하지 않는다.** 시험은 모두 설치된 Chrome·Firefox를 `puppeteer-core`로 띄워 직접 잰다.
 
@@ -49,7 +49,7 @@
 | `load=250&every=400`                      | 400ms마다 250ms짜리 긴 작업 (YouTube 같은 무거운 페이지 시뮬레이션)                                                                                                          |
 | `switchAt=20&switchRate=44100&switchCh=2` | 20초 시점에 소리 형식이 다른 영상으로 소스 교체                                                                                                                              |
 | `gapAt=20&gapSec=5`                       | 20초 시점에 소리만 5초 끊김                                                                                                                                                  |
-| `ui=1`                                    | 영상 위 버튼·단축키·설정 창까지 붙임 (`manager=1` 포함). 자동 저장하지 않으므로 버튼·단축키·`window.__app.save()`로 저장. 스크린샷은 내려받지 않고 `window.__shots`에 기록. 편집 창은 `window.__app.edit()`, 조작은 `window.__app.editor`(`setRange`·`seek`·`play`·`save`·`state`) |
+| `ui=1`                                    | 영상 위 버튼·단축키·설정 창까지 붙임 (`manager=1` 포함). 자동 저장하지 않으므로 버튼·단축키·`window.__app.save()`로 저장. 스크린샷은 내려받지 않고 `window.__shots`에 기록. 편집 창은 `window.__app.edit()`, 조작은 `window.__app.editor`(`setRange`·`setDropAudio`·`setVolume`·`toggleMute`·`seek`·`play`·`save`·`state`. `state.audio`에 미리보기 `volume`·`muted`·`gain`) |
 | `mode=manual`                             | (`manager=1`) 수동 사이트처럼 녹화 대기로 시작. 시작/중단은 버튼·`window.__app.toggle()`. 없으면 자동 (예전 시험 그대로)                                                       |
 | `audio=recorder`                          | Firefox 기본 소리 파이프라인(캡처 트랙 → MediaRecorder)을 Chromium에서 강제. Chromium에서 잰 싱크(40초 녹화 +8ms)는 Firefox 수치를 대신하지 못한다 (실제로는 쓰지 않는 조합) |
 | `muted=1`                                 | 요소를 음소거한 채 녹화 (음소거해도 원래 소리가 녹음되는지)                                                                                                                  |

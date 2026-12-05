@@ -68,7 +68,7 @@ export function createSaver({ manager, version, getConfig, overlay, download, co
         return;
       }
     }
-    showEditor(clip, async (from, to) => finishSave(await clip.export(from, to), title));
+    showEditor(clip, async (from, to, opts) => finishSave(await clip.export(from, to, opts), title));
   }
 
   /**
@@ -86,7 +86,7 @@ export function createSaver({ manager, version, getConfig, overlay, download, co
   /**
    * 편집 창을 이 프레임에 띄운다. 전체 화면 요소가 <video> 자체처럼 안에 창을 넣을 수 없으면 전체 화면을 빠져나온 뒤 연다.
    * @param {object} clip
-   * @param {(from: number, to: number) => Promise<void>} saveRange 실패하면 던진다 (알림은 여기서)
+   * @param {(from: number, to: number, opts: { dropAudio: boolean }) => Promise<void>} saveRange 실패하면 던진다 (알림은 여기서)
    * @param {() => void} [onClose]
    */
   async function showEditor(clip, saveRange, onClose) {
@@ -95,9 +95,9 @@ export function createSaver({ manager, version, getConfig, overlay, download, co
     console.log(TAG, '편집 창', clipSummary(clip));
     openEditor({
       clip,
-      onSave: async (from, to) => {
+      onSave: async (from, to, opts) => {
         try {
-          await saveRange(from, to);
+          await saveRange(from, to, opts);
           return true;
         } catch (e) {
           console.error(TAG, '구간 저장 실패', e);
@@ -131,8 +131,8 @@ export function createSaver({ manager, version, getConfig, overlay, download, co
       currentEditor().focus();
       return;
     }
-    showEditor(clip, async (from, to) => {
-      const result = await clip.export(from, to);
+    showEditor(clip, async (from, to, opts) => {
+      const result = await clip.export(from, to, opts);
       // 디버그 빌드는 iframe(시험 페이지의 __result)에 MP4 분석도 넘긴다
       const mp4 = await reportSave(result, { inspect: __DEBUG_BUILD__ });
       clip.saved({ info: result.info, snapshot: result.snapshot, mp4 });
@@ -152,7 +152,7 @@ export function createSaver({ manager, version, getConfig, overlay, download, co
    */
   async function reportSave(result, { inspect = false } = {}) {
     const { info } = result;
-    const summary = `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioNote ? `\n⚠ ${info.audioNote}` : ''}`;
+    const summary = `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioDropped ? ' (소리 뺌)' : ''}${info.audioNote ? `\n⚠ ${info.audioNote}` : ''}`;
     // 디버그 모드(디버그 빌드에만 있음)가 아니면 MP4를 다시 읽지 않고 짧게 알린다.
     // onSaved가 있는 시험 페이지(개발 서버 = 디버그 빌드)는 분석 결과가 필요하다
     if (__DEBUG_BUILD__ && (getConfig().debug || onSaved || inspect)) return debugReport(result, summary);

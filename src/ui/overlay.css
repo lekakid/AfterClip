@@ -25,6 +25,11 @@ svg { width: 16px; height: 16px; display: block; }
         cursor: grab; touch-action: none; border-radius: var(--ac-radius-sm); }
 .grip:hover { color: var(--ac-text-strong); background: rgba(255,255,255,.1); }
 .grip svg { width: 10px; height: 18px; }
+/* 손잡이 숨김 설정: REVEAL_KEY를 누르지 않은 동안 (ui/overlay.js #paintGrip) */
+.nogrip .grip { display: none; }
+/* 손잡이가 빠진 쪽 끝이 상태 점에 바짝 붙지 않게 여백을 둔다 */
+.nogrip { padding-left: 9px; }
+.nogrip.flip { padding-left: 3px; padding-right: 9px; }
 .dragging .grip { cursor: grabbing; color: var(--ac-text-strong); }
 /* 버튼 줄이 영상 왼쪽에 있을 때: 손잡이·상태 점·시간을 거울처럼 오른쪽 끝(영상 안쪽)으로 */
 .flip .label { order: 1; margin: 0 0 0 2px; }
@@ -38,3 +43,4 @@ svg { width: 16px; height: 16px; display: block; }
 .vert .label { margin: 0 0 1px; font-size: 11px; }
 .vert .label:empty { display: none; }
 .vert .sep { width: 18px; height: 1px; }
+.nogrip.vert { padding: 9px 3px 4px; }

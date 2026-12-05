@@ -102,6 +102,7 @@ export function createApp({
   });
   // 숨김 설정이어도 Shift를 누르면 뜬다 (Tampermonkey 메뉴가 없는 환경에서도 설정 창을 열 수 있게)
   overlay.setRevealOnly(!config.showOverlay);
+  overlay.setGripHidden(!config.showGrip);
   overlay.setEnabled(!passive);
   const { screenshot, hotkeyShot, shotFeedback, frameShot, capturePng } = createShots({ manager, getConfig, overlay, download, remoteCopy });
   const saver = createSaver({ manager, version, getConfig, overlay, download, copyText, onSaved, delegate, remoteEditor });
@@ -186,6 +187,7 @@ ${host}`);
     const prev = config;
     config = next;
     overlay.setRevealOnly(!next.showOverlay);
+    overlay.setGripHidden(!next.showGrip);
     const restarted = manager.applyConfig(prev, next);
     onConfigApplied?.(next);
     return restarted;

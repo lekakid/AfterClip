@@ -13,6 +13,7 @@ import NOTICE_CSS from './overlay-notice.css?inline';
  *   한 번 뜨면 키를 놓아도 평소처럼 마우스가 영상 위에 있는 동안 보인다 (키를 누른 채 클릭하지 않아도 되게).
  *   Tampermonkey 메뉴가 없는 환경(AdGuard 등)에서도 설정 창을 다시 열 수 있게 숨김을 완전히 끄지 않는다.
  * - 왼쪽 끝의 손잡이를 끌어 영상 안에서 위치를 옮길 수 있다 (사이트별로 저장, 손잡이를 두 번 누르면 기본 위치).
+ *   손잡이 숨김 설정(gripHidden)이면 REVEAL_KEY를 누른 동안만 손잡이가 보인다 (끄는 중에는 키를 놓아도 보임).
  *   위치는 영상 안 여백을 뺀 남는 공간에서의 비율 { x, y } (0~1)로 다뤄 영상 크기가 바뀌어도 같은 자리에 온다.
  * - 세로 영상(영상 요소가 가로보다 세로가 김, 쇼츠 등)에서는 버튼을 세로 한 줄로 쌓고 상태 글자를 짧게 쓴다.
  *   위치는 가로·세로를 따로 기억한다.
@@ -103,6 +104,8 @@ export class Overlay {
     this.getConfig = getConfig;
     this.enabled = false;
     this.revealOnly = false; // 숨김 설정: REVEAL_KEY를 눌러야 뜬다
+    this.gripHidden = false; // 손잡이 숨김 설정: REVEAL_KEY를 누른 동안만 손잡이를 보인다
+    this.revealDown = false; // REVEAL_KEY를 누르고 있음 (keydown/keyup과 pointermove의 modifier로 따라감)
     this.saving = false;
     this.video = null; // 지금 버튼을 띄운 영상
     this.hovered = false; // 버튼 줄 위에 마우스가 있음
@@ -164,6 +167,8 @@ export class Overlay {
 
     this.onMove = (e) => {
       this.pointer = { x: e.clientX, y: e.clientY };
+      // 다른 프레임에 초점이 있으면 키 이벤트가 오지 않으므로 움직일 때의 modifier로도 따라간다
+      this.#setRevealDown(e.getModifierState(REVEAL_KEY));
       // 숨김 설정에서는 키를 누른 채 움직일 때만 새로 띄운다 (떠 있을 때는 평소처럼 위치를 확인)
       if (this.revealOnly && !this.layer.shown && !e.getModifierState(REVEAL_KEY)) return;
       const now = performance.now();
@@ -182,9 +187,13 @@ export class Overlay {
     // 마우스가 창(또는 iframe) 밖으로 나가면 pointermove가 더 오지 않으므로 바로 숨긴다
     // 마우스를 영상 위에 둔 채 키를 누른 경우 (pointermove가 오지 않음)
     this.onKey = (e) => {
-      if (e.key !== REVEAL_KEY || e.repeat || !this.revealOnly || this.layer.shown || !this.pointer) return;
+      if (e.key !== REVEAL_KEY) return;
+      this.#setRevealDown(e.type === 'keydown');
+      if (e.type !== 'keydown' || e.repeat || !this.revealOnly || this.layer.shown || !this.pointer) return;
       this.#check(this.pointer.x, this.pointer.y);
     };
+    // 키를 누른 채 창을 떠나면 keyup이 오지 않는다
+    this.onBlur = () => this.#setRevealDown(false);
     this.onOut = (e) => {
       if (e.relatedTarget || this.drag) return;
       this.pointer = null;
@@ -204,11 +213,15 @@ export class Overlay {
       document.addEventListener('pointermove', this.onMove, { capture: true, passive: true });
       document.addEventListener('mouseout', this.onOut, { capture: true, passive: true });
       document.addEventListener('keydown', this.onKey, { capture: true, passive: true });
+      document.addEventListener('keyup', this.onKey, { capture: true, passive: true });
+      window.addEventListener('blur', this.onBlur);
       document.addEventListener('fullscreenchange', this.onFullscreen);
     } else {
       document.removeEventListener('pointermove', this.onMove, { capture: true });
       document.removeEventListener('mouseout', this.onOut, { capture: true });
       document.removeEventListener('keydown', this.onKey, { capture: true });
+      document.removeEventListener('keyup', this.onKey, { capture: true });
+      window.removeEventListener('blur', this.onBlur);
       document.removeEventListener('fullscreenchange', this.onFullscreen);
       this.#hide();
     }
@@ -217,6 +230,27 @@ export class Overlay {
   /** 숨김 설정: true면 REVEAL_KEY를 눌러야 뜬다. 떠 있던 버튼 줄은 그대로 둔다 (설정 창을 닫은 뒤 평소처럼 사라짐) */
   setRevealOnly(on) {
     this.revealOnly = on;
+  }
+
+  /** 손잡이 숨김 설정: true면 REVEAL_KEY를 누른 동안만 손잡이를 보인다 (끄는 중에는 키를 놓아도 보임) */
+  setGripHidden(on) {
+    this.gripHidden = on;
+    this.#paintGrip();
+  }
+
+  #setRevealDown(on) {
+    if (on === this.revealDown) return;
+    this.revealDown = on;
+    this.#paintGrip();
+  }
+
+  /** 손잡이를 숨기거나 보인다. 버튼 줄 너비가 바뀌므로 떠 있으면 다시 놓는다 */
+  #paintGrip() {
+    const hide = this.gripHidden && !this.revealDown && !this.drag;
+    if (hide === this.bar.classList.contains('nogrip')) return;
+    this.bar.classList.toggle('nogrip', hide);
+    const rect = this.layer.shown && this.#rectOf(this.video);
+    if (rect) this.#place(rect, this.#pos());
   }
 
   /**
@@ -341,6 +375,7 @@ export class Overlay {
       if (!d) return;
       this.drag = null;
       this.bar.classList.remove('dragging');
+      this.#paintGrip(); // 키를 놓은 채 끌기를 마쳤으면 손잡이를 숨긴다
       if (g.hasPointerCapture(e.pointerId)) g.releasePointerCapture(e.pointerId);
       // 조금도 움직이지 않았으면(그냥 누름) 저장하지 않는다
       if (e.type === 'pointerup' && (e.clientX !== d.startX || e.clientY !== d.startY)) this.setPosition({ x: +d.pos.x.toFixed(4), y: +d.pos.y.toFixed(4) }, this.vertical);
@@ -503,6 +538,7 @@ export class Overlay {
     this.bar.classList.toggle('vert', this.vertical);
     this.bar.classList.toggle('flip', this.flip);
     this.bar.classList.toggle('dragging', !!this.drag);
+    this.bar.classList.toggle('nogrip', this.gripHidden && !this.revealDown && !this.drag);
     const noAudio = mode === 'recording' && !b.audioOk;
     if (this.vertical) {
       // 세로 줄은 폭이 좁아 짧은 글자만. 소리 없음은 글자 색으로

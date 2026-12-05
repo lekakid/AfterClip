@@ -107,6 +107,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const listening = () => keyFields.some((f) => f.listening);
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
   const overlay = el('input', { type: 'checkbox', checked: config.showOverlay });
+  const grip = el('input', { type: 'checkbox', checked: config.showGrip });
   const shotSound = el('input', { type: 'checkbox', checked: config.screenshotSound });
   const stamp = el('select', {}, ...['', ...STAMP_CORNERS].map((c) => el('option', { value: c, textContent: STAMP_LABELS[c] })));
   stamp.value = config.screenshotStamp;
@@ -252,6 +253,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     screenshotHotkey: shotKey.value,
     audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
     showOverlay: overlay.checked,
+    showGrip: grip.checked,
     screenshotButtonSwap: shotSwap.checked,
     screenshotSound: shotSound.checked,
     screenshotStamp: stamp.value,
@@ -273,7 +275,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       name: '일반',
       content: [
         el('h3', {}, '표시 설정'),
-        row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 눌러야 보임`)),
+        row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 누른 동안만 보임`)),
+        row('위치 손잡이', el('label', {}, grip, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 누른 동안만 보임`)),
         el('h3', {}, '사이트별 동작'),
         siteGrid,
         addRow,
@@ -284,6 +287,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       ],
       reset() {
         overlay.checked = DEFAULTS.showOverlay;
+        grip.checked = DEFAULTS.showGrip;
         for (const s of siteBoxes) {
           s.box.value = DEFAULT_SITE_MODE;
           s.paint();

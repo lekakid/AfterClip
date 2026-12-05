@@ -30,3 +30,11 @@ svg { width: 16px; height: 16px; display: block; }
 .flip .label { order: 1; margin: 0 0 0 2px; }
 .flip .dot { order: 2; margin: 0 0 0 2px; }
 .flip .grip { order: 3; }
+/* 세로 영상: 버튼을 세로 한 줄로 (손잡이 → 상태 점 → 짧은 글자 → 버튼). 폭이 좁아 뒤집지 않는다 */
+.vert { flex-direction: column; padding: 4px 3px; }
+.vert .grip { width: 26px; height: 12px; }
+.vert .grip svg { transform: rotate(90deg); }
+.vert .dot { margin: 2px 0 0; }
+.vert .label { margin: 0 0 1px; font-size: 11px; }
+.vert .label:empty { display: none; }
+.vert .sep { width: 18px; height: 1px; }

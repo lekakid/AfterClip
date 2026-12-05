@@ -14,6 +14,8 @@ import NOTICE_CSS from './overlay-notice.css?inline';
  *   Tampermonkey 메뉴가 없는 환경(AdGuard 등)에서도 설정 창을 다시 열 수 있게 숨김을 완전히 끄지 않는다.
  * - 왼쪽 끝의 손잡이를 끌어 영상 안에서 위치를 옮길 수 있다 (사이트별로 저장, 손잡이를 두 번 누르면 기본 위치).
  *   위치는 영상 안 여백을 뺀 남는 공간에서의 비율 { x, y } (0~1)로 다뤄 영상 크기가 바뀌어도 같은 자리에 온다.
+ * - 세로 영상(영상 요소가 가로보다 세로가 김, 쇼츠 등)에서는 버튼을 세로 한 줄로 쌓고 상태 글자를 짧게 쓴다.
+ *   위치는 가로·세로를 따로 기억한다.
  *
  * 영상 위의 플레이어 컨트롤 등이 포인터 이벤트를 먼저 받으므로, 대상 요소 대신 좌표로 영상 위인지 판단한다.
  * 영상은 화면에 보이는 부분만 보고(visibleRect), 버튼 줄·알림도 그 안에 놓는다.
@@ -26,7 +28,9 @@ const MARGIN = 10; // 영상 가장자리와의 여백
 const FLASH_MS = 1200; // 스크린샷 결과(체크·X)를 버튼에 보여 주는 시간
 const NOTICE_MS = 1600; // 영상 구석 알림을 보여 주는 시간
 const NOTICE_GAP = 6; // 영상 구석 알림과 버튼 줄 자리 사이
-const BAR_SIZE = { w: 190, h: 32 }; // 버튼 줄을 아직 그린 적 없을 때 자리 계산에 쓰는 크기
+// 버튼 줄을 아직 그린 적 없을 때 자리 계산에 쓰는 크기 (가로 줄, 세로 줄)
+const BAR_SIZE = { w: 190, h: 32 };
+const BAR_SIZE_V = { w: 34, h: 180 };
 export const DEFAULT_POS = { x: 1, y: 0 }; // 오른쪽 위
 // 숨김 설정에서 버튼 줄을 불러내는 키. Alt는 놓을 때 브라우저 메뉴(Firefox 메뉴 막대, Chrome 메뉴 초점)가 잡히고,
 // Ctrl은 스크린샷 버튼의 Ctrl+클릭과 겹쳐서 Shift를 쓴다
@@ -78,12 +82,12 @@ export class Overlay {
   /**
    * @param {{ getTarget: () => HTMLVideoElement | null, getBrief: () => object, getConfig: () => object,
    *           onToggle: (video: HTMLVideoElement, opts?: { discard?: boolean }) => void, onClearHeld?: () => void, onSave: (opts: { edit: boolean }) => void, onScreenshot: (video: HTMLVideoElement, opts: { clipboard: boolean }) => void, onSettings: () => void,
-   *           getPosition?: () => ({ x: number, y: number } | null), setPosition?: (pos: { x: number, y: number } | null) => void }} deps
+   *           getPosition?: (vertical: boolean) => ({ x: number, y: number } | null), setPosition?: (pos: { x: number, y: number } | null, vertical: boolean) => void }} deps
    *   getTarget: 녹화 대상 영상. 이 영상 위에서만 녹화 상태와 저장 버튼이 쓰인다
    *   getBrief: 녹화 상태 (manager.brief()). armed: 녹화를 켰는지
    *   onToggle: 녹화를 켜거나 끈다. 켤 때는 버튼을 누른 영상을 녹화한다. discard면 끌 때 버퍼를 남기지 않는다
    *   onClearHeld: 녹화가 꺼져 있을 때 중단하고 남긴 녹화를 비운다 (시작 버튼 오른쪽 클릭)
-   *   getPosition/setPosition: 이 사이트에 저장된 버튼 줄 위치 (null이면 기본 위치)
+   *   getPosition/setPosition: 이 사이트에 저장된 버튼 줄 위치 (null이면 기본 위치). vertical: 세로 영상의 세로 줄 위치 (가로와 따로)
    *   isBlocked: true인 동안(설정 창이 떠 있음) 버튼 줄을 띄우지 않는다. 설정 창은 화면 전체를 덮지만
    *     pointermove는 문서에서 잡으므로 그대로 두면 창 뒤 영상 자리에서 버튼 줄이 설정 창 위로 뜬다
    */
@@ -94,6 +98,7 @@ export class Overlay {
     this.setPosition = setPosition;
     this.drag = null; // 끄는 중: { pos, startX, startY, startLeft, startTop }
     this.flip = false; // 버튼 줄이 영상 왼쪽 절반에 있어 손잡이·시간을 오른쪽 끝에 둠
+    this.vertical = false; // 세로 영상이라 버튼을 세로 한 줄로 쌓음 (#update에서 영상마다 정함)
     this.getBrief = getBrief;
     this.getConfig = getConfig;
     this.enabled = false;
@@ -106,7 +111,7 @@ export class Overlay {
     this.lastCheck = 0;
     this.checkTimer = null;
     this.timer = null;
-    this.barSize = null; // 마지막으로 그린 버튼 줄 크기 { w, h } (숨긴 뒤에도 알림 자리 계산에 씀)
+    this.barSizes = { h: null, v: null }; // 가로·세로 줄을 마지막으로 그린 크기 { w, h } (숨긴 뒤에도 알림 자리 계산에 씀)
     this.noticeLayer = null;
     this.noticeTimer = null;
 
@@ -254,8 +259,9 @@ export class Overlay {
     const nh = this.noticeEl.offsetHeight;
 
     // 버튼 줄이 놓일 자리 (#place와 같은 계산)
-    const pos = this.#pos();
-    const bar = this.barSize ?? BAR_SIZE;
+    const vertical = this.#isVertical(video);
+    const pos = this.#pos(vertical);
+    const bar = this.barSizes[vertical ? 'v' : 'h'] ?? (vertical ? BAR_SIZE_V : BAR_SIZE);
     const barLeft = rect.left + MARGIN + Math.max(0, rect.width - bar.w - MARGIN * 2) * pos.x;
     const barTop = rect.top + MARGIN + Math.max(0, rect.height - bar.h - MARGIN * 2) * pos.y;
     // 오른쪽 아래가 기본. 버튼 줄 자리와 겹치면 왼쪽 아래, 오른쪽 위, 왼쪽 위 순으로 겹치지 않는 구석
@@ -316,8 +322,8 @@ export class Overlay {
       const d = this.drag;
       const rect = this.#rectOf(this.video);
       if (!d || !rect) return;
-      // 손잡이가 영상 가운데를 넘으면 바로 뒤집는다 (손잡이·시간이 늘 영상 안쪽)
-      this.#setFlip(e.clientX < rect.left + rect.width / 2);
+      // 손잡이가 영상 가운데를 넘으면 바로 뒤집는다 (손잡이·시간이 늘 영상 안쪽). 세로 줄은 뒤집지 않음
+      this.#setFlip(!this.vertical && e.clientX < rect.left + rect.width / 2);
       // 손잡이를 잡은 자리를 유지하며 옮긴 위치 → 영상 안 비율
       const { availW, availH } = this.#avail(rect);
       const gripOff = g.getBoundingClientRect().left - this.bar.getBoundingClientRect().left;
@@ -337,7 +343,7 @@ export class Overlay {
       this.bar.classList.remove('dragging');
       if (g.hasPointerCapture(e.pointerId)) g.releasePointerCapture(e.pointerId);
       // 조금도 움직이지 않았으면(그냥 누름) 저장하지 않는다
-      if (e.type === 'pointerup' && (e.clientX !== d.startX || e.clientY !== d.startY)) this.setPosition({ x: +d.pos.x.toFixed(4), y: +d.pos.y.toFixed(4) });
+      if (e.type === 'pointerup' && (e.clientX !== d.startX || e.clientY !== d.startY)) this.setPosition({ x: +d.pos.x.toFixed(4), y: +d.pos.y.toFixed(4) }, this.vertical);
       this.lastMove = performance.now();
       // 놓은 자리가 영상 밖이면 숨긴다
       this.#check(e.clientX, e.clientY);
@@ -345,15 +351,15 @@ export class Overlay {
     g.addEventListener('pointerup', end);
     g.addEventListener('pointercancel', end);
     g.addEventListener('dblclick', () => {
-      this.setPosition(null);
+      this.setPosition(null, this.vertical);
       this.#update();
     });
   }
 
-  /** 지금 쓸 위치 (끄는 중이면 끄는 위치) */
-  #pos() {
+  /** 지금 쓸 위치 (끄는 중이면 끄는 위치). vertical: 세로 줄 위치 */
+  #pos(vertical = this.vertical) {
     if (this.drag) return this.drag.pos;
-    const p = this.getPosition();
+    const p = this.getPosition(vertical);
     return p && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: clamp01(p.x), y: clamp01(p.y) } : DEFAULT_POS;
   }
 
@@ -363,6 +369,12 @@ export class Overlay {
       availW: rect.width - this.bar.offsetWidth - MARGIN * 2,
       availH: rect.height - this.bar.offsetHeight - MARGIN * 2,
     };
+  }
+
+  /** 세로 영상인지. 보이는 부분(visibleRect)이 아니라 영상 요소 전체 상자로 봐서 스크롤로 잘려도 바뀌지 않게 */
+  #isVertical(v) {
+    const r = v?.getBoundingClientRect();
+    return !!r && r.height > r.width;
   }
 
   #setFlip(on) {
@@ -375,10 +387,10 @@ export class Overlay {
   #place(rect, pos) {
     const { host } = this.layer;
     // 영상 왼쪽 절반이면 손잡이·시간을 영상 안쪽(오른쪽 끝)으로. 끄는 중에는 손잡이 위치로 정한다 (pointermove)
-    if (!this.drag) this.#setFlip(pos.x < 0.5);
+    if (!this.drag) this.#setFlip(!this.vertical && pos.x < 0.5);
     const w = this.bar.offsetWidth;
     const h = this.bar.offsetHeight;
-    if (w > 0) this.barSize = { w, h };
+    if (w > 0) this.barSizes[this.vertical ? 'v' : 'h'] = { w, h };
     const { availW, availH } = this.#avail(rect);
     const left = Math.max(4, Math.min(rect.left + MARGIN + Math.max(0, availW) * pos.x, innerWidth - w - 4));
     const top = Math.max(4, Math.min(rect.top + MARGIN + Math.max(0, availH) * pos.y, innerHeight - h - 4));
@@ -454,41 +466,54 @@ export class Overlay {
     const sfhk = hotkeyLabel(cfg.screenshotFileHotkey);
     const held = b.state === 'stopped' && b.bufferedSec > 0;
     let text;
+    let short = ''; // 세로 줄에 쓰는 짧은 글자 (빈 값이면 점만. 자세한 것은 툴팁)
     let mode = '';
     let tip;
     if (this.saving && isTarget) {
       text = this.savingLabel;
+      short = text === '저장 중…' ? '저장' : '준비';
       mode = 'saving';
       tip = text === '저장 중…' ? '저장 중' : '편집 창을 여는 중';
     } else if (b.state === 'recording') {
       const sec = Math.min(b.bufferedSec, b.targetSec);
       text = `${Math.floor(sec)}초`;
+      short = text;
       mode = 'recording';
       tip = `녹화 중: 최근 ${Math.floor(sec)}초 저장 가능 (최대 ${b.targetSec}초)`;
     } else if (b.state === 'starting') {
-      [text, tip] = ['준비 중', '녹화를 준비하는 중'];
+      [text, short, tip] = ['준비 중', '준비', '녹화를 준비하는 중'];
     } else if (b.state === 'unavailable') {
-      [text, mode, tip] = ['녹화 불가', 'unavailable', `이 영상은 녹화할 수 없음\n${b.reason}`];
+      [text, short, mode, tip] = ['녹화 불가', '불가', 'unavailable', `이 영상은 녹화할 수 없음\n${b.reason}`];
     } else if (b.state === 'finishing') {
-      [text, tip] = ['중단 중…', '녹화를 중단하는 중: 소리가 영상 끝까지 들어오길 잠깐 기다림'];
+      [text, short, tip] = ['중단 중…', '중단', '녹화를 중단하는 중: 소리가 영상 끝까지 들어오길 잠깐 기다림'];
     } else if (held) {
       const sec = Math.floor(Math.min(b.bufferedSec, b.targetSec));
-      [text, tip] = [`중단 · ${sec}초`, `녹화를 중단함: 남은 ${sec}초를 저장할 수 있음\n저장하거나 녹화를 다시 시작하면 비워짐`];
+      [text, short, tip] = [`중단 · ${sec}초`, `${sec}초`, `녹화를 중단함: 남은 ${sec}초를 저장할 수 있음\n저장하거나 녹화를 다시 시작하면 비워짐`];
     } else if (b.state === 'waiting') {
-      [text, tip] = ['새 영상 대기', '영상 소스가 바뀌어 새 영상이 재생되면 다시 녹화'];
+      [text, short, tip] = ['새 영상 대기', '대기', '영상 소스가 바뀌어 새 영상이 재생되면 다시 녹화'];
     } else if (!b.armed) {
-      [text, tip] = ['녹화 대기', '녹화 시작 버튼을 누르면 이 영상을 녹화'];
+      [text, short, tip] = ['녹화 대기', '0초', '녹화 시작 버튼을 누르면 이 영상을 녹화'];
     } else {
       [text, tip] = ['녹화 안 함', '이 영상은 녹화하고 있지 않음 (스크린샷은 가능)'];
     }
+    // 영상이 바뀌면 세로 여부를 다시 본다 (끄는 중에는 그대로)
+    if (!this.drag) this.vertical = this.#isVertical(video);
+    if (this.vertical) this.flip = false;
     this.bar.className = `bar ${mode}`;
+    this.bar.classList.toggle('vert', this.vertical);
     this.bar.classList.toggle('flip', this.flip);
     this.bar.classList.toggle('dragging', !!this.drag);
-    this.label.replaceChildren(text);
-    if (mode === 'recording' && !b.audioOk) {
-      this.label.append(' · ', el('span', { className: 'warn', textContent: '소리 없음' }));
-      tip += '\n소리는 녹화되지 않음';
+    const noAudio = mode === 'recording' && !b.audioOk;
+    if (this.vertical) {
+      // 세로 줄은 폭이 좁아 짧은 글자만. 소리 없음은 글자 색으로
+      this.label.replaceChildren(short);
+      this.label.classList.toggle('warn', noAudio);
+    } else {
+      this.label.replaceChildren(text);
+      this.label.classList.remove('warn');
+      if (noAudio) this.label.append(' · ', el('span', { className: 'warn', textContent: '소리 없음' }));
     }
+    if (noAudio) tip += '\n소리는 녹화되지 않음';
     this.label.title = tip;
     this.dot.title = tip;
 

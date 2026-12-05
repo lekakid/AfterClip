@@ -24,6 +24,7 @@ import { toast } from './ui/toast.js';
  * @param {(next: object) => object} deps.saveConfig 설정 저장. 보정한 설정을 돌려준다
  * @param {(cfg: object) => void} [deps.onConfigApplied] 새 설정을 반영한 뒤 부른다
  * @param {() => object} [deps.loadPositions] 사이트(호스트)별 영상 위 버튼 줄 위치 `{ [host]: { x, y } }`.
+ *   세로 영상의 세로 줄 위치는 `"<host> (세로)"` 키
  *   없으면 이 페이지에서만 기억
  * @param {(map: object) => void} [deps.savePositions]
  * @param {() => object} [deps.loadSiteModes] 사이트별 동작 `{ [id]: 'off' | 'manual' | 'auto' }` (sites.js).
@@ -72,8 +73,10 @@ export function createApp({
   let config = loadConfig();
   const getConfig = () => config;
   let positions = loadPositions();
-  // 버튼 줄 위치 키: 호스트. 같은 호스트라도 다른 페이지에 끼워 넣은 iframe(YouTube embed 등)은 따로 기억한다
-  const positionKey = window.top === window ? location.hostname : `${location.hostname} (iframe)`;
+  // 버튼 줄 위치 키: 호스트. 같은 호스트라도 다른 페이지에 끼워 넣은 iframe(YouTube embed 등)은 따로 기억한다.
+  // 세로 영상의 세로 줄 위치는 뒤에 " (세로)"를 붙인 키로 따로 기억한다
+  const hostKey = window.top === window ? location.hostname : `${location.hostname} (iframe)`;
+  const positionKey = (vertical) => (vertical ? `${hostKey} (세로)` : hostKey);
 
   // 녹화를 켠 영상을 녹화할 수 없으면 한 번 알린다 (영상 위 버튼에도 "녹화 불가"로 표시됨)
   manager.onUnavailable = (_video, reason) => toast(`이 영상은 녹화할 수 없음\n${reason}`, { error: true, duration: 8000 });
@@ -89,11 +92,11 @@ export function createApp({
     onSettings: () => showSettings(),
     isBlocked: () => isSettingsOpen() || isEditorOpen(),
     // 사이트별 위치. 저장할 때 새로 읽어 다른 사이트의 위치(다른 탭에서 바꾼 것)를 덮어쓰지 않는다
-    getPosition: () => positions[positionKey] ?? null,
-    setPosition: (pos) => {
+    getPosition: (vertical) => positions[positionKey(vertical)] ?? null,
+    setPosition: (pos, vertical) => {
       positions = { ...loadPositions() };
-      if (pos) positions[positionKey] = pos;
-      else delete positions[positionKey];
+      if (pos) positions[positionKey(vertical)] = pos;
+      else delete positions[positionKey(vertical)];
       savePositions(positions);
     },
   });

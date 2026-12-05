@@ -1,5 +1,5 @@
 import { makeFileName } from '../output/download.js';
-import { captureFrame } from '../output/screenshot.js';
+import { captureFrame, convertImage, shotExt } from '../output/screenshot.js';
 import { failureReason } from '../record/manager.js';
 import { toast } from '../ui/toast.js';
 import { primeShutter } from '../ui/shutter.js';
@@ -20,25 +20,36 @@ function clipboardAllowed() {
 
 /**
  * 스크린샷 흐름: 이 프레임 영상 → 클립보드·파일, iframe·다른 탭 영상 → 이 프레임 클립보드, 다른 프레임·탭에 보낼 PNG.
+ * 클립보드는 늘 PNG, 파일은 설정 screenshotFormat (PNG·JPG·WebP).
  * @param {object} ctx
  * @param {import('../record/manager.js').ReplayManager} ctx.manager
- * @param {() => object} ctx.getConfig 지금 설정 (screenshotSound, screenshotStamp)
+ * @param {() => object} ctx.getConfig 지금 설정 (screenshotSound, screenshotStamp, screenshotFormat, screenshotFileName)
  * @param {import('../ui/overlay.js').Overlay} ctx.overlay 단축키 스크린샷 결과를 버튼 줄·영상 구석에 보여 준다
- * @param {(data: ArrayBuffer, name: string) => void} ctx.download PNG 파일 내려받기
+ * @param {(data: ArrayBuffer, name: string) => void} ctx.download 이미지 파일 내려받기
  * @param {(blob: Blob | Promise<Blob>) => Promise<void> | null} [ctx.remoteCopy] (iframe) 권한 정책에 막혀 클립보드에
  *   쓸 수 없을 때 최상위가 대신 넣게 한다. 연결되지 않았으면 null
  */
 export function createShots({ manager, getConfig, overlay, download, remoteCopy }) {
-  /** 찍을 영상의 지금 프레임. 영상이 없거나 녹화할 수 없는 영상(DRM은 검은 화면만 담긴다)이면 던진다 */
-  function grab(video, raw) {
+  /**
+   * 찍을 영상의 지금 프레임. 영상이 없거나 녹화할 수 없는 영상(DRM은 검은 화면만 담긴다)이면 던진다.
+   * format: 파일로 저장할 이미지(file())의 유형. 다른 프레임·탭에 보낼 것은 PNG (받는 쪽이 바꾼다)
+   */
+  function grab(video, raw, format = 'png') {
     if (!video) throw new Error('영상이 없음');
     const reason = manager.failed.get(video);
     if (reason) throw new Error(`이 영상은 녹화할 수 없음 - ${reason}`);
-    return captureFrame(video, { raw, stamp: getConfig().screenshotStamp });
+    const shot = captureFrame(video, { raw, format, stamp: getConfig().screenshotStamp });
+    return Object.assign(shot, placeOf(video));
   }
 
+  /** 파일 이름에 쓸 영상 시각(길이를 모르는 라이브는 null)과 호스트 */
+  const placeOf = (video) => ({ pos: Number.isFinite(video.duration) ? video.currentTime : null, host: location.hostname });
+
+  /** 스크린샷 파일 이름. shot.pos·host는 찍은 프레임의 값 (다른 프레임·탭이 찍었으면 그쪽이 보낸 값). type: 이미지 MIME */
+  const shotName = (shot, title, type) => makeFileName(shotExt(type), getConfig().screenshotFileName, { title: title || shot.title, host: shot.host, pos: shot.pos });
+
   /**
-   * 영상의 지금 화면을 원본 해상도 PNG로 클립보드에 넣거나 파일로 저장한다 (버튼 클릭·단축키는 클립보드, 버튼 오른쪽 클릭은 파일).
+   * 영상의 지금 화면을 원본 해상도로 클립보드(PNG)에 넣거나 파일(설정한 유형)로 저장한다 (버튼 클릭·단축키는 클립보드, 버튼 오른쪽 클릭은 파일).
    * 클립보드 쓰기는 사용자 동작 직후여야 하므로 클릭·키 처리 안에서 기다림 없이 부른다.
    * 클립보드에 넣지 못하면(권한, 초점 없음 등) 파일로 저장한다.
    * 성공하면 알림 없이 끝난다 (영상 위 버튼 모양이 바뀌어 알린다). 실패·대체 저장은 이유를 알림으로 띄운다.
@@ -49,12 +60,12 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
    * @returns {Promise<'clipboard' | 'file' | false>} 이미지를 넣은 곳. 실패하면 false
    */
   function screenshot(video = manager.target, opts = {}) {
-    return shoot(() => grab(video, opts.clipboard !== false), opts); // 클립보드용은 압축 없는 PNG
+    return shoot(() => grab(video, opts.clipboard !== false, getConfig().screenshotFormat), opts); // 클립보드용은 압축 없는 PNG
   }
 
   /**
    * 단축키 스크린샷 (이 프레임의 영상)
-   * @param {{ file?: boolean }} [opts] file: PNG 파일로 저장. 없으면 클립보드
+   * @param {{ file?: boolean }} [opts] file: 파일로 저장. 없으면 클립보드
    */
   async function hotkeyShot({ file = false } = {}) {
     shotFeedback(await screenshot(manager.target, { clipboard: !file }));
@@ -77,7 +88,7 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
    * 파일도 이미지를 받아 여기서 내려받는다 (iframe 파일은 어차피 최상위가 내려받는다).
    * @param {() => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & object) | null | undefined} request 이미지 요청
    * @param {((pending: object) => boolean) | null} notify 복사했다고 그쪽에 알린다 (그쪽 영상 구석에 알림). 못 알렸으면 false
-   * @param {{ file?: boolean }} [opts] file: 클립보드 대신 PNG 파일로 저장 (notify는 부르지 않는다)
+   * @param {{ file?: boolean }} [opts] file: 클립보드 대신 파일로 저장 (notify는 부르지 않는다)
    */
   async function frameShot(request, notify, { file = false } = {}) {
     let pending = null;
@@ -87,8 +98,8 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
       const shot = {
         width: 0,
         height: 0,
-        blob: pending.then(({ buffer, width, height }) => {
-          Object.assign(shot, { width, height });
+        blob: pending.then(({ buffer, width, height, pos = null, host = '', title = '' }) => {
+          Object.assign(shot, { width, height, pos, host, title });
           return new Blob([buffer], { type: 'image/png' });
         }),
       };
@@ -130,6 +141,17 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
     return '';
   }
 
+  /** 파일로 저장할 이미지: 이 프레임이 찍었으면 file()(이미 설정한 유형), 다른 프레임·탭이 보낸 PNG면 여기서 바꾼다 */
+  async function fileImage(shot) {
+    return convertImage(await (shot.file?.() ?? shot.blob), getConfig().screenshotFormat);
+  }
+
+  /** 이미지를 파일로 내려받는다. image: fileImage()로 받은 것 (없으면 여기서 받는다) */
+  async function saveFile(shot, title, image) {
+    image ??= await fileImage(shot);
+    download(await image.arrayBuffer(), shotName(shot, title, image.type));
+  }
+
   async function deliver(capture, { clipboard = true, title } = {}) {
     try {
       const shot = capture();
@@ -140,16 +162,16 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
           console.log(TAG, `스크린샷을 클립보드에 복사함${via}: ${size()}`);
           return 'clipboard';
         } catch (e) {
-          // 이미지를 만들지 못한 경우(교차 출처 등)는 아래 await에서 그 오류로 바깥에 던져진다. 파일은 압축한 PNG로
-          const buffer = await (await (shot.file?.() ?? shot.blob)).arrayBuffer();
+          // 이미지를 만들지 못한 경우(교차 출처 등)는 아래 await에서 그 오류로 바깥에 던져진다. 파일은 설정한 유형으로
+          const image = await fileImage(shot);
           console.warn(TAG, '클립보드 복사 실패 → 파일로 저장', e);
-          download(buffer, makeFileName('png', title));
+          await saveFile(shot, title, image);
           toast(`클립보드에 넣지 못해 파일로 저장함: ${size()}
 ${e.message}`, { error: true });
           return 'file';
         }
       }
-      download(await (await shot.blob).arrayBuffer(), makeFileName('png', title));
+      await saveFile(shot, title);
       console.log(TAG, `스크린샷 저장: ${size()}`);
       return 'file';
     } catch (e) {
@@ -165,8 +187,8 @@ ${e.message}`, { error: true });
    */
   async function capturePng({ compressed = false } = {}) {
     try {
-      const { blob, width, height } = grab(manager.target, !compressed);
-      return { buffer: await (await blob).arrayBuffer(), width, height };
+      const { blob, width, height, pos, host } = grab(manager.target, !compressed);
+      return { buffer: await (await blob).arrayBuffer(), width, height, pos, host, title: document.title };
     } catch (e) {
       console.error(TAG, '스크린샷 실패 (최상위에 보낼 이미지)', e);
       throw new Error(shotError(e));

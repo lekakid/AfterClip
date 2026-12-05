@@ -24,6 +24,7 @@ import { toast } from './ui/toast.js';
  * @param {(next: object) => object} deps.saveConfig 설정 저장. 보정한 설정을 돌려준다
  * @param {(cfg: object) => void} [deps.onConfigApplied] 새 설정을 반영한 뒤 부른다
  * @param {() => object} [deps.loadPositions] 사이트(호스트)별 영상 위 버튼 줄 위치 `{ [host]: { x, y } }`.
+ *   세로 영상의 세로 줄 위치는 `"<host> (세로)"` 키
  *   없으면 이 페이지에서만 기억
  * @param {(map: object) => void} [deps.savePositions]
  * @param {() => object} [deps.loadSiteModes] 사이트별 동작 `{ [id]: 'off' | 'manual' | 'auto' }` (sites.js).
@@ -42,7 +43,7 @@ import { toast } from './ui/toast.js';
  *   영상 위인지. 'save'는 그 iframe이 녹화 중일 때만 (녹화 저장 단축키는 녹화 중일 때만 동작)
  * @param {(kind: 'save' | 'toggle', opts?: { edit?: boolean }) => boolean} [deps.delegateHovered] (최상위) 마우스 아래 iframe에
  *   일을 넘긴다. 'save'에 edit이면 그 iframe이 편집 창을 연다
- * @param {(opts?: { compressed?: boolean }) => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null} [deps.shotHovered]
+ * @param {(opts?: { compressed?: boolean }) => (Promise<{ buffer: ArrayBuffer, width: number, height: number, pos: number | null, host: string, title: string }> & { frameId: string }) | null} [deps.shotHovered]
  *   (최상위) 마우스 아래 iframe 영상의 PNG를 받는다. 그런 iframe이 없으면 null
  * @param {(frameId: string) => boolean} [deps.shotCopied] (최상위) 그 iframe에 복사했다고 알려 iframe 영상 구석에
  *   알림을 띄우게 한다. 못 알렸으면 false
@@ -72,8 +73,10 @@ export function createApp({
   let config = loadConfig();
   const getConfig = () => config;
   let positions = loadPositions();
-  // 버튼 줄 위치 키: 호스트. 같은 호스트라도 다른 페이지에 끼워 넣은 iframe(YouTube embed 등)은 따로 기억한다
-  const positionKey = window.top === window ? location.hostname : `${location.hostname} (iframe)`;
+  // 버튼 줄 위치 키: 호스트. 같은 호스트라도 다른 페이지에 끼워 넣은 iframe(YouTube embed 등)은 따로 기억한다.
+  // 세로 영상의 세로 줄 위치는 뒤에 " (세로)"를 붙인 키로 따로 기억한다
+  const hostKey = window.top === window ? location.hostname : `${location.hostname} (iframe)`;
+  const positionKey = (vertical) => (vertical ? `${hostKey} (세로)` : hostKey);
 
   // 녹화를 켠 영상을 녹화할 수 없으면 한 번 알린다 (영상 위 버튼에도 "녹화 불가"로 표시됨)
   manager.onUnavailable = (_video, reason) => toast(`이 영상은 녹화할 수 없음\n${reason}`, { error: true, duration: 8000 });
@@ -89,16 +92,17 @@ export function createApp({
     onSettings: () => showSettings(),
     isBlocked: () => isSettingsOpen() || isEditorOpen(),
     // 사이트별 위치. 저장할 때 새로 읽어 다른 사이트의 위치(다른 탭에서 바꾼 것)를 덮어쓰지 않는다
-    getPosition: () => positions[positionKey] ?? null,
-    setPosition: (pos) => {
+    getPosition: (vertical) => positions[positionKey(vertical)] ?? null,
+    setPosition: (pos, vertical) => {
       positions = { ...loadPositions() };
-      if (pos) positions[positionKey] = pos;
-      else delete positions[positionKey];
+      if (pos) positions[positionKey(vertical)] = pos;
+      else delete positions[positionKey(vertical)];
       savePositions(positions);
     },
   });
   // 숨김 설정이어도 Shift를 누르면 뜬다 (Tampermonkey 메뉴가 없는 환경에서도 설정 창을 열 수 있게)
   overlay.setRevealOnly(!config.showOverlay);
+  overlay.setGripHidden(!config.showGrip);
   overlay.setEnabled(!passive);
   const { screenshot, hotkeyShot, shotFeedback, frameShot, capturePng } = createShots({ manager, getConfig, overlay, download, remoteCopy });
   const saver = createSaver({ manager, version, getConfig, overlay, download, copyText, onSaved, delegate, remoteEditor });
@@ -183,6 +187,7 @@ ${host}`);
     const prev = config;
     config = next;
     overlay.setRevealOnly(!next.showOverlay);
+    overlay.setGripHidden(!next.showGrip);
     const restarted = manager.applyConfig(prev, next);
     onConfigApplied?.(next);
     return restarted;
@@ -210,7 +215,7 @@ ${host}`);
      * @param {object} [opts]
      * @param {boolean} [opts.compressed=true] 압축한 PNG. GM 저장소에 base64로 실어 보낼 때(Firefox)는 true
      *   (압축 없으면 4K 약 33MB), blob URL로 넘길 때(Chrome)는 false (페이지가 바빠도 압축을 기다리지 않게. tabs.js)
-     * @returns {{ png: Promise<{ buffer: ArrayBuffer, width: number, height: number }>, copied: () => void } | null}
+     * @returns {{ png: Promise<{ buffer: ArrayBuffer, width: number, height: number, pos: number | null, host: string, title: string }>, copied: () => void } | null}
      *   영상이 없거나 편집 창이 떠 있으면 null
      */
     remoteShot({ compressed = true } = {}) {

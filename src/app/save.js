@@ -15,7 +15,7 @@ const summaryToast = (info, summary) => toast(summary, { error: !!info.audioNote
  * @param {object} ctx
  * @param {import('../record/manager.js').ReplayManager} ctx.manager
  * @param {string} ctx.version 스크립트 버전 (저장·진단 로그에 붙임)
- * @param {() => object} ctx.getConfig 지금 설정 (debug)
+ * @param {() => object} ctx.getConfig 지금 설정 (debug, recordFileName)
  * @param {import('../ui/overlay.js').Overlay} ctx.overlay 저장 중 표시
  * @param {(data: Blob, name: string) => void} ctx.download MP4 파일 내려받기
  * @param {(text: string) => void} ctx.copyText 진단 로그 복사
@@ -29,7 +29,8 @@ export function createSaver({ manager, version, getConfig, overlay, download, co
   /**
    * 녹화를 저장한다: 바로 저장(최근 저장 길이만큼)하거나 편집 창을 열어 고른 구간을 저장한다.
    * @param {object} [opts]
-   * @param {string} [opts.title] 파일 이름에 쓸 제목 (iframe에서는 최상위 페이지 제목을 받는다)
+   * @param {string} [opts.title] 이 문서 제목이 비었을 때 파일 이름에 쓸 제목 (iframe은 최상위 페이지 제목을 받는다).
+   *   파일 이름의 제목은 영상이 있는 문서(이 프레임)의 제목이다
    * @param {boolean} [opts.edit=false] 편집 창을 열지 (저장 버튼 오른쪽 클릭·편집 창 단축키)
    */
   async function save({ title, edit = false } = {}) {
@@ -123,7 +124,8 @@ export function createSaver({ manager, version, getConfig, overlay, download, co
 
   /**
    * (최상위) iframe이 보낸 녹화 사본으로 편집 창을 띄운다. 구간 저장도 그 사본으로 여기서 한다
-   * (clip.export가 묶어 내려받음). 저장하면 iframe에 알린다 (clip.saved).
+   * (clip.export가 묶음). 저장하면 iframe에 알린다 (clip.saved).
+   * 파일 이름의 사이트는 영상이 있는 iframe의 호스트(clip.host)로 정한다.
    */
   function openFrameEditor(clip) {
     if (isEditorOpen()) {
@@ -133,15 +135,19 @@ export function createSaver({ manager, version, getConfig, overlay, download, co
     }
     showEditor(clip, async (from, to, opts) => {
       const result = await clip.export(from, to, opts);
+      download(result.blob, recordName(result, { host: clip.host, title: clip.title })); // iframe 문서 제목 (비었으면 이 문서 제목)
       // 디버그 빌드는 iframe(시험 페이지의 __result)에 MP4 분석도 넘긴다
       const mp4 = await reportSave(result, { inspect: __DEBUG_BUILD__ });
       clip.saved({ info: result.info, snapshot: result.snapshot, mp4 });
     }, () => clip.release());
   }
 
+  /** 녹화 파일 이름. ctx: title(비었으면 이 문서 제목), host(없으면 이 프레임) */
+  const recordName = (result, ctx = {}) => makeFileName('mp4', getConfig().recordFileName, { ...ctx, durationSec: result.info.durationSec });
+
   /** 묶은 MP4를 내려받고 결과를 알린다 */
-  async function finishSave(result, title) {
-    download(result.blob, makeFileName('mp4', title));
+  async function finishSave(result, fallbackTitle) {
+    download(result.blob, recordName(result, { title: document.title || fallbackTitle }));
     await reportSave(result);
   }
 

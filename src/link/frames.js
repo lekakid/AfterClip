@@ -38,7 +38,7 @@ import { EncodedPacket } from 'mediabunny';
 import { fullscreenTarget } from '../ui/layer.js';
 import { packSnapshot } from '../mux/pack.js';
 import { sliceSnapshot } from '../record/ring-buffer.js';
-import { makeFileName } from '../output/download.js';
+import { shotPlace } from '../output/file-name.js';
 
 const KEY = '__afterclip';
 const STATUS_MS = 1000;
@@ -99,6 +99,7 @@ function packClip(clip) {
     audioCodec: clip.audioCodec ?? null,
     audioState: clip.audioState ?? { issue: null, silent: false },
     status: JSON.parse(JSON.stringify(clip.status ?? {})),
+    title: document.title, // 파일 이름의 제목: 영상이 있는 문서(이 iframe)의 제목
   };
   const blob = new Blob([...clip.video, ...clip.audio].map((p) => p.data));
   return { meta, blob };
@@ -128,14 +129,15 @@ function unpackClip(meta, buffer) {
       silent: meta.audioState?.silent === true,
     },
     status: meta.status && typeof meta.status === 'object' ? meta.status : {},
+    title: typeof meta.title === 'string' ? meta.title.slice(0, 500) : '',
   };
 }
 
-/** 파일 이름 보정: 경로 문자를 지우고 확장자는 .mp4(녹화)나 .png(스크린샷)만 둔다 */
+/** 파일 이름 보정: 경로 문자를 지우고 확장자는 .mp4(녹화)나 .png·.jpg·.webp(스크린샷)만 둔다 */
 function safeFileName(name) {
   const raw = String(name ?? '');
-  const ext = /\.png$/i.test(raw) ? 'png' : 'mp4';
-  const base = raw.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.(mp4|png)$/i, '').trim().slice(0, 120);
+  const ext = /\.(png|jpg|webp)$/i.exec(raw)?.[1].toLowerCase() ?? 'mp4';
+  const base = raw.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.(mp4|png|jpg|webp)$/i, '').trim().slice(0, 120);
   return `${base || 'replay'}.${ext}`;
 }
 
@@ -161,11 +163,11 @@ function visibleArea(video) {
  *   onConnect: 처음으로 iframe이 연결을 청할 때 (지원 사이트가 아닌 최상위는 이때 버전을 로그에 남긴다)
  *   canEdit: iframe이 편집 창을 띄워 달라고 할 때 띄울 수 있는지. 'local': iframe이 스스로 띄움 (iframe이 전체 화면 등),
  *     'busy': 이미 편집 창이 떠 있음 (그 창에 초점을 주고, iframe은 아무것도 하지 않음). 없으면 'local'
- *   onEdit: 녹화를 받았을 때. clip은 Clip 모양이고 export(from, to)는 받은 녹화로 MP4를 묶어 내려받는다.
+ *   onEdit: 녹화를 받았을 때. clip은 Clip 모양이고 export(from, to)는 받은 녹화로 MP4를 묶어 돌려준다 (내려받기는 onEdit 쪽, 사이트는 clip.host).
  *     저장 결과를 알린 뒤 clip.saved({ info, snapshot, mp4 })로 iframe에 알린다. 창을 닫으면 clip.release()
  * @returns {{ delegate: (kind: string) => boolean, delegateHovered: (kind: string) => boolean, frames: () => object[],
  *             settingsIn: (iframe: HTMLIFrameElement, draft?: object) => boolean, hovered: () => boolean,
- *             shotHovered: (opts?: { compressed?: boolean }) => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { frameId: string }) | null,
+ *             shotHovered: (opts?: { compressed?: boolean }) => (Promise<{ buffer: ArrayBuffer, width: number, height: number, pos: number | null, host: string, title: string }> & { frameId: string }) | null,
  *             shotCopied: (frameId: string) => boolean }}
  *   delegateHovered/hovered: 마우스가 영상 위에 있는 iframe만 본다 ('save'는 녹화 중인 iframe만)
  *   settingsIn: 그 iframe의 스크립트에 설정 창을 띄우라고 한다. 연결된 적 없는 iframe이면 false
@@ -197,7 +199,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     if (!s) return;
     shots.delete(fm.n);
     clearTimeout(s.timer);
-    if (fm.buffer instanceof ArrayBuffer) s.resolve({ buffer: fm.buffer, width: Number(fm.width) || 0, height: Number(fm.height) || 0 });
+    if (fm.buffer instanceof ArrayBuffer) s.resolve({ buffer: fm.buffer, width: Number(fm.width) || 0, height: Number(fm.height) || 0, ...shotPlace(fm) });
     else s.reject(new Error(String(fm.error ?? '이미지를 받지 못함')));
   }
 
@@ -293,6 +295,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
       return;
     }
     const host = frames.get(e.frameId)?.host ?? '';
+    clip.host = host; // 파일 이름의 사이트 (제목은 clip.title, iframe 문서 제목)
     let released = false;
     const tracks = { video: clip.decoderConfig, audio: clip.audioConfig, audioCodec: clip.audioCodec };
     // 받은 녹화로 직접 묶는다 (ReplaySession.capture의 export와 같은 저장 정보, 세션 상태는 잡은 때의 값)
@@ -308,7 +311,6 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
         status: () => clip.status,
         dropAudio,
       });
-      download(result.blob, makeFileName('mp4', document.title));
       return result;
     };
     // 저장 정보를 iframe에 알린다 (남겨 둔 버퍼 비우기, 로그). bus 값은 JSON으로 저장되므로 보낼 수 있는 값만
@@ -453,7 +455,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
  * @param {{ bus: Bus, manager: import('../record/manager.js').ReplayManager,
  *           app: { save: (opts?: object) => Promise<void>, toggle: () => void, showSettings: (opts?: object) => void,
  *                  settingsFullscreenExit: () => void,
- *                  capturePng: (opts?: { compressed?: boolean }) => Promise<{ buffer: ArrayBuffer, width: number, height: number }>, shotCopied: () => void,
+ *                  capturePng: (opts?: { compressed?: boolean }) => Promise<{ buffer: ArrayBuffer, width: number, height: number, pos: number | null, host: string, title: string }>, shotCopied: () => void,
  *                  pointerOnTarget: () => boolean, onPointerTargetChange: (fn: (on: boolean) => void) => void } }} deps
  * @returns {{ sendFile: (data: Blob | ArrayBuffer, name: string) => boolean, requestSettings: (draft?: object) => Promise<boolean>,
  *             requestEditor: (clip: object, onSaved: (saved: { info: object, snapshot: object | null, mp4?: object }) => void) => Promise<boolean>,
@@ -543,8 +545,8 @@ export function createFrameBridge({ bus, manager, app }) {
   async function sendShot(n, compressed) {
     if (!port) return;
     try {
-      const { buffer, width, height } = await app.capturePng({ compressed });
-      port.postMessage({ type: 'shot', n, buffer, width, height }, [buffer]);
+      const { buffer, width, height, pos, host, title } = await app.capturePng({ compressed });
+      port.postMessage({ type: 'shot', n, buffer, width, height, pos, host, title }, [buffer]);
     } catch (e) {
       port.postMessage({ type: 'shot', n, error: e.message });
     }

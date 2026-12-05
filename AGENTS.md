@@ -14,7 +14,7 @@
 | [docs/decisions.md](docs/decisions.md) | 사용자가 정한 것, 알려진 한계 | 동작을 바꾸자고 제안하기 전 |
 | [docs/testing.md](docs/testing.md) | 시험 서버, 재현 시험 페이지 파라미터, puppeteer 시험, Tampermonkey 프로필 도구 | 시험하기 전 |
 | [docs/parallel-work.md](docs/parallel-work.md) | 워크트리·브랜치·머지, 작업을 마칠 때 순서, 시험 브라우저 잠금 | 워크트리에서 작업할 때, 작업을 마칠 때 |
-| [TESTLOG.md](TESTLOG.md) | 시험 수치 (새 기록은 맨 위) | 다시 재서 비교할 때 |
+| [TESTLOG.md](TESTLOG.md) | 브라우저 동작과 되풀이될 현상의 근거 수치 (새 기록은 맨 위) | 브라우저 동작을 다시 재거나 근거를 확인할 때 |
 
 ## 규칙
 
@@ -38,7 +38,10 @@
 - 실험으로 확인한 브라우저 동작은 [docs/browser-notes.md](docs/browser-notes.md)에 적는다.
 - 사용자가 결정을 내리거나 받아들인 한계는 [docs/decisions.md](docs/decisions.md)에 적는다.
 - 사용자에게 보이는 동작(단축키, 설정, 지원 사이트)이 바뀌면 [README.md](README.md)도 고친다.
-- 시험 수치·날짜·빌드 크기는 [TESTLOG.md](TESTLOG.md) 맨 위에 `## 날짜 기능` 제목으로 붙인다.
+- [TESTLOG.md](TESTLOG.md)에는 아래 둘의 근거가 되는 측정만 맨 위에 `## 날짜 주제` 제목으로 붙인다. 잰 조건(브라우저·버전, 시험 페이지 파라미터, 사이트)을 함께 적는다.
+  - 브라우저(사이트·스크립트 관리자 포함)에 대해 알아야 할 동작. 결론은 [docs/browser-notes.md](docs/browser-notes.md)에 적고, TESTLOG에는 그 근거 수치를 둔다.
+  - 이후에도 자주 다시 생길 수 있는 현상(소리 싱크 어긋남, 메인 스레드 멈춤, 프레임 누락, 메모리 증가, 시험 환경의 함정 등)의 원인·크기를 보여 주는 수치.
+  - 그 밖의 기능 확인 결과(통과 여부, 저장 길이·삐 소리·빈 구간 확인, 동작 변경 없는 회귀 확인), 화면 크기·위치, 빌드 크기는 남기지 않는다. 확인 결과는 커밋 메시지와 사용자 보고에 쓴다.
 
 ## 명령
 

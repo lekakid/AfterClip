@@ -1,6 +1,6 @@
 # 시험
 
-기능을 고친 뒤 재현·검증하는 방법. 잰 수치는 [TESTLOG.md](../TESTLOG.md) 맨 위에 `## 날짜 기능` 제목으로 붙인다.
+기능을 고친 뒤 재현·검증하는 방법. 잰 수치 중 브라우저 동작이나 되풀이될 현상의 근거만 [TESTLOG.md](../TESTLOG.md)에 남긴다 (기준은 [AGENTS.md](../AGENTS.md) "문서 갱신").
 
 **Claude 앱(데스크톱)의 브라우저 창에서는 시험하지 않는다.** 시험은 모두 설치된 Chrome·Firefox를 `puppeteer-core`로 띄워 직접 잰다.
 

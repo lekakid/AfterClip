@@ -132,16 +132,21 @@ docs/                  개발 문서
 ## ui/editor/ 편집 창
 
 - `editor.js`: 녹화 편집 창
-  - 미리보기, 썸네일 타임라인, 시작·끝 손잡이(시작은 키프레임에 맞춤, 끝은 프레임 단위), 시간 입력, 구간 재생(소리 포함, 음소거 버튼), 예상 크기
+  - 미리보기, 썸네일 타임라인, 시작·끝 손잡이(시작은 키프레임에 맞춤, 끝은 프레임 단위), 시간 입력, 구간 재생(소리 포함), 예상 크기
+  - 재생 줄: 3칸 그리드(`1fr auto 1fr`)의 가운데 칸에 재생·미리보기 소리 버튼, 왼쪽 칸에 시간. 양옆 칸 폭이 같아 시간 글자 폭이 바뀌어도 버튼이 가운데에 있다
+  - 미리보기 볼륨: 소리 버튼에 마우스를 올리거나 키보드 초점(`:focus-visible`)이 가면 위로 세로 슬라이더(`writing-mode: vertical-lr`)가 뜬다. 클릭 초점으로는 남지 않아 마우스를 치우면 닫힌다. 버튼·M은 음소거, 버튼 위 휠은 5%씩. 볼륨과 음소거는 따로 들고(`previewVolume`·`previewMuted`, 이 페이지에 있는 동안 기억) `ClipAudio`의 GainNode 값은 음소거면 0, 아니면 볼륨. 슬라이더·휠은 음소거를 풀고, 볼륨 0에서 켜면 50%로. 소리를 미리 들을 수 없으면 버튼이 비활성이고 슬라이더도 뜨지 않음
+  - 여기서 시작·끝: 시간 입력 뒤의 아이콘 버튼 두 개(세로선으로 들어가는 화살표 SVG, 끝은 좌우 반전. 설명·키는 `title`). SVG는 Trusted Types 때문에 `createElementNS`로 만든다
+  - 창 아래 키 안내: 가로 구분선 아래 "탐색"(Space·←/→·Shift+←/→·M)·"편집"(I·O·A·Enter) 두 묶음, 왼쪽 라벨 칸과 키 사이 세로선, 키는 키캡 모양 `<kbd>` (`KEY_GROUPS`)
   - 소리 빼기: 구간 줄 오른쪽 토글 버튼 "🎵 소리 포함" ↔ "🎞 영상만" (두 글자를 한 칸에 겹쳐 하나만 보여 폭이 바뀌지 않고, 바탕색·저장 버튼 문구도 그대로. 창마다 꺼진 채 시작, 녹화에 소리가 없으면 비활성). `onSave(from, to, { dropAudio })` → `clip.export(from, to, { dropAudio })` → `packSnapshot`의 `dropAudio`가 소리 패킷·트랙을 빼고 묶는다. 저장 정보 `audioDropped`, 소리 없음 알림(`audioNote`)은 내지 않음. 예상 크기도 소리를 뺀 값
   - 최상위에 띄움 (iframe 영상이면 frames.js로 녹화를 받아서. iframe이 전체 화면이거나 최상위와 연결되지 않았으면 iframe 안). 낮은 창은 안내를 빼고 줄임
-  - 키: Space·←/→(Shift 1초)·I/O·M·A(소리 빼기)·Enter·Esc
+  - 키: Space·←/→(Shift 1초)·I/O·M·A(소리 빼기)·Enter·Esc. 볼륨 슬라이더에 초점이 있으면 화살표는 슬라이더가 받는다 (입력란과 같이 창 단축키를 건너뜀)
 - `preview.js`: 편집 창 미리보기 `ClipPlayer`
   - 잡아 둔 H.264 패킷을 VideoDecoder로 캔버스에 (blob URL·MP4 사본 없음)
   - 옮기기는 그 GOP 키프레임부터 그 프레임까지 디코딩, 재생은 이어서 디코딩하며 소리 시각(없으면 실제 시간)에 맞춰 그림, 썸네일은 키프레임만
 - `preview-audio.js`: 편집 창 미리보기 소리 `ClipAudio`
   - 소리 패킷(AAC·Opus)을 AudioDecoder로 재생 위치 앞 1.5초씩만 풀어 0.25초씩 모아 AudioContext에 패킷 시각대로 예약
   - `now()`는 getOutputTimestamp로 지금 들리는 소리의 시각. AudioContext는 재생 버튼·Space 안에서 깨움. 디코딩할 수 없으면 소리 없이 재생
+  - 모든 소리가 지나는 GainNode 하나로 볼륨(`setVolume`, 0~1)과 음소거(`setMuted`)를 함께 건다
 
 ## test/·tools/
 

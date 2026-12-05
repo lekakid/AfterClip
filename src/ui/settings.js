@@ -259,6 +259,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     {
       name: '일반',
       content: [
+        el('h3', {}, '표시 설정'),
         row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 눌러야 보임`)),
         el('h3', {}, '사이트별 동작'),
         siteGrid,

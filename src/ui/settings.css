@@ -29,6 +29,7 @@ input, select { font: inherit; color: var(--ac-text); background: var(--ac-field
 .row > input[type=number] { width: 150px; }
 .row > select { min-width: 150px; }
 input:focus, select:focus { outline: 2px solid var(--ac-accent); outline-offset: -1px; }
+select:disabled { color: var(--ac-text-muted); opacity: 0.6; }
 .hk { display: flex; gap: 6px; }
 .hk input { width: 150px; cursor: pointer; }
 .hk input.listening { outline: 2px solid var(--ac-highlight); }

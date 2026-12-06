@@ -1,4 +1,4 @@
-import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, SHOT_FORMATS, STAMP_CORNERS, autoBitrate } from '../prefs/defaults.js';
+import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, SHOT_FORMATS, STAMP_CORNERS, STAMP_SOURCES, autoBitrate } from '../prefs/defaults.js';
 import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
@@ -13,6 +13,7 @@ import CSS from './settings.css?inline';
  */
 const sideLabel = (s) => `${s}p`;
 const STAMP_LABELS = { '': '넣지 않음', 'top-left': '왼쪽 위', 'top-right': '오른쪽 위', 'bottom-left': '왼쪽 아래', 'bottom-right': '오른쪽 아래' };
+const STAMP_SOURCE_LABELS = { video: '영상 재생 시각', clock: '캡쳐한 시각', 'clock-time': '캡쳐한 시각 (날짜 제외)' };
 const FORMAT_LABELS = { png: 'PNG', jpg: 'JPG', webp: 'WebP' };
 const mbps = (bps) => `${+(bps / 1e6).toFixed(1)}Mbps`;
 
@@ -67,6 +68,7 @@ function cleanDraft(draft) {
   if (!SHORT_SIDES.includes(values.outputShortSide)) delete values.outputShortSide;
   if ('screenshotFormat' in values && !SHOT_FORMATS.includes(values.screenshotFormat)) delete values.screenshotFormat;
   if ('screenshotStamp' in values && values.screenshotStamp !== '' && !STAMP_CORNERS.includes(values.screenshotStamp)) delete values.screenshotStamp;
+  if ('screenshotStampSource' in values && !STAMP_SOURCES.includes(values.screenshotStampSource)) delete values.screenshotStampSource;
   const tab = Number.isInteger(draft.tab) ? draft.tab : 0;
   return {
     values,
@@ -111,6 +113,12 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const shotSound = el('input', { type: 'checkbox', checked: config.screenshotSound });
   const stamp = el('select', {}, ...['', ...STAMP_CORNERS].map((c) => el('option', { value: c, textContent: STAMP_LABELS[c] })));
   stamp.value = config.screenshotStamp;
+  const stampSource = el('select', {}, ...STAMP_SOURCES.map((s) => el('option', { value: s, textContent: STAMP_SOURCE_LABELS[s] })));
+  stampSource.value = config.screenshotStampSource;
+  // 넣지 않으면 기준은 고를 필요가 없다
+  const refreshStamp = () => (stampSource.disabled = !stamp.value);
+  stamp.addEventListener('change', refreshStamp);
+  refreshStamp();
   const debug = el('input', { type: 'checkbox', checked: config.debug });
   const shotFormat = el('select', {}, ...SHOT_FORMATS.map((f) => el('option', { value: f, textContent: FORMAT_LABELS[f] })));
   shotFormat.value = config.screenshotFormat;
@@ -257,6 +265,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     screenshotButtonSwap: shotSwap.checked,
     screenshotSound: shotSound.checked,
     screenshotStamp: stamp.value,
+    screenshotStampSource: stampSource.value,
     // 배포 빌드에는 칸이 없으므로 저장된 값을 그대로 둔다
     debug: __DEBUG_BUILD__ ? debug.checked : saved.debug,
   });
@@ -328,6 +337,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         row('셔터음', el('label', {}, shotSound, ' 켜기')),
         el('h3', {}, '저장 설정'),
         row('캡쳐 시각 넣기', stamp),
+        row('캡쳐 시각 기준', stampSource),
         row('파일 유형', shotFormat),
         row('파일 이름', shotName.field, shotName.tokenBar),
         row('미리보기', shotName.preview),
@@ -338,6 +348,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         refreshShotFormat();
         shotSound.checked = DEFAULTS.screenshotSound;
         stamp.value = DEFAULTS.screenshotStamp;
+        stampSource.value = DEFAULTS.screenshotStampSource;
+        refreshStamp();
         shotName.set(DEFAULTS.screenshotFileName);
       },
     },

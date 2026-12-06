@@ -17,7 +17,8 @@ export const DEFAULTS = {
   screenshotSound: true, // 스크린샷을 찍으면 셔터음 (ui/shutter.js)
   screenshotFileHotkey: 'Ctrl+KeyS', // 스크린샷을 파일로 저장하는 단축키. 영상 위에서만 브라우저의 '페이지 저장'을 가로챔. 빈 문자열이면 끔
   screenshotHotkey: 'Ctrl+KeyC', // 스크린샷을 클립보드에 복사하는 단축키. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
-  screenshotStamp: '', // 스크린샷 구석에 영상 시각(HH:MM:SS)을 찍을 위치 (STAMP_CORNERS 중 하나). 빈 문자열이면 찍지 않음 (기본)
+  screenshotStamp: '', // 스크린샷 구석에 캡쳐 시각(HH:MM:SS)을 찍을 위치 (STAMP_CORNERS 중 하나). 빈 문자열이면 찍지 않음 (기본)
+  screenshotStampSource: 'video', // 찍을 캡쳐 시각 (STAMP_SOURCES): 'video' 영상 재생 위치 (기본), 'clock' 캡쳐한 때의 날짜·시계 시각, 'clock-time' 날짜를 뺀 시계 시각
   screenshotFormat: 'png', // 스크린샷 파일 유형 (SHOT_FORMATS 중 하나). 클립보드는 늘 PNG
   screenshotFileName: DEFAULT_FILE_NAME, // 스크린샷 파일 이름 틀
   screenshotButtonSwap: false, // 스크린샷 버튼: false면 클릭은 클립보드·오른쪽 클릭은 PNG 파일, true면 서로 바꿈 (예전 screenshotTarget은 버림)
@@ -32,8 +33,11 @@ export const DEFAULTS = {
  */
 export const SHORT_SIDES = [480, 720, 1080];
 
-/** 스크린샷 영상 시각 위치 (output/screenshot.js) */
+/** 스크린샷 캡쳐 시각 위치 (output/screenshot.js) */
 export const STAMP_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+
+/** 스크린샷 캡쳐 시각 기준: 영상 재생 위치·캡쳐한 때의 날짜·시계 시각·날짜를 뺀 시계 시각 (output/screenshot.js) */
+export const STAMP_SOURCES = ['video', 'clock', 'clock-time'];
 
 /** 스크린샷 파일 유형 (output/screenshot.js SHOT_TYPES) */
 export const SHOT_FORMATS = ['png', 'jpg', 'webp'];
@@ -76,6 +80,7 @@ export function normalizeConfig(cfg) {
     else used.add(out[k]);
   }
   if (out.screenshotStamp !== '' && !STAMP_CORNERS.includes(out.screenshotStamp)) out.screenshotStamp = DEFAULTS.screenshotStamp;
+  if (!STAMP_SOURCES.includes(out.screenshotStampSource)) out.screenshotStampSource = DEFAULTS.screenshotStampSource;
   if (!SHOT_FORMATS.includes(out.screenshotFormat)) out.screenshotFormat = DEFAULTS.screenshotFormat;
   for (const k of ['recordFileName', 'screenshotFileName']) out[k] = normalizeFileName(out[k]);
   for (const k of ['showOverlay', 'showGrip', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotSound', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];

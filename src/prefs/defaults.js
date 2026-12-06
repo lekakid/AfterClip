@@ -22,6 +22,7 @@ export const DEFAULTS = {
   screenshotFormat: 'png', // 스크린샷 파일 유형 (SHOT_FORMATS 중 하나). 클립보드는 늘 PNG
   screenshotFileName: DEFAULT_FILE_NAME, // 스크린샷 파일 이름 틀
   screenshotAlsoFile: false, // 클립보드에 복사할 때(버튼·단축키) 같은 이미지를 파일(screenshotFormat)로도 저장
+  burstWhileRecording: false, // 녹화 중인 영상도 연사 (끄면 녹화 중에는 길게 눌러도 한 장만 찍음)
   screenshotButtonSwap: false, // 스크린샷 버튼: false면 클릭은 클립보드·오른쪽 클릭은 PNG 파일, true면 서로 바꿈 (예전 screenshotTarget은 버림)
   showOverlay: true, // 영상 위에 녹화 상태와 저장 버튼 표시. false면 Shift를 누른 채 영상에 마우스를 올릴 때만 (ui/overlay.js)
   showGrip: true, // 버튼 줄의 위치 손잡이 표시. false면 Shift를 누른 동안만 (ui/overlay.js)
@@ -85,7 +86,7 @@ export function normalizeConfig(cfg) {
   if (!STAMP_SOURCES.includes(out.screenshotStampSource)) out.screenshotStampSource = DEFAULTS.screenshotStampSource;
   if (!SHOT_FORMATS.includes(out.screenshotFormat)) out.screenshotFormat = DEFAULTS.screenshotFormat;
   for (const k of ['recordFileName', 'screenshotFileName']) out[k] = normalizeFileName(out[k]);
-  for (const k of ['showOverlay', 'showGrip', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotAlsoFile', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
+  for (const k of ['showOverlay', 'showGrip', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotAlsoFile', 'burstWhileRecording', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
   return out;
 }
 

@@ -75,6 +75,27 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
   }
 
   /**
+   * 파일 저장 키를 누른 순간의 프레임을 잡아 둔다 (길게 누르면 연사, 짧게 떼면 이 프레임을 파일로).
+   * 잡지 못하면(영상 없음 등) 저장할 때 그 오류를 알린다.
+   * @returns {{ save: () => Promise<void> }} save: 잡아 둔 프레임을 파일로 저장하고 결과를 보인다 (키를 뗄 때)
+   */
+  function grabForFile(video = manager.target) {
+    let shot = null;
+    let error = null;
+    try {
+      shot = grab(video, false, getConfig().screenshotFormat);
+    } catch (e) {
+      error = e;
+    }
+    return {
+      save: async () => shotFeedback(await shoot(() => {
+        if (error) throw error;
+        return shot;
+      }, { clipboard: false })),
+    };
+  }
+
+  /**
    * 단축키 스크린샷 결과: 버튼 줄이 보이면 버튼 모양으로, 아니면 영상 구석(버튼 줄 자리 옆)에 짧게.
    * 실패·파일로 대신 저장한 경우는 이미 알림이 떴다.
    * @param {'clipboard' | 'both' | 'file' | false} result
@@ -221,5 +242,5 @@ ${e.message}`, { error: true });
   const copiedByOther = () => shotFeedback(getConfig().screenshotAlsoFile ? 'both' : 'clipboard');
   const copiedByOtherText = () => copiedText(getConfig().screenshotAlsoFile ? 'both' : 'clipboard');
 
-  return { screenshot, hotkeyShot, shotFeedback, frameShot, capturePng, copiedByOther, copiedByOtherText };
+  return { screenshot, hotkeyShot, grabForFile, shotFeedback, frameShot, capturePng, copiedByOther, copiedByOtherText };
 }

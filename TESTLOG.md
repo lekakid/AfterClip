@@ -2,6 +2,11 @@
 
 브라우저 동작과 이후에도 되풀이될 수 있는 현상의 근거 수치만 남긴다. 결론은 [docs/browser-notes.md](docs/browser-notes.md)에 있다. 새 기록은 위에 붙이고, 기준은 [AGENTS.md](AGENTS.md) "문서 갱신".
 
+## 2026-12-07 연사와 녹화 (puppeteer, Chrome, `test/replay.html?ui=1&src=1080&record=60`, 720p 녹화 중 Ctrl+S 길게 누르기)
+- 연사 4초(30장, 1080p 원본 PNG)를 녹화 중 두 번 → 그 구간 영상 빈 구간·삐 소리 간격 이상 없음, capturedFps 29.4 (연사 없이 같은 조작 29.4)
+- 고르는 창을 처음 띄운 순간 영상 패킷 빈 구간 0.21초 (연사 없이 같은 순서로 창만 처음 띄워도 0.17초). 두 번째부터는 없음. MP4로 묶으면 앞 프레임이 늘어나 빈 구간 0
+- 4K 원본: 1.3초 누름 9장(1080p 10장), 30장 구간 3.0초(1080p 2.9초) → 4K는 장 사이가 가끔 0.1초보다 벌어짐
+
 ## 2026-12-06 설정 창 펼침 애니메이션과 시험 창 초점 (puppeteer, Chrome 158.0.8127.108·Firefox 161.0.1, `test/replay.html?ui=1&mode=manual` 설정 창)
 - 캡쳐 시각 위치 틀(0 → 145px, grid 행 0fr ↔ 1fr, 0.2초) 높이를 프레임마다 잼. Chrome 창: 45ms 2px · 136ms 114px · 193ms 140px · 232ms 145px. 헤드리스 Firefox: 11ms 3px · 55ms 68px · 110ms 124px · 187ms 145px
 - 창으로 띄운 Firefox(`document.hasFocus()` false): 누른 순간부터 145px, 프레임 간격 첫 154ms → transition이 돌지 않음. 같은 창에서 셔터음 체크박스에 초점을 두고 Space → 바뀌지 않음 (Chrome 창은 바뀜)

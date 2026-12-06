@@ -2,6 +2,7 @@ import { createLayer, el } from './layer.js';
 import { hotkeyLabel } from './hotkey.js';
 import { visibleRect } from './pointer.js';
 import { isPreviewVideo } from '../record/detector.js';
+import { BURST_HOLD_MS, BURST_MAX_MS } from '../app/burst.js';
 import CSS from './overlay.css?inline';
 import NOTICE_CSS from './overlay-notice.css?inline';
 
@@ -88,12 +89,13 @@ export class Overlay {
    *   getTarget: 녹화 대상 영상. 이 영상 위에서만 녹화 상태와 저장 버튼이 쓰인다
    *   getBrief: 녹화 상태 (manager.brief()). armed: 녹화를 켰는지
    *   onToggle: 녹화를 켜거나 끈다. 켤 때는 버튼을 누른 영상을 녹화한다. discard면 끌 때 버퍼를 남기지 않는다
+   *   onBurst: 스크린샷 버튼을 길게 누르면 연사를 시작한다 (app/burst.js start). 손을 떼면 돌려받은 stop()을 부른다
    *   onClearHeld: 녹화가 꺼져 있을 때 중단하고 남긴 녹화를 비운다 (시작 버튼 오른쪽 클릭)
    *   getPosition/setPosition: 이 사이트에 저장된 버튼 줄 위치 (null이면 기본 위치). vertical: 세로 영상의 세로 줄 위치 (가로와 따로)
    *   isBlocked: true인 동안(설정 창이 떠 있음) 버튼 줄을 띄우지 않는다. 설정 창은 화면 전체를 덮지만
    *     pointermove는 문서에서 잡으므로 그대로 두면 창 뒤 영상 자리에서 버튼 줄이 설정 창 위로 뜬다
    */
-  constructor({ getTarget, getBrief, getConfig, onToggle, onClearHeld = () => {}, onSave, onScreenshot, onSettings, getPosition = () => null, setPosition = () => {}, isBlocked = () => false }) {
+  constructor({ getTarget, getBrief, getConfig, onToggle, onClearHeld = () => {}, onSave, onScreenshot, onBurst = null, onSettings, getPosition = () => null, setPosition = () => {}, isBlocked = () => false }) {
     this.getTarget = getTarget;
     this.isBlocked = isBlocked;
     this.getPosition = getPosition;
@@ -147,7 +149,19 @@ export class Overlay {
       const ok = await onScreenshot(this.video, { clipboard: right === !!this.getConfig().screenshotButtonSwap });
       this.flashShot(ok !== false);
     };
-    this.shotBtn = el('button', { onclick: () => shot(false) }, icon('camera'));
+    this.shotBtn = el('button', {
+      onclick: () => {
+        if (this.burstClick) {
+          this.burstClick = false; // 길게 눌러 연사했으면 뒤따르는 클릭은 버린다
+          return;
+        }
+        shot(false);
+      },
+    }, icon('camera'));
+    this.burst = null; // 찍는 중인 연사 { stop }
+    this.burstClick = false;
+    this.holdTimer = null;
+    if (onBurst) this.#bindBurst(onBurst);
     this.shotBtn.addEventListener('contextmenu', (e) => {
       e.preventDefault(); // 브라우저 메뉴를 띄우지 않는다
       if (!this.shotBtn.disabled) shot(true);
@@ -341,6 +355,59 @@ export class Overlay {
     return true;
   }
 
+  /**
+   * 스크린샷 버튼 길게 누르기(왼쪽 버튼 BURST_HOLD_MS 넘게) → 연사. 그보다 짧게 떼면 보통 클릭.
+   * 포인터를 붙잡아 버튼 밖으로 움직여도 뗄 때까지 찍고, 찍는 동안 버튼에 장 수를 보인다
+   */
+  #bindBurst(onBurst) {
+    const btn = this.shotBtn;
+    const endLook = () => this.burstLook(null);
+    btn.addEventListener('pointerdown', (e) => {
+      this.burstClick = false;
+      if (e.button !== 0 || btn.disabled || !this.video || this.burst) return;
+      btn.setPointerCapture(e.pointerId);
+      clearTimeout(this.holdTimer);
+      this.holdTimer = setTimeout(() => {
+        this.holdTimer = null;
+        if (!this.video) return;
+        // 버튼 모양은 연사가 시작될 때만 바꾼다 (첫 장의 onCount). 못 하면(녹화 중 등) 그대로 두어 뗄 때 보통 클릭이 되게:
+        // 누른 아이콘을 바꿔 끼우면 그 요소가 문서에서 빠져 click이 오지 않는다
+        this.burst = onBurst(this.video, {
+          onCount: (n) => this.burstLook(n),
+          onEnd: () => {
+            this.burst = null;
+            endLook();
+          },
+        });
+        this.burstClick = !!this.burst;
+      }, BURST_HOLD_MS);
+    });
+    const release = () => {
+      clearTimeout(this.holdTimer);
+      this.holdTimer = null;
+      this.burst?.stop();
+    };
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) btn.addEventListener(t, release);
+  }
+
+  /**
+   * 연사 중 스크린샷 버튼 모양: 빨간 바탕에 찍은 장 수. null이면 카메라로 되돌린다.
+   * 파일 저장 키로 연사할 때도 부른다 (버튼 줄이 보이면 장 수가 보임)
+   */
+  burstLook(n) {
+    const btn = this.shotBtn;
+    if (n == null) {
+      btn.classList.remove('burst');
+      btn.replaceChildren(icon('camera'));
+      return;
+    }
+    clearTimeout(this.shotFlash);
+    btn.classList.remove('done', 'fail');
+    btn.classList.add('burst');
+    btn.replaceChildren(n ? el('span', { className: 'num', textContent: n }) : icon('camera'));
+    this.lastMove = performance.now(); // 찍는 동안 버튼 줄이 사라지지 않게
+  }
+
   /** 손잡이 끌기. 포인터를 붙잡아(setPointerCapture) 영상 밖이나 iframe 밖으로 나가도 놓을 때까지 따라온다 */
   #bindDrag() {
     const g = this.grip;
@@ -484,7 +551,7 @@ export class Overlay {
     if (!this.layer.shown) return;
     const video = this.video;
     const rect = this.#rectOf(video);
-    const keep = this.saving || this.hovered || this.drag;
+    const keep = this.saving || this.hovered || this.drag || this.burst;
     const idle = !keep && performance.now() - this.lastMove > HIDE_MS;
     // 스크롤 등으로 영상이 마우스 아래에서 빠진 경우도 숨긴다
     const away = !keep && (!this.pointer || !rect || !inside(rect, this.pointer.x, this.pointer.y));
@@ -582,7 +649,7 @@ export class Overlay {
     const toClip = cfg.screenshotAlsoFile ? `클립보드에 복사 + ${toFile}` : '클립보드에 복사';
     const [shotClick, shotRight] = cfg.screenshotButtonSwap ? [toFile, toClip] : [toClip, toFile];
     this.shotBtn.title = shotOk
-      ? `스크린샷: ${shotClick} (원본 해상도)\n오른쪽 클릭: ${shotRight}${sfhk ? `\n${sfhk}: ${toFile}` : ''}${shk ? `\n${shk}: ${toClip}` : ''}`
+      ? `스크린샷: ${shotClick} (원본 해상도)\n오른쪽 클릭: ${shotRight}\n길게 누르기: 연사 (최대 ${BURST_MAX_MS / 1000}초)${sfhk ? `\n${sfhk}: ${toFile}` : ''}${shk ? `\n${shk}: ${toClip}` : ''}`
       : '스크린샷을 찍을 수 없음';
     this.shotBtn.ariaLabel = this.shotBtn.title;
 

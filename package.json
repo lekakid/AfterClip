@@ -21,6 +21,7 @@
     "browser:setup": "node tools/browser/setup.mjs"
   },
   "dependencies": {
+    "client-zip": "^2.6.0",
     "mediabunny": "^1.66.2"
   },
   "devDependencies": {

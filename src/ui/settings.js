@@ -23,7 +23,7 @@ let open = null; // 이미 열린 창이 있으면 다시 열지 않는다
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** 마우스 그림. side('left' | 'right') 버튼을 칠한다. Trusted Types 때문에 innerHTML 없이 만든다 */
-function mouseIcon(side) {
+export function mouseIcon(side) {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', 'mouse');
   svg.setAttribute('viewBox', '0 0 16 22');
@@ -258,6 +258,13 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const grip = el('input', { type: 'checkbox', role: 'switch', checked: config.showGrip });
   const shotVolume = volumeSlider(config.screenshotVolume);
   const alsoFile = el('input', { type: 'checkbox', role: 'switch', checked: config.screenshotAlsoFile });
+  const burstRec = el('input', { type: 'checkbox', role: 'switch', checked: config.burstWhileRecording });
+  // 켰을 때만 보이는 경고: 연사하는 동안 페이지가 바빠 녹화 프레임이 빠질 수 있다 (고르는 창을 처음 띄울 때 0.2초 등, TESTLOG 2026-12-07)
+  const burstRecWarn = collapsible(el('div', { className: 'hint warn', textContent: '⚠️ 녹화 영상이 일부 누락될 수 있습니다.' }), 'burst-warn'); // ⚠(U+26A0)은 기본 표시가 글자라 U+FE0F를 붙여야 컬러 이모지로 그려진다
+  // 켜고 끌 때 부드럽게 펼치고 접는다 (캡쳐 시각 틀과 같은 collapsible)
+  const refreshBurstRec = () => burstRecWarn.open(burstRec.checked);
+  burstRec.addEventListener('change', refreshBurstRec);
+  refreshBurstRec();
   const stampSource = el('select', {}, ...STAMP_SOURCES.map((s) => el('option', { value: s, textContent: STAMP_SOURCE_LABELS[s] })));
   stampSource.value = config.screenshotStampSource;
   // 넣지 않으면 기준은 고를 필요가 없어 줄째 접는다 (줄은 row를 정의한 뒤에 만든다)
@@ -406,6 +413,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     screenshotButtonSwap: shotSwap.value,
     screenshotVolume: shotVolume.value,
     screenshotAlsoFile: alsoFile.checked,
+    burstWhileRecording: burstRec.checked,
     screenshotStamp: stamp.value,
     screenshotStampSource: stampSource.value,
     // 배포 빌드에는 칸이 없으므로 저장된 값을 그대로 둔다
@@ -476,6 +484,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         el('h3', {}, '동작 설정'),
         row('스크린샷 버튼', shotSwap.node),
         row('파일로도 저장', switchLabel(alsoFile), hint('클립보드에 복사할 때 같은 이미지를 파일로도 저장')),
+        row('녹화 중 연사', switchLabel(burstRec), hint('녹화 중에도 연사 기능을 사용합니다.'), burstRecWarn.node),
         row('셔터음 크기', shotVolume.node),
         el('h3', {}, '저장 설정'),
         row('캡쳐 시각 넣기', stamp.node),
@@ -486,6 +495,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       ],
       reset() {
         alsoFile.checked = DEFAULTS.screenshotAlsoFile;
+        burstRec.checked = DEFAULTS.burstWhileRecording;
+        refreshBurstRec();
         shotSwap.value = DEFAULTS.screenshotButtonSwap;
         shotFormat.value = DEFAULTS.screenshotFormat;
         refreshShotFormat();

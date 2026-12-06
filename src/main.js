@@ -95,6 +95,8 @@ function start(onLoad = true) {
       onSettings: (draft) => app.showSettings({ draft }),
       canEdit: () => app.frameEditorAnswer(),
       onEdit: (clip) => app.openFrameEditor(clip),
+      canBurst: (count) => app.frameBurstAnswer(count),
+      onBurstShot: (m) => app.frameBurstShot(m),
       onConnect: () => {
         if (connected) return;
         connected = true;
@@ -119,6 +121,7 @@ function start(onLoad = true) {
       hover: () => app?.hoverState() ?? { save: false, shot: false },
       onSave: (opts) => app.remoteSave(opts),
       onShot: (opts) => app.remoteShot(opts),
+      onBurst: (m) => app.remoteBurst(m),
     })
     : null;
   const frameDownload = (data, name) => frameBridge?.sendFile(data, name) || downloadFile(data, name);
@@ -132,11 +135,13 @@ function start(onLoad = true) {
     delegate: topBridge?.delegate,
     remoteSettings: IS_TOP ? undefined : async (draft) => !!(await frameBridge?.requestSettings(draft)),
     remoteEditor: IS_TOP ? undefined : async (clip, onSaved) => !!(await frameBridge?.requestEditor(clip, onSaved)),
+    remotePicker: IS_TOP ? undefined : async (shots) => !!(await frameBridge?.requestBurst(shots)),
     remoteCopy: IS_TOP ? undefined : (blob) => frameBridge?.copyViaTop(blob) ?? null,
     settingsInFrame: topBridge?.settingsIn,
     passive,
     hoveredFrame: topBridge?.hovered,
     delegateHovered: topBridge?.delegateHovered,
+    burstHovered: topBridge?.burstHovered,
     shotHovered: topBridge?.shotHovered,
     shotCopied: topBridge?.shotCopied,
     otherTab,

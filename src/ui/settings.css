@@ -116,6 +116,9 @@ svg.mouse .pressed { fill: var(--ac-accent); }
 .fold-in { overflow: hidden; min-height: 0; }
 /* 캡쳐 시각 기준 줄: 접히면 위 줄과의 여백까지 없애(위 줄 margin 10px과 -10px이 겹쳐 0) 다른 줄 사이와 같은 간격이 되게 */
 .source-fold { margin-top: -10px; }
+/* 녹화 중 연사 경고: 접혀 있을 때는 줄 사이 간격(4px)도 없앤다 */
+.burst-warn { grid-column: 2; margin-top: -4px; }
+.burst-warn.open { margin-top: 0; }
 .source-fold.open { margin-top: 0; }
 .source-fold .row { margin: 0; }
 /* 캡쳐 시각 위치 (stampPicker): 스위치 아래 16:9 영상 틀. 4분의 1 칸이 단추이고 구석마다 ㄱ자 표시, 고른 구석에 시각을 미리 찍는다 */

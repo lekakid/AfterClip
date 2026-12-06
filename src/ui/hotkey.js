@@ -46,10 +46,20 @@ export function hasTextSelection() {
  * onFire는 keydown 처리 안에서 바로 부른다 (클립보드 쓰기처럼 사용자 동작 직후여야 하는 일).
  * @param {() => string} getHotkey 지금 설정된 단축키 (빈 문자열이면 끔)
  * @param {() => void} onFire
- * @param {{ passIf?: () => boolean }} [opts] passIf: true면 가로채지 않고 브라우저 동작 그대로 (예: 글자를 선택한 채 Ctrl+C)
+ * @param {{ passIf?: () => boolean, onRelease?: () => void }} [opts] passIf: true면 가로채지 않고 브라우저 동작 그대로 (예: 글자를 선택한 채 Ctrl+C)
+ *   onRelease: onFire 뒤 그 키(수정 키가 아닌 키)를 떼면 부른다. 창이 초점을 잃거나 숨겨져도 뗀 것으로 본다 (길게 누르기)
  * @returns {() => void} 해제 함수
  */
-export function bindHotkey(getHotkey, onFire, { passIf } = {}) {
+export function bindHotkey(getHotkey, onFire, { passIf, onRelease } = {}) {
+  let held = null; // onFire 뒤 누르고 있는 키 코드
+  const release = () => {
+    if (held == null) return;
+    held = null;
+    onRelease();
+  };
+  const onUp = (e) => {
+    if (e.code === held) release();
+  };
   const onKey = (e) => {
     const hotkey = getHotkey();
     if (!hotkey || e.isComposing) return;
@@ -59,8 +69,21 @@ export function bindHotkey(getHotkey, onFire, { passIf } = {}) {
     if (passIf?.()) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (!e.repeat) onFire();
+    if (e.repeat) return;
+    if (onRelease) held = e.code;
+    onFire();
   };
+  const onHide = () => document.hidden && release();
   window.addEventListener('keydown', onKey, true);
-  return () => window.removeEventListener('keydown', onKey, true);
+  if (onRelease) {
+    window.addEventListener('keyup', onUp, true);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', onHide);
+  }
+  return () => {
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('keyup', onUp, true);
+    window.removeEventListener('blur', release);
+    document.removeEventListener('visibilitychange', onHide);
+  };
 }

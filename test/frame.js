@@ -50,6 +50,11 @@ const bridge = NOBRIDGE ? null : createTopBridge({
     window.__topEditorOpened = (window.__topEditorOpened ?? 0) + 1;
     window.__top.openFrameEditor(clip);
   },
+  canBurst: (count) => window.__top.frameBurstAnswer(count),
+  onBurstShot: (m) => {
+    if (m.i === 0) window.__topBurstOpened = (window.__topBurstOpened ?? 0) + 1;
+    window.__top.frameBurstShot(m);
+  },
 });
 window.__bridge = bridge;
 window.__topSelfSaves = 0;

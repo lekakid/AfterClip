@@ -2,6 +2,11 @@
 
 브라우저 동작과 이후에도 되풀이될 수 있는 현상의 근거 수치만 남긴다. 결론은 [docs/browser-notes.md](docs/browser-notes.md)에 있다. 새 기록은 위에 붙이고, 기준은 [AGENTS.md](AGENTS.md) "문서 갱신".
 
+## 2026-12-06 설정 창 펼침 애니메이션과 시험 창 초점 (puppeteer, Chrome 158.0.8127.108·Firefox 161.0.1, `test/replay.html?ui=1&mode=manual` 설정 창)
+- 캡쳐 시각 위치 틀(0 → 145px, grid 행 0fr ↔ 1fr, 0.2초) 높이를 프레임마다 잼. Chrome 창: 45ms 2px · 136ms 114px · 193ms 140px · 232ms 145px. 헤드리스 Firefox: 11ms 3px · 55ms 68px · 110ms 124px · 187ms 145px
+- 창으로 띄운 Firefox(`document.hasFocus()` false): 누른 순간부터 145px, 프레임 간격 첫 154ms → transition이 돌지 않음. 같은 창에서 셔터음 체크박스에 초점을 두고 Space → 바뀌지 않음 (Chrome 창은 바뀜)
+- `visibility: inherit` + `transition: visibility .2s`인 펼친 상자: 탭을 바꾼 직후 계산값 `visible`(부모 패널은 hidden). `visibility 0s .2s` + 펼친 상태 지연 0으로 바꾼 뒤 바로 `hidden`
+
 ## 2026-12-05 Firefox contenteditable이 붙은 자리 (puppeteer, Firefox 161.0.1·Chrome 158.0.8127.108, `test/blank.html`·`test/replay.html?ui=1`)
 - 'ab'가 든 contenteditable을 누르고 End → "XY" 입력. Firefox: `<body>` 아래 "abXY", `<html>` 바로 아래 "ab"(입력 안 됨). Chrome은 둘 다 "abXY"
 - Firefox `<body>` 아래에서는 Shadow DOM·popover·`contenteditable=false` 조각·호스트의 keydown/keypress/keyup·마우스 이벤트 `stopPropagation` 어느 조합도 입력을 막지 않음 (6·7가지 경우 모두 "abXY")

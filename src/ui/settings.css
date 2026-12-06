@@ -65,6 +65,62 @@ svg.mouse { width: 12px; height: 16.5px; flex: none; }
 svg.mouse .body { fill: none; stroke: currentColor; stroke-width: 1.5; }
 svg.mouse .pressed { fill: var(--ac-accent); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* 접었다 펼치는 상자 (collapsible): 높이를 grid 행 0fr ↔ 1fr로 바꾸며 함께 흐려졌다 나타난다.
+   닫힌 동안만 visibility: hidden (열면 inherit이라 숨긴 탭(.panel.hidden) 안에서는 그대로 숨는다).
+   visibility는 접을 때만 다 접힌 뒤(0.2초 뒤) 바꾼다. 펼칠 때·탭을 바꿀 때(물려받는 값이 바뀔 때)는 바로 바꿔, 숨긴 탭에 잠깐 비치지 않게 한다 */
+.collapse { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; }
+.collapse.open { grid-template-rows: 1fr; opacity: 1; visibility: inherit; }
+.collapse.animate { transition: grid-template-rows .2s ease, opacity .2s ease, visibility 0s .2s, margin-top .2s ease; }
+.collapse.animate.open { transition-delay: 0s; }
+@media (prefers-reduced-motion: reduce) { .collapse.animate { transition: none; } }
+.fold-in { overflow: hidden; min-height: 0; }
+/* 캡쳐 시각 기준 줄: 접히면 위 줄과의 여백까지 없애(위 줄 margin 10px과 -10px이 겹쳐 0) 다른 줄 사이와 같은 간격이 되게 */
+.source-fold { margin-top: -10px; }
+.source-fold.open { margin-top: 0; }
+.source-fold .row { margin: 0; }
+/* 캡쳐 시각 위치 (stampPicker): 스위치 아래 16:9 영상 틀. 4분의 1 칸이 단추이고 구석마다 ㄱ자 표시, 고른 구석에 시각을 미리 찍는다 */
+.row:has(> .corner-pick) { align-items: start; }
+.row:has(> .corner-pick) > label { padding-top: 1px; }
+.corner-pick { justify-self: start; display: flex; flex-direction: column; align-items: flex-start; }
+.corner-pick .frame-wrap { padding-top: 8px; } /* 접히는 안쪽에 두어야 접혔을 때 남지 않는다 */
+.corner-pick button { color: var(--ac-text); background: none; border-radius: 0; padding: 0; }
+.corner-pick button:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: -2px; }
+.switch { display: inline-flex; align-items: center; gap: 8px; }
+.switch .track { position: relative; width: 32px; height: 18px; border-radius: 9px; background: var(--ac-border); }
+.switch .track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ac-text-strong); }
+.switch[aria-checked=true] .track { background: var(--ac-accent); }
+.switch[aria-checked=true] .track::after { translate: 14px 0; }
+.frame-wrap { display: flex; gap: 10px; align-items: flex-end; }
+.frame-wrap .where { font-size: 12px; color: var(--ac-text-muted); padding-bottom: 2px; }
+/* 날짜가 든 가장 긴 시각(캡쳐한 시각)도 틀 안에 들어가는 너비 */
+.frame { position: relative; width: 216px; height: 122px; border: 1px solid var(--ac-border); border-radius: var(--ac-radius); background: rgb(var(--ac-float-rgb)); overflow: hidden; }
+.frame .play { position: absolute; left: 50%; top: 50%; translate: -50% -50%; border-left: 12px solid color-mix(in srgb, var(--ac-text-strong) 20%, transparent);
+               border-top: 8px solid transparent; border-bottom: 8px solid transparent; pointer-events: none; }
+.frame .quad { position: absolute; width: 50%; height: 50%; }
+.frame .quad:disabled { cursor: default; }
+.quad[data-corner^=top] { top: 0; }
+.quad[data-corner^=bottom] { bottom: 0; }
+.quad[data-corner$=left] { left: 0; }
+.quad[data-corner$=right] { right: 0; }
+/* ㄱ자 표시: 구석 쪽 두 변만 그린 상자 */
+.quad::before { content: ''; position: absolute; width: 18px; height: 14px; border: 0 solid var(--ac-text-dim); }
+.quad[data-corner^=top]::before { top: 8px; border-top-width: 2px; }
+.quad[data-corner^=bottom]::before { bottom: 8px; border-bottom-width: 2px; }
+.quad[data-corner$=left]::before { left: 8px; border-left-width: 2px; }
+.quad[data-corner$=right]::before { right: 8px; border-right-width: 2px; }
+.quad:enabled:not([aria-pressed=true]):hover::before { border-color: var(--ac-text-label); }
+.quad[aria-pressed=true]::before { width: 22px; height: 18px; border-color: var(--ac-accent); }
+.quad[aria-pressed=true][data-corner^=top]::before { border-top-width: 3px; }
+.quad[aria-pressed=true][data-corner^=bottom]::before { border-bottom-width: 3px; }
+.quad[aria-pressed=true][data-corner$=left]::before { border-left-width: 3px; }
+.quad[aria-pressed=true][data-corner$=right]::before { border-right-width: 3px; }
+.quad .stamp { display: none; position: absolute; z-index: 1; font-size: 10px; font-weight: 600; line-height: 14px; color: var(--ac-text-strong); white-space: nowrap;
+               pointer-events: none; text-shadow: 0 0 2px rgba(0,0,0,.9), 0 0 2px rgba(0,0,0,.9); }
+.quad[aria-pressed=true] .stamp { display: block; }
+.quad[data-corner^=top] .stamp { top: 14px; }
+.quad[data-corner^=bottom] .stamp { bottom: 14px; }
+.quad[data-corner$=left] .stamp { left: 16px; }
+.quad[data-corner$=right] .stamp { right: 16px; }
 /* 파일 이름 칸 (file-name-field.js): 항목은 칸 안의 알약, 칸 아래 단추로 넣는다 */
 .name-field { justify-self: stretch; min-height: 28px; padding: 3px 6px; line-height: 20px; color: var(--ac-text); background: var(--ac-field);
               border: 1px solid var(--ac-border); border-radius: var(--ac-radius-sm); box-sizing: border-box; white-space: pre-wrap; word-break: break-all; cursor: text; }

@@ -46,6 +46,63 @@ function clickMap(box, click, rightClick) {
   box.replaceChildren(item('left', '클릭', click), item('right', '오른쪽 클릭', rightClick));
 }
 
+// 캡쳐 시각 위치 고르기의 미리보기 글자 (기준마다)
+const STAMP_SAMPLES = { video: '▶ 01:23:45', clock: '🕓 2026.12.06 21:04:10', 'clock-time': '🕓 21:04:10' };
+
+/**
+ * 접었다 펼치는 상자. open(true)면 내용 높이까지 펼치며 나타나고 false면 접히며 사라진다 (settings.css .collapse).
+ * 창을 처음 그릴 때는 애니메이션 없이 그 상태로 두고, 그 뒤부터 움직인다
+ */
+function collapsible(content, className = '') {
+  const node = el('div', { className: `collapse ${className}`.trim() }, el('div', { className: 'fold-in' }, content));
+  requestAnimationFrame(() => requestAnimationFrame(() => node.classList.add('animate')));
+  return { node, open: (on) => node.classList.toggle('open', on) };
+}
+
+/**
+ * 캡쳐 시각 위치 고르기: 켜고 끄는 스위치 + 영상 틀. 틀의 4분의 1 칸이 각각 그 구석을 고르는 단추이고,
+ * 구석마다 카메라 화면 같은 ㄱ자 표시를 둔다 (고른 구석은 굵고 강조색). 고른 구석에 기준(source())에 맞는 시각을 미리 찍는다.
+ * 틀은 켰을 때만 펼쳐 보이고(collapsible), 다시 켜면 마지막으로 고른 구석(처음이면 오른쪽 아래)으로 돌아간다.
+ * value는 '' 또는 STAMP_CORNERS 중 하나. 사용자가 바꾸면 onChange를 부른다 (value를 코드로 바꾸면 부르지 않음)
+ */
+function stampPicker(initial, source, onChange) {
+  let value = '';
+  let last = 'bottom-right';
+  const state = el('span');
+  const toggle = el('button', { type: 'button', className: 'switch', role: 'switch', ariaLabel: '캡쳐 시각 넣기' }, el('span', { className: 'track' }), state);
+  const quads = STAMP_CORNERS.map((c) => el('button', { type: 'button', className: 'quad', dataset: { corner: c }, title: STAMP_LABELS[c], ariaLabel: STAMP_LABELS[c] },
+    el('span', { className: 'stamp' })));
+  const frame = el('div', { className: 'frame' }, el('span', { className: 'play' }), ...quads);
+  const where = el('span', { className: 'where' });
+  const fold = collapsible(el('div', { className: 'frame-wrap' }, frame, where));
+  const node = el('div', { className: 'corner-pick' }, toggle, fold.node);
+  const paint = () => {
+    toggle.ariaChecked = String(!!value);
+    state.textContent = value ? '켜짐' : '꺼짐';
+    fold.open(!!value);
+    where.textContent = value ? STAMP_LABELS[value] : '';
+    const text = STAMP_SAMPLES[source()] ?? '';
+    for (const q of quads) {
+      q.ariaPressed = String(q.dataset.corner === value);
+      q.disabled = !value;
+      q.firstChild.textContent = text;
+    }
+  };
+  const set = (v) => {
+    value = STAMP_CORNERS.includes(v) ? v : '';
+    if (value) last = value;
+    paint();
+  };
+  const pick = (v) => {
+    set(v);
+    onChange();
+  };
+  toggle.addEventListener('click', () => pick(value ? '' : last));
+  for (const q of quads) q.addEventListener('click', () => pick(q.dataset.corner));
+  set(initial);
+  return { node, paint, get value() { return value; }, set value(v) { set(v); } };
+}
+
 /** 이 프레임에 설정 창이 떠 있는지 (떠 있는 동안 영상 위 버튼을 띄우지 않는다) */
 export const isSettingsOpen = () => !!open;
 
@@ -111,13 +168,17 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const overlay = el('input', { type: 'checkbox', checked: config.showOverlay });
   const grip = el('input', { type: 'checkbox', checked: config.showGrip });
   const shotSound = el('input', { type: 'checkbox', checked: config.screenshotSound });
-  const stamp = el('select', {}, ...['', ...STAMP_CORNERS].map((c) => el('option', { value: c, textContent: STAMP_LABELS[c] })));
-  stamp.value = config.screenshotStamp;
   const stampSource = el('select', {}, ...STAMP_SOURCES.map((s) => el('option', { value: s, textContent: STAMP_SOURCE_LABELS[s] })));
   stampSource.value = config.screenshotStampSource;
-  // 넣지 않으면 기준은 고를 필요가 없다
-  const refreshStamp = () => (stampSource.disabled = !stamp.value);
-  stamp.addEventListener('change', refreshStamp);
+  // 넣지 않으면 기준은 고를 필요가 없어 줄째 접는다 (줄은 row를 정의한 뒤에 만든다)
+  let sourceFold = null;
+  const refreshStamp = () => {
+    stampSource.disabled = !stamp.value;
+    sourceFold?.open(!!stamp.value);
+    stamp.paint();
+  };
+  const stamp = stampPicker(config.screenshotStamp, () => stampSource.value, refreshStamp);
+  stampSource.addEventListener('change', refreshStamp);
   refreshStamp();
   const debug = el('input', { type: 'checkbox', checked: config.debug });
   const shotFormat = el('select', {}, ...SHOT_FORMATS.map((f) => el('option', { value: f, textContent: FORMAT_LABELS[f] })));
@@ -236,6 +297,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   for (const i of [seconds, side]) i.addEventListener('input', refreshHints);
 
   const row = (label, control, ...hints) => el('div', { className: 'row' }, el('label', {}, ...[label].flat()), control, ...hints);
+  sourceFold = collapsible(row('캡쳐 시각 기준', stampSource), 'source-fold');
+  refreshStamp();
   // 바꾸면 녹화를 다시 시작하는 설정: 이름 끝과 그 설명 앞에 같은 표시를 단다
   const mark = () => el('span', { className: 'mark', textContent: '*' });
 
@@ -336,8 +399,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         row('스크린샷 버튼', el('label', {}, shotSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), shotSwapHint),
         row('셔터음', el('label', {}, shotSound, ' 켜기')),
         el('h3', {}, '저장 설정'),
-        row('캡쳐 시각 넣기', stamp),
-        row('캡쳐 시각 기준', stampSource),
+        row('캡쳐 시각 넣기', stamp.node),
+        sourceFold.node,
         row('파일 유형', shotFormat),
         row('파일 이름', shotName.field, shotName.tokenBar),
         row('미리보기', shotName.preview),

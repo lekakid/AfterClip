@@ -102,6 +102,9 @@ function clickSwap(name, actions, initial) {
   return { node, paint, get value() { return swapped; }, set value(v) { set(v); } };
 }
 
+/** 스위치(체크박스) + 옆의 상태 글자. 글자는 CSS가 data-on/off에서 골라 쓴다 (코드로 checked를 바꿔도 맞음, settings.css .state) */
+const switchLabel = (input, on = '켜짐', off = '꺼짐') => el('label', {}, input, el('span', { className: 'state', dataset: { on, off } }));
+
 // 캡쳐 시각 위치 고르기의 미리보기 글자 (기준마다)
 const STAMP_SAMPLES = { video: '▶ 01:23:45', clock: '🕓 2026.12.06 21:04:10', 'clock-time': '🕓 21:04:10' };
 
@@ -221,9 +224,9 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const keyFields = [recKey, saveKey, editKey, shotFileKey, shotKey];
   const listening = () => keyFields.some((f) => f.listening);
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
-  const overlay = el('input', { type: 'checkbox', checked: config.showOverlay });
-  const grip = el('input', { type: 'checkbox', checked: config.showGrip });
-  const shotSound = el('input', { type: 'checkbox', checked: config.screenshotSound });
+  const overlay = el('input', { type: 'checkbox', role: 'switch', checked: config.showOverlay });
+  const grip = el('input', { type: 'checkbox', role: 'switch', checked: config.showGrip });
+  const shotSound = el('input', { type: 'checkbox', role: 'switch', checked: config.screenshotSound });
   const stampSource = el('select', {}, ...STAMP_SOURCES.map((s) => el('option', { value: s, textContent: STAMP_SOURCE_LABELS[s] })));
   stampSource.value = config.screenshotStampSource;
   // 넣지 않으면 기준은 고를 필요가 없어 줄째 접는다 (줄은 row를 정의한 뒤에 만든다)
@@ -236,7 +239,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const stamp = stampPicker(config.screenshotStamp, () => stampSource.value, refreshStamp);
   stampSource.addEventListener('change', refreshStamp);
   refreshStamp();
-  const debug = el('input', { type: 'checkbox', checked: config.debug });
+  const debug = el('input', { type: 'checkbox', role: 'switch', checked: config.debug });
   const shotFormat = el('select', {}, ...SHOT_FORMATS.map((f) => el('option', { value: f, textContent: FORMAT_LABELS[f] })));
   shotFormat.value = config.screenshotFormat;
   const shotSwap = clickSwap('스크린샷 버튼', () => ['클립보드', `${FORMAT_LABELS[shotFormat.value]} 파일`], config.screenshotButtonSwap);
@@ -389,8 +392,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       name: '일반',
       content: [
         el('h3', {}, '표시 설정'),
-        row('영상 위 버튼', el('label', {}, overlay, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 누른 동안만 보임`)),
-        row('위치 손잡이', el('label', {}, grip, ' 항상 표시'), hint(`끄면 ${REVEAL_KEY}를 누른 동안만 보임`)),
+        row('영상 위 버튼', switchLabel(overlay, '표시', '표시 안 함'), hint(`끄면 ${REVEAL_KEY}를 누른 동안만 보임`)),
+        row('위치 손잡이', switchLabel(grip, '표시', '표시 안 함'), hint(`끄면 ${REVEAL_KEY}를 누른 동안만 보임`)),
         el('h3', {}, '사이트별 동작'),
         siteGrid,
         addRow,
@@ -414,7 +417,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         el('h3', {}, '동작 설정'),
         row('저장 버튼', saveSwap.node),
         // 디버그 모드는 디버그 빌드에만 있다 (배포 빌드에는 MP4 재분석 기능이 없음)
-        __DEBUG_BUILD__ ? row('디버그 모드', el('label', {}, debug, ' 켜기'), hint('저장 뒤 진단 로그 복사')) : null,
+        __DEBUG_BUILD__ ? row('디버그 모드', switchLabel(debug), hint('저장 뒤 진단 로그 복사')) : null,
         el('h3', {}, '저장 설정'),
         row('저장 길이 (초)', seconds, hint(`${MIN_BUFFER_SECONDS}~${MAX_BUFFER_SECONDS}초 (최대 ${MAX_BUFFER_SECONDS / 60}분)`)),
         row(['출력 해상도 ', mark()], side, sizeHint),
@@ -438,7 +441,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       content: [
         el('h3', {}, '동작 설정'),
         row('스크린샷 버튼', shotSwap.node),
-        row('셔터음', el('label', {}, shotSound, ' 켜기')),
+        row('셔터음', switchLabel(shotSound)),
         el('h3', {}, '저장 설정'),
         row('캡쳐 시각 넣기', stamp.node),
         sourceFold.node,

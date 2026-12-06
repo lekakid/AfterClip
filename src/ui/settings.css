@@ -18,9 +18,25 @@ h2 { font-size: 16px; margin: 0; padding: 16px 20px 10px; font-weight: 600; }
 .row > label { color: var(--ac-text-label); }
 /* 설명은 모든 줄에서 칸 왼쪽 끝 + 7px(입력 칸 안 글자 위치: 테두리 1 + 안쪽 여백 6)에서 시작한다 */
 .hint { grid-column: 2; font-size: 12px; color: var(--ac-text-muted); padding-left: 7px; }
-/* 체크박스 크기·간격을 정해 두어 브라우저와 상관없이 글이 같은 곳(14 + 6 = 20px)에서 시작한다 */
-.row > label:has(> input[type=checkbox]) { display: inline-flex; align-items: center; gap: 6px; }
-.row > label > input[type=checkbox] { width: 14px; height: 14px; margin: 0; flex: none; }
+/* 켜고 끄는 항목은 모두 같은 스위치 모양: 체크박스(role=switch)는 브라우저 모양을 지우고, 캡쳐 시각 넣기는 단추 안의 .track을 같은 규칙으로 그린다.
+   글 앞 간격도 같다 (32 + 8 = 40px). .state는 켜짐/꺼짐 같은 상태 글자 (코드로 checked를 바꿔도 맞도록 CSS가 data-on/off에서 쓴다) */
+.row > label:has(> input[type=checkbox]) { display: inline-flex; align-items: center; gap: 8px; }
+.row > label > input[type=checkbox], .switch .track { appearance: none; position: relative; flex: none; width: 32px; height: 18px; margin: 0; padding: 0;
+  border: 0; border-radius: 9px; background: var(--ac-border); box-sizing: border-box; cursor: pointer; }
+.row > label > input[type=checkbox]::after, .switch .track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+  border-radius: 50%; background: var(--ac-text-strong); }
+.row > label > input[type=checkbox]:checked, .switch[aria-checked=true] .track { background: var(--ac-accent); }
+.row > label > input[type=checkbox]:checked::after, .switch[aria-checked=true] .track::after { translate: 14px 0; }
+.row > label > input[type=checkbox]:focus { outline: none; }
+.row > label > input[type=checkbox]:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: 2px; }
+.row > label > input[type=checkbox] + .state::before { content: attr(data-off); }
+.row > label > input[type=checkbox]:checked + .state::before { content: attr(data-on); }
+/* 켜고 끌 때 손잡이가 미끄러지고 바탕색이 바뀐다 (캡쳐 시각 틀이 펼쳐지는 시간과 같은 0.2초) */
+.row > label > input[type=checkbox], .switch .track { transition: background-color .2s ease; }
+.row > label > input[type=checkbox]::after, .switch .track::after { transition: translate .2s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .row > label > input[type=checkbox], .switch .track, .row > label > input[type=checkbox]::after, .switch .track::after { transition: none; }
+}
 .hint.warn { color: var(--ac-warn); }
 input, select { font: inherit; color: var(--ac-text); background: var(--ac-field); border: 1px solid var(--ac-border); border-radius: var(--ac-radius-sm);
                 padding: 4px 6px; box-sizing: border-box; }
@@ -98,14 +114,10 @@ svg.mouse .pressed { fill: var(--ac-accent); }
 .corner-pick button { color: var(--ac-text); background: none; border-radius: 0; padding: 0; }
 .corner-pick button:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: -2px; }
 .switch { display: inline-flex; align-items: center; gap: 8px; }
-.switch .track { position: relative; width: 32px; height: 18px; border-radius: 9px; background: var(--ac-border); }
-.switch .track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--ac-text-strong); }
-.switch[aria-checked=true] .track { background: var(--ac-accent); }
-.switch[aria-checked=true] .track::after { translate: 14px 0; }
 .frame-wrap { display: flex; gap: 10px; align-items: flex-end; }
 .frame-wrap .where { font-size: 12px; color: var(--ac-text-muted); padding-bottom: 2px; }
 /* 날짜가 든 가장 긴 시각(캡쳐한 시각)도 틀 안에 들어가는 너비 */
-.frame { position: relative; width: 216px; height: 122px; border: 1px solid var(--ac-border); border-radius: var(--ac-radius); background: rgb(var(--ac-float-rgb)); overflow: hidden; }
+.frame { position: relative; width: 196px; height: 110px; border: 1px solid var(--ac-border); border-radius: var(--ac-radius); background: rgb(var(--ac-float-rgb)); overflow: hidden; }
 .frame .play { position: absolute; left: 50%; top: 50%; translate: -50% -50%; border-left: 12px solid color-mix(in srgb, var(--ac-text-strong) 20%, transparent);
                border-top: 8px solid transparent; border-bottom: 8px solid transparent; pointer-events: none; }
 .frame .quad { position: absolute; width: 50%; height: 50%; }

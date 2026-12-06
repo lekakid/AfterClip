@@ -53,6 +53,7 @@
   - 코드에서는 `__DEBUG_BUILD__`(vite.config.js `define`)로 나눈다. 개발 서버(시험 페이지)와 디버그 빌드는 `true`, 배포 빌드는 `false`라 그 분기 코드가 빠진다.
   - 디버그 빌드에만 있는 것: 설정 창 "디버그 모드"(저장 뒤 MP4 재분석·진단 로그 복사), `diagnose.js`(Mediabunny 읽기 기능), 저장 정보의 패킷 분석(`snapshot`). 스크린샷 PNG(ArrayBuffer)는 배포 빌드만 iframe에서 최상위로 transfer한다 (MP4는 Blob이라 두 빌드 모두 복사 없이 보냄).
 - 배포: `main`에 푸시하면 GitHub Actions(`.github/workflows/release.yml`, pnpm 버전은 `packageManager`를 따름)가 배포 빌드를 만들어 release `v버전`으로 올린다 (`AfterClip.user.js`·`.meta.js`). 그 버전의 release가 이미 있으면 건너뛰므로, 배포하려면 `package.json` 버전을 올려 푸시한다. Actions에서 빌드할 때만 `@updateURL`(`.meta.js`)·`@downloadURL`이 `https://github.com/<저장소>/releases/latest/download/…`로 들어가고, 로컬·디버그 빌드에는 없다.
+- develop pre-release: `develop`에 푸시하면(그리고 main의 Release 워크플로가 끝나면) `.github/workflows/prerelease.yml`이 배포 빌드를 pre-release `develop-latest`로 지우고 다시 올린다. 버전은 `package.json 버전.실행 번호`, 업데이트 주소는 `releases/download/develop-latest/…`, 설명 끝에 `(develop 빌드)`. release 목록은 태그 커밋 시각 순이라, 태그는 develop 내용 그대로인 지금 시각 커밋(브랜치에 없음)에 붙여 늘 맨 위에 둔다. `workflow_run` 트리거는 이 파일이 `main`에 있어야 동작한다.
 - 콘솔의 `[AfterClip] 버전 …` 줄과 상태·저장 로그의 `version`으로 어느 빌드가 돌고 있는지 확인한다.
 
 ## 구조

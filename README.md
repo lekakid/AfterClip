@@ -104,6 +104,8 @@ pnpm build:debug  # 진단 기능이 든 디버그 빌드
 
 `main`에 푸시하면 GitHub Actions가 배포 빌드를 release로 올립니다. `package.json` 버전이 바뀌었을 때만 새 release가 만들어집니다.
 
+`develop`에 푸시할 때마다 그 빌드가 pre-release `develop-latest`(release 목록 맨 위)로 올라갑니다. 정식 release 전 기능을 먼저 써 보려면 [develop 빌드](https://github.com/lekakid/AfterClip/releases/download/develop-latest/AfterClip.user.js)를 설치합니다. 설치하면 이후 develop 빌드로 업데이트되고, 정식 release로 돌아가려면 위 설치 링크로 다시 설치합니다.
+
 ## 라이선스
 
 [MIT](LICENSE)

@@ -1,0 +1,89 @@
+# develop 브랜치가 갱신되면 배포 빌드를 만들어 pre-release `develop-latest`로 올린다 (매번 지우고 새로 만든다).
+# 버전은 `package.json 버전.실행 번호`(예: 1.5.0.12)라 develop 빌드끼리, 그리고 같은 버전의 정식 release보다 높다.
+# 설치한 develop 빌드는 releases/download/develop-latest/ 주소로 업데이트를 확인한다 (vite.config.js)
+#
+# release 목록은 태그가 가리키는 커밋 시각(created_at) 순이다. develop 머리 커밋을 그대로 쓰면 그 뒤에 생긴
+# main 머지 커밋(정식 release)보다 아래로 밀리므로, develop 내용 그대로에 지금 시각의 커밋을 하나 만들어
+# 태그만 붙인다 (브랜치에는 올리지 않음). main 배포(Release 워크플로)가 끝났을 때도 다시 만들어 늘 맨 위에 둔다.
+name: Pre-release
+
+on:
+  push:
+    branches: [develop]
+  # Release 워크플로가 끝나면 다시 만든다. workflow_run은 기본 브랜치(main)에 이 파일이 있어야 동작한다
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 지우고 만드는 도중에 끊기지 않게 차례대로 돌린다 (기다리는 실행은 가장 마지막 하나만 남는다)
+concurrency:
+  group: prerelease
+  cancel-in-progress: false
+
+env:
+  TAG: develop-latest
+
+jobs:
+  prerelease:
+    runs-on: ubuntu-latest
+    steps:
+      # 어떤 이벤트로 시작했든 develop 머리를 빌드한다
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # AFTERCLIP_PRERELEASE_TAG가 있으면 버전 뒤에 실행 번호를 붙이고 업데이트 주소를 이 태그로 둔다
+      - run: pnpm build
+        env:
+          AFTERCLIP_PRERELEASE_TAG: ${{ env.TAG }}
+
+      - name: 버전 읽기
+        id: version
+        run: |
+          VERSION=$(sed -n 's|^// @version *||p' dist/AfterClip.meta.js)
+          test -n "$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: 태그용 커밋 만들기
+        id: commit
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          HEAD_SHA=$(git rev-parse HEAD)
+          # develop 머리와 같은 트리, 부모는 develop 머리, 시각은 지금
+          SHA=$(git commit-tree HEAD^{tree} -p HEAD -m "develop 빌드 (${HEAD_SHA::7})")
+          git push --force origin "$SHA:refs/tags/$TAG"
+          echo "head=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: pre-release 다시 만들기
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          HEAD_SHA: ${{ steps.commit.outputs.head }}
+        run: |
+          # release 설명은 .github/prerelease-notes.md 틀에 커밋을 채워 만든다
+          HEAD_SHORT=${HEAD_SHA::7} envsubst '${HEAD_SHORT} ${GITHUB_REPOSITORY} ${TAG}' \
+            < .github/prerelease-notes.md > notes.md
+          # 태그는 위에서 옮겼으므로 release만 지운다
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          gh release create "$TAG" \
+            dist/AfterClip.user.js \
+            dist/AfterClip.meta.js \
+            --verify-tag \
+            --prerelease \
+            --latest=false \
+            --title "develop 빌드 v$VERSION" \
+            --notes-file notes.md

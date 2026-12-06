@@ -39,11 +39,67 @@ function mouseIcon(side) {
   return svg;
 }
 
-/** 버튼의 클릭·오른쪽 클릭 동작을 마우스 그림과 함께 box에 보인다 (화면 읽기 프로그램에는 글로) */
-function clickMap(box, click, rightClick) {
-  const item = (side, name, action) => el('span', { className: 'click', title: `${name}: ${action}` },
-    mouseIcon(side), el('span', { className: 'sr', textContent: `${name}: ` }), action);
-  box.replaceChildren(item('left', '클릭', click), item('right', '오른쪽 클릭', rightClick));
+/** 맞바꾸기 단추의 위아래 화살표 그림 */
+function swapIcon() {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', 'M5 2v11M2 10l3 3 3-3M11 14V3M8 6l3-3 3 3');
+  svg.append(path);
+  return svg;
+}
+
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * 버튼의 클릭·오른쪽 클릭 동작 표 + 맞바꾸기 단추. 표의 왼쪽 칸은 누르는 쪽을 칠한 마우스 그림(화면 읽기 프로그램에는 글로),
+ * 오른쪽 칸은 그 동작. 단추를 누르면 두 동작 글자가 서로의 칸으로 곧게 옮겨 간 뒤 맞바뀐다.
+ * actions()는 [바꾸지 않았을 때의 클릭 동작, 오른쪽 클릭 동작]. value는 설정 *ButtonSwap 값(맞바꿨는지)
+ */
+function clickSwap(name, actions, initial) {
+  let swapped = !!initial;
+  const v1 = el('span');
+  const v2 = el('span');
+  const key = (side, label) => el('div', { className: 'k', title: label }, mouseIcon(side), el('span', { className: 'sr', textContent: label }));
+  const table = el('div', { className: 'cm-table', role: 'group', ariaLabel: `${name} 마우스 동작` },
+    key('left', '클릭'), el('div', { className: 'v' }, v1),
+    key('right', '오른쪽 클릭'), el('div', { className: 'v' }, v2));
+  const btn = el('button', { type: 'button', className: 'cm-swap', title: '클릭·오른쪽 클릭 동작 맞바꾸기', ariaLabel: '클릭·오른쪽 클릭 동작 맞바꾸기' }, swapIcon());
+  const node = el('div', { className: 'clickmap' }, table, btn);
+  const paint = () => {
+    const [a, b] = actions();
+    v1.textContent = swapped ? b : a;
+    v2.textContent = swapped ? a : b;
+    btn.ariaPressed = String(swapped);
+  };
+  const set = (v) => {
+    for (const s of [v1, v2]) s.getAnimations().forEach((a) => a.cancel());
+    table.classList.remove('crossing');
+    swapped = !!v;
+    paint();
+  };
+  let moving = false; // 옮기는 동안(0.26초)은 다시 눌러도 무시한다
+  btn.addEventListener('click', async () => {
+    if (moving) return;
+    const next = !swapped;
+    if (reduceMotion()) return set(next);
+    const d = v2.parentNode.offsetTop - v1.parentNode.offsetTop;
+    const opts = { duration: 260, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' };
+    table.classList.add('crossing');
+    moving = true;
+    try {
+      await Promise.all([v1.animate([{ transform: 'none' }, { transform: `translateY(${d}px)` }], opts).finished,
+        v2.animate([{ transform: 'none' }, { transform: `translateY(${-d}px)` }], opts).finished]);
+      set(next);
+    } catch {
+      // 옮기는 중에 set()이 취소함 (이 탭 기본값으로 등). 그 값이 맞다
+    } finally {
+      moving = false;
+    }
+  });
+  paint();
+  return { node, paint, get value() { return swapped; }, set value(v) { set(v); } };
 }
 
 // 캡쳐 시각 위치 고르기의 미리보기 글자 (기준마다)
@@ -183,31 +239,17 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const debug = el('input', { type: 'checkbox', checked: config.debug });
   const shotFormat = el('select', {}, ...SHOT_FORMATS.map((f) => el('option', { value: f, textContent: FORMAT_LABELS[f] })));
   shotFormat.value = config.screenshotFormat;
-  const shotSwap = el('input', { type: 'checkbox', checked: config.screenshotButtonSwap });
-  const shotSwapHint = el('div', { className: 'hint clicks' });
-  const refreshShotSwap = () => {
-    const file = `${FORMAT_LABELS[shotFormat.value]} 파일`;
-    if (shotSwap.checked) clickMap(shotSwapHint, file, '클립보드');
-    else clickMap(shotSwapHint, '클립보드', file);
-  };
-  shotSwap.addEventListener('change', refreshShotSwap);
-  const saveSwap = el('input', { type: 'checkbox', checked: config.saveButtonSwap });
-  const swapHint = el('div', { className: 'hint clicks' });
-  const refreshSwap = () => (saveSwap.checked
-    ? clickMap(swapHint, '편집 창', '바로 저장')
-    : clickMap(swapHint, '바로 저장', '편집 창'));
-  saveSwap.addEventListener('change', refreshSwap);
-  refreshSwap();
+  const shotSwap = clickSwap('스크린샷 버튼', () => ['클립보드', `${FORMAT_LABELS[shotFormat.value]} 파일`], config.screenshotButtonSwap);
+  const saveSwap = clickSwap('저장 버튼', () => ['바로 저장', '편집 창'], config.saveButtonSwap);
   // 파일 이름 틀 (녹화·스크린샷 따로)
   const recName = fileNameField({ value: config.recordFileName, tokens: NAME_TOKENS.record, ext: 'mp4', root: layer.root });
   const shotName = fileNameField({ value: config.screenshotFileName, tokens: NAME_TOKENS.screenshot, ext: shotFormat.value, root: layer.root });
   // 파일 유형을 바꾸면 버튼 동작 안내와 파일 이름 미리보기의 확장자도 바꾼다
   const refreshShotFormat = () => {
-    refreshShotSwap();
+    shotSwap.paint();
     shotName.setExt(shotFormat.value);
   };
   shotFormat.addEventListener('change', refreshShotFormat);
-  refreshShotSwap();
 
   // 사이트별 동작 (사용 안 함·수동·자동). 이 창을 띄운 페이지의 사이트는 굵게 표시한다.
   // 기본 사이트 뒤에 사용자가 추가한 사이트를 두고, 그것만 지울 수 있다 (저장을 눌러야 반영)
@@ -315,7 +357,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     outputShortSide: Number(side.value),
     hotkey: saveKey.value,
     editHotkey: editKey.value,
-    saveButtonSwap: saveSwap.checked,
+    saveButtonSwap: saveSwap.value,
     recordFileName: recName.value,
     screenshotFormat: shotFormat.value,
     screenshotFileName: shotName.value,
@@ -325,7 +367,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
     showOverlay: overlay.checked,
     showGrip: grip.checked,
-    screenshotButtonSwap: shotSwap.checked,
+    screenshotButtonSwap: shotSwap.value,
     screenshotSound: shotSound.checked,
     screenshotStamp: stamp.value,
     screenshotStampSource: stampSource.value,
@@ -370,7 +412,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       name: '녹화',
       content: [
         el('h3', {}, '동작 설정'),
-        row('저장 버튼', el('label', {}, saveSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), swapHint),
+        row('저장 버튼', saveSwap.node),
         // 디버그 모드는 디버그 빌드에만 있다 (배포 빌드에는 MP4 재분석 기능이 없음)
         __DEBUG_BUILD__ ? row('디버그 모드', el('label', {}, debug, ' 켜기'), hint('저장 뒤 진단 로그 복사')) : null,
         el('h3', {}, '저장 설정'),
@@ -385,8 +427,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         seconds.value = DEFAULTS.bufferSeconds;
         side.value = String(DEFAULTS.outputShortSide);
         offset.value = DEFAULTS.audioOffsetMs;
-        saveSwap.checked = DEFAULTS.saveButtonSwap;
-        refreshSwap();
+        saveSwap.value = DEFAULTS.saveButtonSwap;
         debug.checked = DEFAULTS.debug;
         recName.set(DEFAULTS.recordFileName);
         refreshHints();
@@ -396,7 +437,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       name: '스크린샷',
       content: [
         el('h3', {}, '동작 설정'),
-        row('스크린샷 버튼', el('label', {}, shotSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), shotSwapHint),
+        row('스크린샷 버튼', shotSwap.node),
         row('셔터음', el('label', {}, shotSound, ' 켜기')),
         el('h3', {}, '저장 설정'),
         row('캡쳐 시각 넣기', stamp.node),
@@ -406,7 +447,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         row('미리보기', shotName.preview),
       ],
       reset() {
-        shotSwap.checked = DEFAULTS.screenshotButtonSwap;
+        shotSwap.value = DEFAULTS.screenshotButtonSwap;
         shotFormat.value = DEFAULTS.screenshotFormat;
         refreshShotFormat();
         shotSound.checked = DEFAULTS.screenshotSound;

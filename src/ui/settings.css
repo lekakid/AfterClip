@@ -56,11 +56,23 @@ h3 .hint { font-weight: 400; }
 .add input { flex: 1; min-width: 0; }
 .add button { flex: none; }
 .add-hint { font-size: 12px; color: var(--ac-warn); margin: 4px 0 0; }
-/* 버튼의 클릭·오른쪽 클릭 동작: 누르는 쪽을 칠한 마우스 그림 + 동작 */
-/* 칸 너비를 고정해 동작 이름이 바뀌어도(바꾸기 체크) 두 그림이 늘 같은 자리에 온다. 저장·스크린샷 줄도 서로 맞는다 */
-.clicks { display: grid; grid-template-columns: repeat(2, 92px); gap: 2px 12px; }
-.click { display: inline-flex; align-items: center; gap: 4px; }
-/* 글자 높이 정도로 작게 둔다 */
+/* 버튼의 클릭·오른쪽 클릭 동작 (clickSwap): 마우스 그림 | 동작 두 줄 표 + 맞바꾸기 단추.
+   값 칸 너비를 고정해 동작 이름이 바뀌어도 단추가 같은 자리에 있고, 저장·스크린샷 줄도 서로 맞는다 */
+.clickmap { justify-self: start; display: flex; align-items: center; gap: 8px; }
+.cm-table { display: grid; grid-template-columns: auto 104px; border: 1px solid var(--ac-border); border-radius: var(--ac-radius-sm); }
+.cm-table > div { display: flex; align-items: center; padding: 3px 10px; }
+.cm-table > :nth-child(n+3) { border-top: 1px solid var(--ac-border); }
+.cm-table .k { padding: 3px 8px; color: var(--ac-text-label); background: rgb(var(--ac-float-rgb)); border-right: 1px solid var(--ac-border); }
+.cm-table .k:first-child { border-top-left-radius: calc(var(--ac-radius-sm) - 1px); }
+.cm-table .k:nth-child(3) { border-bottom-left-radius: calc(var(--ac-radius-sm) - 1px); }
+.cm-table .v span { display: block; white-space: nowrap; }
+/* 맞바꾸는 동안 글자가 서로의 칸으로 지나가며 칸 경계 위에 그려진다 */
+.cm-table.crossing .v span { position: relative; z-index: 1; }
+.cm-swap { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border-radius: 50%; color: var(--ac-text-label);
+           background: var(--ac-field); border: 1px solid var(--ac-border); }
+.cm-swap:hover { color: var(--ac-text-strong); border-color: var(--ac-accent); }
+.cm-swap:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: 1px; }
+.cm-swap svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 svg.mouse { width: 12px; height: 16.5px; flex: none; }
 svg.mouse .body { fill: none; stroke: currentColor; stroke-width: 1.5; }
 svg.mouse .pressed { fill: var(--ac-accent); }
@@ -131,5 +143,5 @@ svg.mouse .pressed { fill: var(--ac-accent); }
 .tokens button { padding: 0 8px; font-size: 12px; line-height: 20px; color: var(--ac-text-label); background: var(--ac-field); border: 1px solid var(--ac-border); border-radius: 10px; }
 .tokens button::before { content: '+ '; color: var(--ac-text-muted); }
 .tokens button:hover { color: var(--ac-text); border-color: var(--ac-accent); }
-.name-preview { font-size: 12px; padding: 3px 7px; word-break: break-all; border: 1px dashed var(--ac-border); border-radius: var(--ac-radius-sm); }
+.name-preview { font-size: 12px; padding: 3px 7px; word-break: break-all; border: 1px dashed var(--ac-border); border-radius: calc(var(--ac-radius-sm) - 1px); }
 .name-preview .ext { color: var(--ac-text-muted); }

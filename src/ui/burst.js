@@ -52,7 +52,8 @@ const timeText = (t) => `${stampText(t)}.${Math.floor((t % 1) * 10)}`;
  *   찍은 장. 아직 받지 못한 장은 빈 칸 (iframe이 한 장씩 보낼 때 put()으로 채움). 이 배열을 그대로 채운다
  * @param {number} [opts.count] 전체 장 수 (기본 shots.length)
  * @param {(indices: number[]) => Promise<boolean>} opts.onSave 고른 장(순서대로). 성공하면 창을 닫는다
- * @param {(index: number) => void} opts.onCopy 클립보드에 넣을 장. 사용자 동작 처리 안에서 부른다
+ * @param {(index: number, ready: boolean) => void} opts.onCopy 클립보드에 넣을 장. 사용자 동작 처리 안에서 부른다.
+ *   ready: 그 장의 원본(압축한 이미지)이 왔는지 (실패로 끝났어도 true). false면 기다리지 않고 실패로 둔다
  * @param {() => void} [opts.onClose]
  * @returns {{ close: () => void, save: () => Promise<void>, focus: () => void, put: (i: number, shot: object) => void, drop: (i: number) => void }}
  *   put: 받은 장을 채운다. drop: 받지 못한 장 (칸을 지운 것으로 표시)
@@ -127,6 +128,8 @@ export function openBurstPicker({ shots, count: total, onSave, onCopy, onClose }
 
   /** 고른 장의 예상 크기: 압축이 끝난 장은 실제 크기, 아니면 끝난 장의 평균으로 */
   const sizes = new Array(N).fill(null);
+  const settledAt = new Set(); // 원본이 왔거나 실패로 끝난 장
+  const copy = (i) => onCopy(i, settledAt.has(i));
   /**
    * 원본(압축한 이미지)이 올 때까지 칸 오른쪽 아래에 도는 고리, 오면 초록 체크를 잠깐 보이고 지운다.
    * 이미 받은 원본(바로 풀리는 Promise)은 표시하지 않으려고 한 프레임 기다린 뒤에도 안 왔을 때만 고리를 단다
@@ -142,6 +145,7 @@ export function openBurstPicker({ shots, count: total, onSave, onCopy, onClose }
     });
     shots[i].blob.then((b) => {
       settled = true;
+      settledAt.add(i);
       sizes[i] = b.size;
       if (waited) {
         th.classList.replace('org-wait', 'org-got');
@@ -150,6 +154,7 @@ export function openBurstPicker({ shots, count: total, onSave, onCopy, onClose }
       paint();
     }, () => {
       settled = true;
+      settledAt.add(i);
       th.classList.remove('org-wait');
     });
   };
@@ -261,7 +266,7 @@ export function openBurstPicker({ shots, count: total, onSave, onCopy, onClose }
   allBtn.addEventListener('click', toggleAll);
   copyBtn.addEventListener('click', () => {
     const i = picks.at(-1);
-    if (i !== undefined) onCopy(i);
+    if (i !== undefined) copy(i);
   });
   saveBtn.addEventListener('click', save);
   closeBtn.addEventListener('click', close);
@@ -299,7 +304,7 @@ export function openBurstPicker({ shots, count: total, onSave, onCopy, onClose }
       anchor = hover;
       paint();
     } else if (e.code === 'KeyC') {
-      if (hover >= 0 && has(hover)) onCopy(hover);
+      if (hover >= 0 && has(hover)) copy(hover);
     } else if (e.code === 'Enter') {
       if (e.composedPath()[0] instanceof HTMLButtonElement) return; // 버튼은 click으로
       save();

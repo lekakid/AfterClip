@@ -275,9 +275,11 @@ export function createBursts({ manager, getConfig, download, remotePicker }) {
           return false;
         }
       },
-      // 사용자 동작(클릭·키) 처리 안에서 기다림 없이 부른다 (클립보드 쓰기)
-      async onCopy(index) {
+      // 사용자 동작(클릭·키) 처리 안에서 기다림 없이 부른다 (클립보드 쓰기).
+      // 원본이 아직 오지 않은 장은 올 때까지 기다리지 않고 바로 실패로 둔다
+      async onCopy(index, ready) {
         try {
+          if (!ready) throw new Error(`${index + 1}번 사진의 원본을 아직 받지 못함`);
           if (!navigator.clipboard?.write || typeof ClipboardItem !== 'function') throw new Error('이 브라우저는 이미지 복사를 지원하지 않음');
           await navigator.clipboard.write([new ClipboardItem({ 'image/png': shots[index].blob.then((b) => convertImage(b, 'png')) })]);
           toast(`${index + 1}번 사진을 클립보드에 복사함`);

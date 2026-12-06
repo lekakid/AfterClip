@@ -25,7 +25,7 @@ function clipboardAllowed() {
  * 클립보드는 늘 PNG, 파일은 설정 screenshotFormat (PNG·JPG·WebP).
  * @param {object} ctx
  * @param {import('../record/manager.js').ReplayManager} ctx.manager
- * @param {() => object} ctx.getConfig 지금 설정 (screenshotSound, screenshotStamp, screenshotStampSource, screenshotFormat, screenshotFileName)
+ * @param {() => object} ctx.getConfig 지금 설정 (screenshotVolume, screenshotStamp, screenshotStampSource, screenshotFormat, screenshotFileName)
  * @param {import('../ui/overlay.js').Overlay} ctx.overlay 단축키 스크린샷 결과를 버튼 줄·영상 구석에 보여 준다
  * @param {(data: ArrayBuffer, name: string) => void} ctx.download 이미지 파일 내려받기
  * @param {(blob: Blob | Promise<Blob>) => Promise<void> | null} [ctx.remoteCopy] (iframe) 권한 정책에 막혀 클립보드에
@@ -118,7 +118,8 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
    */
   async function shoot(capture, opts) {
     // 셔터음은 사용자 동작 처리 안(기다리기 전)에서 AudioContext를 깨워 두고, 이미지를 내보낸 뒤 낸다
-    const sound = getConfig().screenshotSound ? primeShutter() : null;
+    const volume = getConfig().screenshotVolume;
+    const sound = volume > 0 ? primeShutter(volume) : null;
     const result = await deliver(capture, opts);
     if (result) sound?.play();
     else sound?.cancel();

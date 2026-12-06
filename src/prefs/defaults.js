@@ -14,7 +14,7 @@ export const DEFAULTS = {
   recordFileName: DEFAULT_FILE_NAME, // 녹화 파일 이름 틀 (output/file-name.js). '<제목>'처럼 항목을 < >로 감싼다
   saveButtonSwap: false, // 저장 버튼: false면 클릭은 바로 저장·오른쪽 클릭은 편집 창, true면 서로 바꿈
   recordHotkey: '', // 녹화 시작/중단 단축키. 마우스 아래 영상. 빈 문자열이면 끔 (기본)
-  screenshotSound: true, // 스크린샷을 찍으면 셔터음 (ui/shutter.js)
+  screenshotVolume: 100, // 스크린샷 셔터음 크기 0~100 (ui/shutter.js). 0이면 내지 않음 (예전 screenshotSound: false는 0으로 옮김)
   screenshotFileHotkey: 'Ctrl+KeyS', // 스크린샷을 파일로 저장하는 단축키. 영상 위에서만 브라우저의 '페이지 저장'을 가로챔. 빈 문자열이면 끔
   screenshotHotkey: 'Ctrl+KeyC', // 스크린샷을 클립보드에 복사하는 단축키. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
   screenshotStamp: '', // 스크린샷 구석에 캡쳐 시각(HH:MM:SS)을 찍을 위치 (STAMP_CORNERS 중 하나). 빈 문자열이면 찍지 않음 (기본)
@@ -68,6 +68,7 @@ export function normalizeConfig(cfg) {
   out.maxBufferMB = num(out.maxBufferMB, 'maxBufferMB', { positive: true }); // NaN이면 메모리 상한이 사라진다
   out.audioBitrate = num(out.audioBitrate, 'audioBitrate', { positive: true, int: true });
   out.maxEncodeQueue = num(out.maxEncodeQueue, 'maxEncodeQueue', { positive: true, int: true });
+  out.screenshotVolume = num(out.screenshotVolume, 'screenshotVolume', { min: 0, max: 100, int: true });
   out.keyFrameInterval = num(out.keyFrameInterval, 'keyFrameInterval', { positive: true }); // 0이면 모든 프레임이 키프레임
   // 문자열이 아니면 설정 창의 hotkeyLabel()에서 오류가 나 창이 열리지 않는다
   for (const k of HOTKEY_KEYS) {
@@ -84,7 +85,7 @@ export function normalizeConfig(cfg) {
   if (!STAMP_SOURCES.includes(out.screenshotStampSource)) out.screenshotStampSource = DEFAULTS.screenshotStampSource;
   if (!SHOT_FORMATS.includes(out.screenshotFormat)) out.screenshotFormat = DEFAULTS.screenshotFormat;
   for (const k of ['recordFileName', 'screenshotFileName']) out[k] = normalizeFileName(out[k]);
-  for (const k of ['showOverlay', 'showGrip', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotAlsoFile', 'screenshotSound', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
+  for (const k of ['showOverlay', 'showGrip', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotAlsoFile', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
   return out;
 }
 
@@ -92,16 +93,19 @@ export function normalizeConfig(cfg) {
 const HOTKEY_KEYS = ['hotkey', 'editHotkey', 'recordHotkey', 'screenshotFileHotkey', 'screenshotHotkey'];
 
 /**
- * 예전 '저장 단축키 동작'(saveHotkeyAction)을 편집 창 단축키로 옮긴다. 저장소에 든 값(기본값과 다른 것만)을 받는다.
- * 편집 창으로 두었으면 쓰던 저장 단축키(예전 기본 Ctrl+S)를 편집 창 단축키로 옮기고 녹화 저장 단축키는 끈다.
+ * 예전 버전에서 저장한 항목을 지금 항목으로 옮긴다. 저장소에 든 값(기본값과 다른 것만)을 받는다.
+ * - 저장 단축키 동작(saveHotkeyAction): 편집 창으로 두었으면 쓰던 저장 단축키(예전 기본 Ctrl+S)를 편집 창 단축키로 옮기고 녹화 저장 단축키는 끈다.
+ * - 셔터음 켜고 끄기(screenshotSound): 껐으면 셔터음 크기(screenshotVolume)를 0으로 둔다.
  */
 export function migrateConfig(stored) {
-  if (!stored || typeof stored !== 'object' || !('saveHotkeyAction' in stored)) return stored;
-  const { saveHotkeyAction, ...rest } = stored;
+  if (!stored || typeof stored !== 'object') return stored;
+  if (!('saveHotkeyAction' in stored) && !('screenshotSound' in stored)) return stored;
+  const { saveHotkeyAction, screenshotSound, ...rest } = stored;
   if (saveHotkeyAction === 'edit' && !('editHotkey' in rest)) {
     rest.editHotkey = 'hotkey' in rest ? rest.hotkey : 'Ctrl+KeyS';
     rest.hotkey = '';
   }
+  if (screenshotSound === false && !('screenshotVolume' in rest)) rest.screenshotVolume = 0;
   return rest;
 }
 

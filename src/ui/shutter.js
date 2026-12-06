@@ -9,8 +9,9 @@ import { SHUTTER_OGG_BASE64 } from './shutter-sound.js';
  * - 쓸 때마다 만들고 끝나면 닫는다 (열어 두면 소리 장치를 계속 붙잡는다). 풀어 둔 소리(AudioBuffer)는
  *   AudioContext에 묶이지 않으므로 한 번만 풀어 다시 쓴다.
  * - 녹화에는 섞이지 않는다: 녹화 소리는 영상 요소의 소리만 잡는다 (captureStream, 요소 그래프).
+ * - 크기(설정 screenshotVolume 0~100)는 제곱해 이득으로 쓴다: 귀는 소리 크기를 로그로 느껴, 그대로 쓰면
+ *   슬라이더 위쪽 절반에서는 거의 달라지지 않고 아래쪽에서 갑자기 작아진다. 100이 녹음 그대로다.
  */
-const VOLUME = 1;
 
 /** @type {Promise<AudioBuffer> | null} */
 let decoded = null;
@@ -26,8 +27,12 @@ function decode(ctx) {
   return decoded;
 }
 
-/** @returns {{ play: () => void, cancel: () => void }} */
-export function primeShutter() {
+/**
+ * @param {number} volume 크기 0~100 (설정 screenshotVolume)
+ * @returns {{ play: () => void, cancel: () => void }}
+ */
+export function primeShutter(volume = 100) {
+  const gain = (Math.min(100, Math.max(0, volume)) / 100) ** 2;
   let ctx;
   try {
     ctx = new AudioContext();
@@ -51,7 +56,7 @@ export function primeShutter() {
         const src = ctx.createBufferSource();
         src.buffer = buffer;
         const g = ctx.createGain();
-        g.gain.value = VOLUME;
+        g.gain.value = gain;
         src.connect(g).connect(ctx.destination);
         src.onended = close;
         src.start();

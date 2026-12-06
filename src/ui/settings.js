@@ -3,6 +3,7 @@ import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
 import { fileNameField } from './file-name-field.js';
+import { primeShutter } from './shutter.js';
 import { NAME_TOKENS } from '../output/file-name.js';
 import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, hostPattern, normalizeCustomSites, normalizeSiteModes, siteCovering, siteOf } from '../prefs/sites.js';
 import CSS from './settings.css?inline';
@@ -174,6 +175,35 @@ export const settingsDraft = () => open?.draft() ?? null;
 /** 떠 있는 창을 저장하지 않고 닫는다 */
 export const closeSettings = () => open?.close();
 
+/**
+ * 셔터음 크기 슬라이더 (0~100, 5 단위). 옆에 크기 글자(0이면 "꺼짐")를 보이고, 놓으면(change) 고른 크기로 셔터음을 들려준다.
+ * 채운 부분은 --fill(0~100%)로 그린다. value를 코드로 바꿔도 글자와 채움이 맞는다.
+ */
+function volumeSlider(initial) {
+  const input = el('input', { type: 'range', min: 0, max: 100, step: 5, value: initial, 'aria-label': '셔터음 크기' });
+  const label = el('span', { className: 'vol-value' });
+  const paint = () => {
+    const v = Number(input.value);
+    label.textContent = v ? `${v}%` : '꺼짐';
+    input.style.setProperty('--fill', `${v}%`);
+    input.setAttribute('aria-valuetext', label.textContent);
+  };
+  input.addEventListener('input', paint);
+  input.addEventListener('change', () => {
+    const v = Number(input.value);
+    if (v > 0) primeShutter(v).play();
+  });
+  paint();
+  return {
+    node: el('div', { className: 'volume' }, input, label),
+    get value() { return Number(input.value); },
+    set value(v) {
+      input.value = v;
+      paint();
+    },
+  };
+}
+
 /** 다른 프레임에서 받은 초안을 믿을 수 있는 모양으로: 설정 항목은 기본값과 같은 형식인 것만, 탭은 범위 안만 */
 function cleanDraft(draft) {
   if (!draft || typeof draft !== 'object') return null;
@@ -226,7 +256,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
   const overlay = el('input', { type: 'checkbox', role: 'switch', checked: config.showOverlay });
   const grip = el('input', { type: 'checkbox', role: 'switch', checked: config.showGrip });
-  const shotSound = el('input', { type: 'checkbox', role: 'switch', checked: config.screenshotSound });
+  const shotVolume = volumeSlider(config.screenshotVolume);
   const alsoFile = el('input', { type: 'checkbox', role: 'switch', checked: config.screenshotAlsoFile });
   const stampSource = el('select', {}, ...STAMP_SOURCES.map((s) => el('option', { value: s, textContent: STAMP_SOURCE_LABELS[s] })));
   stampSource.value = config.screenshotStampSource;
@@ -374,7 +404,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     showOverlay: overlay.checked,
     showGrip: grip.checked,
     screenshotButtonSwap: shotSwap.value,
-    screenshotSound: shotSound.checked,
+    screenshotVolume: shotVolume.value,
     screenshotAlsoFile: alsoFile.checked,
     screenshotStamp: stamp.value,
     screenshotStampSource: stampSource.value,
@@ -446,7 +476,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         el('h3', {}, '동작 설정'),
         row('스크린샷 버튼', shotSwap.node),
         row('파일로도 저장', switchLabel(alsoFile), hint('클립보드에 복사할 때 같은 이미지를 파일로도 저장')),
-        row('셔터음', switchLabel(shotSound)),
+        row('셔터음 크기', shotVolume.node),
         el('h3', {}, '저장 설정'),
         row('캡쳐 시각 넣기', stamp.node),
         sourceFold.node,
@@ -459,7 +489,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         shotSwap.value = DEFAULTS.screenshotButtonSwap;
         shotFormat.value = DEFAULTS.screenshotFormat;
         refreshShotFormat();
-        shotSound.checked = DEFAULTS.screenshotSound;
+        shotVolume.value = DEFAULTS.screenshotVolume;
         stamp.value = DEFAULTS.screenshotStamp;
         stampSource.value = DEFAULTS.screenshotStampSource;
         refreshStamp();

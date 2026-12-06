@@ -74,13 +74,14 @@ export function primeShutter(volume = 100) {
  * 연사용 셔터음: AudioContext 하나를 열어 두고 play()마다 셔터음을 낸다 (장마다 만들고 닫으면 100ms 간격을 따라가지 못함).
  * 사용자 동작 처리 안에서 연다. 다 찍으면 close()로 닫는다 (마지막 소리가 끝난 뒤 닫힘)
  * @param {number} volume 크기 0~100 (설정 screenshotVolume). 0이면 소리 없음
+ * @param {'every' | 'first' | 'off'} [mode] 설정 burstShutter: 장마다 · 처음 play() 한 번만 · 내지 않음
  * @returns {{ play: () => void, close: () => void }}
  */
-export function openBurstShutter(volume = 100) {
+export function openBurstShutter(volume = 100, mode = 'every') {
   const gain = (Math.min(100, Math.max(0, volume)) / 100) ** 2;
   let ctx;
   try {
-    if (gain <= 0) throw new Error('소리 끔');
+    if (gain <= 0 || mode === 'off') throw new Error('소리 끔');
     ctx = new AudioContext();
     ctx.resume().catch(() => {});
   } catch {
@@ -88,6 +89,7 @@ export function openBurstShutter(volume = 100) {
   }
   let closed = false;
   let ending = false; // close() 뒤 마지막 소리가 끝나길 기다리는 중
+  let played = false;
   let buffer = null;
   const ready = decode(ctx).then((b) => (buffer = b));
   ready.catch((e) => console.warn('[AfterClip] 셔터음을 풀지 못함', e));
@@ -96,6 +98,8 @@ export function openBurstShutter(volume = 100) {
   out.connect(ctx.destination);
   return {
     play() {
+      if (mode === 'first' && played) return;
+      played = true;
       const now = () => {
         if (closed && !ending) return;
         const src = ctx.createBufferSource();

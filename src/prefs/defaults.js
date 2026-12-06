@@ -15,6 +15,7 @@ export const DEFAULTS = {
   saveButtonSwap: false, // 저장 버튼: false면 클릭은 바로 저장·오른쪽 클릭은 편집 창, true면 서로 바꿈
   recordHotkey: '', // 녹화 시작/중단 단축키. 마우스 아래 영상. 빈 문자열이면 끔 (기본)
   screenshotVolume: 100, // 스크린샷 셔터음 크기 0~100 (ui/shutter.js). 0이면 내지 않음 (예전 screenshotSound: false는 0으로 옮김)
+  burstShutter: 'every', // 연사 셔터음 (BURST_SHUTTERS): 'every' 장마다 (기본), 'first' 처음 한 장만, 'off' 내지 않음. 크기는 screenshotVolume
   screenshotFileHotkey: 'Ctrl+KeyS', // 스크린샷을 파일로 저장하는 단축키. 영상 위에서만 브라우저의 '페이지 저장'을 가로챔. 빈 문자열이면 끔
   screenshotHotkey: 'Ctrl+KeyC', // 스크린샷을 클립보드에 복사하는 단축키. 선택한 글자가 있으면 가로채지 않음. 빈 문자열이면 끔
   screenshotStamp: '', // 스크린샷 구석에 캡쳐 시각(HH:MM:SS)을 찍을 위치 (STAMP_CORNERS 중 하나). 빈 문자열이면 찍지 않음 (기본)
@@ -40,6 +41,9 @@ export const STAMP_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-ri
 
 /** 스크린샷 캡쳐 시각 기준: 영상 재생 위치·캡쳐한 때의 날짜·시계 시각·날짜를 뺀 시계 시각 (output/screenshot.js) */
 export const STAMP_SOURCES = ['video', 'clock', 'clock-time'];
+
+/** 연사 셔터음: 장마다·처음 한 장만·내지 않음 (ui/shutter.js openBurstShutter) */
+export const BURST_SHUTTERS = ['every', 'first', 'off'];
 
 /** 스크린샷 파일 유형 (output/screenshot.js SHOT_TYPES) */
 export const SHOT_FORMATS = ['png', 'jpg', 'webp'];
@@ -84,6 +88,7 @@ export function normalizeConfig(cfg) {
   }
   if (out.screenshotStamp !== '' && !STAMP_CORNERS.includes(out.screenshotStamp)) out.screenshotStamp = DEFAULTS.screenshotStamp;
   if (!STAMP_SOURCES.includes(out.screenshotStampSource)) out.screenshotStampSource = DEFAULTS.screenshotStampSource;
+  if (!BURST_SHUTTERS.includes(out.burstShutter)) out.burstShutter = DEFAULTS.burstShutter;
   if (!SHOT_FORMATS.includes(out.screenshotFormat)) out.screenshotFormat = DEFAULTS.screenshotFormat;
   for (const k of ['recordFileName', 'screenshotFileName']) out[k] = normalizeFileName(out[k]);
   for (const k of ['showOverlay', 'showGrip', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotAlsoFile', 'burstWhileRecording', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];

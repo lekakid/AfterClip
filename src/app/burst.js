@@ -47,7 +47,7 @@ export function createBursts({ manager, getConfig, download, remotePicker }) {
       return null;
     }
     const cfg = getConfig();
-    const shutter = openBurstShutter(silent ? 0 : cfg.screenshotVolume);
+    const shutter = openBurstShutter(silent ? 0 : cfg.screenshotVolume, cfg.burstShutter);
     const shots = [];
     let lastTime = NaN;
     let timer = 0;
@@ -142,7 +142,8 @@ export function createBursts({ manager, getConfig, download, remotePicker }) {
    * @returns {{ release: () => void }}
    */
   function holdRemote(startRemote, saveSingle) {
-    const shutter = openBurstShutter(getConfig().screenshotVolume);
+    const cfg = getConfig();
+    const shutter = openBurstShutter(cfg.screenshotVolume, cfg.burstShutter);
     let remote = null;
     let beat = 0;
     let limit = 0;

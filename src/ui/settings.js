@@ -1,4 +1,4 @@
-import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, SHOT_FORMATS, STAMP_CORNERS, STAMP_SOURCES, autoBitrate } from '../prefs/defaults.js';
+import { BURST_SHUTTERS, DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, SHOT_FORMATS, STAMP_CORNERS, STAMP_SOURCES, autoBitrate } from '../prefs/defaults.js';
 import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
@@ -15,6 +15,7 @@ import CSS from './settings.css?inline';
 const sideLabel = (s) => `${s}p`;
 const STAMP_LABELS = { '': '넣지 않음', 'top-left': '왼쪽 위', 'top-right': '오른쪽 위', 'bottom-left': '왼쪽 아래', 'bottom-right': '오른쪽 아래' };
 const STAMP_SOURCE_LABELS = { video: '영상 재생 시각', clock: '캡쳐한 시각', 'clock-time': '캡쳐한 시각 (날짜 제외)' };
+const BURST_SHUTTER_LABELS = { every: '매 장마다', first: '처음 한 번만', off: '내지 않음' };
 const FORMAT_LABELS = { png: 'PNG', jpg: 'JPG', webp: 'WebP' };
 const mbps = (bps) => `${+(bps / 1e6).toFixed(1)}Mbps`;
 
@@ -212,6 +213,7 @@ function cleanDraft(draft) {
     if (Object.hasOwn(DEFAULTS, k) && typeof v === typeof DEFAULTS[k]) values[k] = v;
   }
   if (!SHORT_SIDES.includes(values.outputShortSide)) delete values.outputShortSide;
+  if ('burstShutter' in values && !BURST_SHUTTERS.includes(values.burstShutter)) delete values.burstShutter;
   if ('screenshotFormat' in values && !SHOT_FORMATS.includes(values.screenshotFormat)) delete values.screenshotFormat;
   if ('screenshotStamp' in values && values.screenshotStamp !== '' && !STAMP_CORNERS.includes(values.screenshotStamp)) delete values.screenshotStamp;
   if ('screenshotStampSource' in values && !STAMP_SOURCES.includes(values.screenshotStampSource)) delete values.screenshotStampSource;
@@ -257,6 +259,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const overlay = el('input', { type: 'checkbox', role: 'switch', checked: config.showOverlay });
   const grip = el('input', { type: 'checkbox', role: 'switch', checked: config.showGrip });
   const shotVolume = volumeSlider(config.screenshotVolume);
+  const burstSound = el('select', {}, ...BURST_SHUTTERS.map((m) => el('option', { value: m, textContent: BURST_SHUTTER_LABELS[m] })));
+  burstSound.value = config.burstShutter;
   const alsoFile = el('input', { type: 'checkbox', role: 'switch', checked: config.screenshotAlsoFile });
   const burstRec = el('input', { type: 'checkbox', role: 'switch', checked: config.burstWhileRecording });
   // 켰을 때만 보이는 경고: 연사하는 동안 페이지가 바빠 녹화 프레임이 빠질 수 있다 (고르는 창을 처음 띄울 때 0.2초 등, TESTLOG 2026-12-07)
@@ -412,6 +416,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     showGrip: grip.checked,
     screenshotButtonSwap: shotSwap.value,
     screenshotVolume: shotVolume.value,
+    burstShutter: burstSound.value,
     screenshotAlsoFile: alsoFile.checked,
     burstWhileRecording: burstRec.checked,
     screenshotStamp: stamp.value,
@@ -486,6 +491,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         row('파일로도 저장', switchLabel(alsoFile), hint('클립보드에 복사할 때 같은 이미지를 파일로도 저장')),
         row('녹화 중 연사', switchLabel(burstRec), hint('녹화 중에도 연사 기능을 사용합니다.'), burstRecWarn.node),
         row('셔터음 크기', shotVolume.node),
+        row('연사 셔터음', burstSound, hint('연사로 찍을 때 셔터음을 내는 방식')),
         el('h3', {}, '저장 설정'),
         row('캡쳐 시각 넣기', stamp.node),
         sourceFold.node,
@@ -501,6 +507,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         shotFormat.value = DEFAULTS.screenshotFormat;
         refreshShotFormat();
         shotVolume.value = DEFAULTS.screenshotVolume;
+        burstSound.value = DEFAULTS.burstShutter;
         stamp.value = DEFAULTS.screenshotStamp;
         stampSource.value = DEFAULTS.screenshotStampSource;
         refreshStamp();

@@ -129,14 +129,15 @@ function canvasBlob(canvas, type = SHOT_TYPES.png) {
 }
 
 /**
- * 받은 PNG(다른 프레임·탭이 찍은 것)를 파일 유형으로 바꾼다. PNG면 그대로.
+ * 받은 PNG(다른 프레임·탭이 찍은 것)를 파일 유형으로 바꾼다. PNG면 그대로 (recompress면 PNG도 다시 압축).
  * @param {Blob} blob PNG
  * @param {string} format SHOT_TYPES 키
+ * @param {{ recompress?: boolean }} [opts] recompress: 클립보드용 압축 없는 PNG를 파일로 저장할 때
  * @returns {Promise<Blob>}
  */
-export async function convertImage(blob, format) {
+export async function convertImage(blob, format, { recompress = false } = {}) {
   const type = SHOT_TYPES[format];
-  if (!type || type === blob.type) return blob;
+  if (!type || (type === blob.type && !recompress)) return blob;
   const bitmap = await createImageBitmap(blob);
   const canvas = document.createElement('canvas');
   canvas.width = bitmap.width;

@@ -75,7 +75,7 @@ h3 .hint { font-weight: 400; }
 /* 버튼의 클릭·오른쪽 클릭 동작 (clickSwap): 마우스 그림 | 동작 두 줄 표 + 맞바꾸기 단추.
    값 칸 너비를 고정해 동작 이름이 바뀌어도 단추가 같은 자리에 있고, 저장·스크린샷 줄도 서로 맞는다 */
 .clickmap { justify-self: start; display: flex; align-items: center; gap: 8px; }
-.cm-table { display: grid; grid-template-columns: auto 104px; border: 1px solid var(--ac-border); border-radius: var(--ac-radius-sm); }
+.cm-table { display: grid; grid-template-columns: auto 128px; border: 1px solid var(--ac-border); border-radius: var(--ac-radius-sm); }
 .cm-table > div { display: flex; align-items: center; padding: 3px 10px; }
 .cm-table > :nth-child(n+3) { border-top: 1px solid var(--ac-border); }
 .cm-table .k { padding: 3px 8px; color: var(--ac-text-label); background: rgb(var(--ac-float-rgb)); border-right: 1px solid var(--ac-border); }

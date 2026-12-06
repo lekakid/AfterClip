@@ -6,6 +6,8 @@ import { primeShutter } from '../ui/shutter.js';
 
 const TAG = '[AfterClip]';
 export const SHOT_COPIED = '스크린샷을 클립보드에 복사함';
+const SHOT_COPIED_SAVED = '클립보드에 복사하고 파일로 저장함';
+const copiedText = (result) => (result === 'both' ? SHOT_COPIED_SAVED : SHOT_COPIED);
 const shotError = (e) => (e.name === 'SecurityError' ? failureReason(e) : e.message);
 
 /** 이 문서가 권한 정책상 클립보드에 쓸 수 있는지. 알 수 없으면(Firefox) true */
@@ -58,7 +60,7 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
    * @param {object} [opts]
    * @param {boolean} [opts.clipboard=true] 클립보드에 넣을지. false면 파일로 저장
    * @param {string} [opts.title] 파일 이름에 쓸 제목
-   * @returns {Promise<'clipboard' | 'file' | false>} 이미지를 넣은 곳. 실패하면 false
+   * @returns {Promise<'clipboard' | 'both' | 'file' | false>} 이미지를 넣은 곳 (both: 클립보드 + 파일, 설정 screenshotAlsoFile). 실패하면 false
    */
   function screenshot(video = manager.target, opts = {}) {
     return shoot(() => grab(video, opts.clipboard !== false, getConfig().screenshotFormat), opts); // 클립보드용은 압축 없는 PNG
@@ -75,11 +77,11 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
   /**
    * 단축키 스크린샷 결과: 버튼 줄이 보이면 버튼 모양으로, 아니면 영상 구석(버튼 줄 자리 옆)에 짧게.
    * 실패·파일로 대신 저장한 경우는 이미 알림이 떴다.
-   * @param {'clipboard' | 'file' | false} result
+   * @param {'clipboard' | 'both' | 'file' | false} result
    */
   function shotFeedback(result) {
-    if (overlay.flashShot(result !== false) || result !== 'clipboard') return;
-    if (!overlay.notice(SHOT_COPIED)) toast(SHOT_COPIED);
+    if (overlay.flashShot(result !== false) || (result !== 'clipboard' && result !== 'both')) return;
+    if (!overlay.notice(copiedText(result))) toast(copiedText(result));
   }
 
   /**
@@ -107,7 +109,7 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
       return shot;
     }, { clipboard: !file });
     // 결과는 그 iframe이 자기 영상 구석에 띄운다
-    if (result === 'clipboard' && !notify?.(pending)) toast(SHOT_COPIED);
+    if ((result === 'clipboard' || result === 'both') && !notify?.(pending)) toast(copiedText(result));
   }
 
   /**
@@ -142,9 +144,13 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
     return '';
   }
 
-  /** 파일로 저장할 이미지: 이 프레임이 찍었으면 file()(이미 설정한 유형), 다른 프레임·탭이 보낸 PNG면 여기서 바꾼다 */
-  async function fileImage(shot) {
-    return convertImage(await (shot.file?.() ?? shot.blob), getConfig().screenshotFormat);
+  /**
+   * 파일로 저장할 이미지: 이 프레임이 찍었으면 file()(이미 설정한 유형), 다른 프레임·탭이 보낸 PNG면 여기서 바꾼다.
+   * fromClipboard: 클립보드용으로 받은 PNG (압축하지 않아 4K면 약 33MB)라 PNG 파일이어도 다시 압축한다
+   */
+  async function fileImage(shot, fromClipboard = false) {
+    if (shot.file) return shot.file();
+    return convertImage(await shot.blob, getConfig().screenshotFormat, { recompress: fromClipboard });
   }
 
   /** 이미지를 파일로 내려받는다. image: fileImage()로 받은 것 (없으면 여기서 받는다) */
@@ -158,18 +164,29 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
       const shot = capture();
       const size = () => `${shot.width}x${shot.height}`;
       if (clipboard) {
+        let via;
         try {
-          const via = await copyImage(shot.blob);
-          console.log(TAG, `스크린샷을 클립보드에 복사함${via}: ${size()}`);
-          return 'clipboard';
+          via = await copyImage(shot.blob);
         } catch (e) {
           // 이미지를 만들지 못한 경우(교차 출처 등)는 아래 await에서 그 오류로 바깥에 던져진다. 파일은 설정한 유형으로
-          const image = await fileImage(shot);
+          const image = await fileImage(shot, true);
           console.warn(TAG, '클립보드 복사 실패 → 파일로 저장', e);
           await saveFile(shot, title, image);
           toast(`클립보드에 넣지 못해 파일로 저장함: ${size()}
 ${e.message}`, { error: true });
           return 'file';
+        }
+        console.log(TAG, `스크린샷을 클립보드에 복사함${via}: ${size()}`);
+        if (!getConfig().screenshotAlsoFile) return 'clipboard';
+        // 파일로도 저장: 클립보드에는 이미 넣었으므로 파일 저장이 실패해도 복사는 성공으로 둔다
+        try {
+          await saveFile(shot, title, await fileImage(shot, true));
+          console.log(TAG, `스크린샷을 파일로도 저장함: ${size()}`);
+          return 'both';
+        } catch (e) {
+          console.error(TAG, '스크린샷 파일 저장 실패 (클립보드에는 복사함)', e);
+          toast(`클립보드에는 복사했지만 파일로 저장하지 못함: ${shotError(e)}`, { error: true });
+          return 'clipboard';
         }
       }
       await saveFile(shot, title);
@@ -196,5 +213,12 @@ ${e.message}`, { error: true });
     }
   }
 
-  return { screenshot, hotkeyShot, shotFeedback, frameShot, capturePng };
+  /**
+   * 다른 프레임·탭이 이 프레임 영상의 스크린샷을 클립보드에 넣었다는 알림. 파일로도 저장했는지는 알려 오지 않으므로
+   * 설정(screenshotAlsoFile, 모든 프레임·탭 공통)으로 문구를 고른다 (파일 저장 실패는 넣은 쪽이 오류 알림을 띄움)
+   */
+  const copiedByOther = () => shotFeedback(getConfig().screenshotAlsoFile ? 'both' : 'clipboard');
+  const copiedByOtherText = () => copiedText(getConfig().screenshotAlsoFile ? 'both' : 'clipboard');
+
+  return { screenshot, hotkeyShot, shotFeedback, frameShot, capturePng, copiedByOther, copiedByOtherText };
 }

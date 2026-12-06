@@ -227,6 +227,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const overlay = el('input', { type: 'checkbox', role: 'switch', checked: config.showOverlay });
   const grip = el('input', { type: 'checkbox', role: 'switch', checked: config.showGrip });
   const shotSound = el('input', { type: 'checkbox', role: 'switch', checked: config.screenshotSound });
+  const alsoFile = el('input', { type: 'checkbox', role: 'switch', checked: config.screenshotAlsoFile });
   const stampSource = el('select', {}, ...STAMP_SOURCES.map((s) => el('option', { value: s, textContent: STAMP_SOURCE_LABELS[s] })));
   stampSource.value = config.screenshotStampSource;
   // 넣지 않으면 기준은 고를 필요가 없어 줄째 접는다 (줄은 row를 정의한 뒤에 만든다)
@@ -242,7 +243,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const debug = el('input', { type: 'checkbox', role: 'switch', checked: config.debug });
   const shotFormat = el('select', {}, ...SHOT_FORMATS.map((f) => el('option', { value: f, textContent: FORMAT_LABELS[f] })));
   shotFormat.value = config.screenshotFormat;
-  const shotSwap = clickSwap('스크린샷 버튼', () => ['클립보드', `${FORMAT_LABELS[shotFormat.value]} 파일`], config.screenshotButtonSwap);
+  // 파일로도 저장을 켜면 복사 칸이 '클립보드 + PNG'가 되어 두 설정이 이어져 보인다
+  const shotSwap = clickSwap('스크린샷 버튼', () => [alsoFile.checked ? `클립보드 + ${FORMAT_LABELS[shotFormat.value]}` : '클립보드', `${FORMAT_LABELS[shotFormat.value]} 파일`], config.screenshotButtonSwap);
   const saveSwap = clickSwap('저장 버튼', () => ['바로 저장', '편집 창'], config.saveButtonSwap);
   // 파일 이름 틀 (녹화·스크린샷 따로)
   const recName = fileNameField({ value: config.recordFileName, tokens: NAME_TOKENS.record, ext: 'mp4', root: layer.root });
@@ -253,6 +255,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     shotName.setExt(shotFormat.value);
   };
   shotFormat.addEventListener('change', refreshShotFormat);
+  alsoFile.addEventListener('change', () => shotSwap.paint());
 
   // 사이트별 동작 (사용 안 함·수동·자동). 이 창을 띄운 페이지의 사이트는 굵게 표시한다.
   // 기본 사이트 뒤에 사용자가 추가한 사이트를 두고, 그것만 지울 수 있다 (저장을 눌러야 반영)
@@ -372,6 +375,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     showGrip: grip.checked,
     screenshotButtonSwap: shotSwap.value,
     screenshotSound: shotSound.checked,
+    screenshotAlsoFile: alsoFile.checked,
     screenshotStamp: stamp.value,
     screenshotStampSource: stampSource.value,
     // 배포 빌드에는 칸이 없으므로 저장된 값을 그대로 둔다
@@ -441,6 +445,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       content: [
         el('h3', {}, '동작 설정'),
         row('스크린샷 버튼', shotSwap.node),
+        row('파일로도 저장', switchLabel(alsoFile), hint('클립보드에 복사할 때 같은 이미지를 파일로도 저장')),
         row('셔터음', switchLabel(shotSound)),
         el('h3', {}, '저장 설정'),
         row('캡쳐 시각 넣기', stamp.node),
@@ -450,6 +455,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         row('미리보기', shotName.preview),
       ],
       reset() {
+        alsoFile.checked = DEFAULTS.screenshotAlsoFile;
         shotSwap.value = DEFAULTS.screenshotButtonSwap;
         shotFormat.value = DEFAULTS.screenshotFormat;
         refreshShotFormat();

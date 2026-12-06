@@ -29,6 +29,7 @@ const MARGIN = 10; // 영상 가장자리와의 여백
 const FLASH_MS = 1200; // 스크린샷 결과(체크·X)를 버튼에 보여 주는 시간
 const NOTICE_MS = 1600; // 영상 구석 알림을 보여 주는 시간
 const NOTICE_GAP = 6; // 영상 구석 알림과 버튼 줄 자리 사이
+const SHOT_FORMAT_LABELS = { png: 'PNG', jpg: 'JPG', webp: 'WebP' }; // 스크린샷 버튼 안내에 쓰는 파일 유형 이름
 // 버튼 줄을 아직 그린 적 없을 때 자리 계산에 쓰는 크기 (가로 줄, 세로 줄)
 const BAR_SIZE = { w: 190, h: 32 };
 const BAR_SIZE_V = { w: 34, h: 180 };
@@ -139,7 +140,7 @@ export class Overlay {
       e.preventDefault(); // 브라우저 메뉴를 띄우지 않는다
       if (!this.saveBtn.disabled) onSave({ edit: !swap() });
     });
-    // 스크린샷 버튼: 클릭은 클립보드, 오른쪽 클릭은 PNG 파일 (설정 screenshotButtonSwap이면 서로 바꿈)
+    // 스크린샷 버튼: 클릭은 클립보드(screenshotAlsoFile이면 파일도), 오른쪽 클릭은 파일 (설정 screenshotButtonSwap이면 서로 바꿈)
     // 클립보드 쓰기는 사용자 동작 직후여야 하므로 onScreenshot은 기다림 없이 바로 부른다. 결과는 버튼 모양으로 알린다
     const shot = async (right) => {
       if (!this.video) return;
@@ -577,9 +578,11 @@ export class Overlay {
     this.saveBtn.ariaLabel = this.saveBtn.title;
     const shotOk = video.readyState >= 2 && video.videoWidth > 0 && b.state !== 'unavailable';
     this.shotBtn.disabled = !shotOk;
-    const [shotClick, shotRight] = cfg.screenshotButtonSwap ? ['PNG 파일로 저장', '클립보드에 복사'] : ['클립보드에 복사', 'PNG 파일로 저장'];
+    const toFile = `${SHOT_FORMAT_LABELS[cfg.screenshotFormat] ?? 'PNG'} 파일로 저장`;
+    const toClip = cfg.screenshotAlsoFile ? `클립보드에 복사 + ${toFile}` : '클립보드에 복사';
+    const [shotClick, shotRight] = cfg.screenshotButtonSwap ? [toFile, toClip] : [toClip, toFile];
     this.shotBtn.title = shotOk
-      ? `스크린샷: ${shotClick} (원본 해상도)\n오른쪽 클릭: ${shotRight}${sfhk ? `\n${sfhk}: PNG 파일로 저장` : ''}${shk ? `\n${shk}: 클립보드에 복사` : ''}`
+      ? `스크린샷: ${shotClick} (원본 해상도)\n오른쪽 클릭: ${shotRight}${sfhk ? `\n${sfhk}: ${toFile}` : ''}${shk ? `\n${shk}: ${toClip}` : ''}`
       : '스크린샷을 찍을 수 없음';
     this.shotBtn.ariaLabel = this.shotBtn.title;
 

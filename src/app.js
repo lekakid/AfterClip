@@ -1,5 +1,5 @@
 import { downloadFile } from './output/download.js';
-import { createShots, SHOT_COPIED } from './app/shot.js';
+import { createShots } from './app/shot.js';
 import { createSaver } from './app/save.js';
 import { createSettingsFlow } from './app/settings-flow.js';
 import { Overlay } from './ui/overlay.js';
@@ -104,7 +104,7 @@ export function createApp({
   overlay.setRevealOnly(!config.showOverlay);
   overlay.setGripHidden(!config.showGrip);
   overlay.setEnabled(!passive);
-  const { screenshot, hotkeyShot, shotFeedback, frameShot, capturePng } = createShots({ manager, getConfig, overlay, download, remoteCopy });
+  const { screenshot, hotkeyShot, frameShot, capturePng, copiedByOther, copiedByOtherText } = createShots({ manager, getConfig, overlay, download, remoteCopy });
   const saver = createSaver({ manager, version, getConfig, overlay, download, copyText, onSaved, delegate, remoteEditor });
   const { save, frameEditorAnswer, openFrameEditor } = saver;
   const { showSettings, settingsFullscreenExit } = createSettingsFlow({ getConfig, applyConfig, saveConfig, loadSiteModes, saveSiteModes, loadCustomSites, saveCustomSites, remoteSettings, settingsInFrame });
@@ -220,10 +220,10 @@ ${host}`);
      */
     remoteShot({ compressed = true } = {}) {
       if (isEditorOpen()) return null;
-      if (pointer.onTarget()) return { png: capturePng({ compressed }), copied: () => shotFeedback('clipboard') };
+      if (pointer.onTarget()) return { png: capturePng({ compressed }), copied: copiedByOther };
       const pending = shotHovered?.({ compressed });
       if (!pending) return null;
-      return { png: pending, copied: () => shotCopied?.(pending.frameId) || toast(SHOT_COPIED) };
+      return { png: pending, copied: () => shotCopied?.(pending.frameId) || toast(copiedByOtherText()) };
     },
     /**
      * 다른 탭에서 녹화 저장·편집 창 단축키를 눌렀다: 마우스 아래 녹화 중인 영상을 저장하거나 편집 창을 연다.
@@ -242,7 +242,7 @@ ${host}`);
     screenshot,
     capturePng,
     /** (iframe) 최상위가 이 프레임 영상의 스크린샷을 클립보드에 넣었다 */
-    shotCopied: () => shotFeedback('clipboard'),
+    shotCopied: copiedByOther,
     showSettings,
     settingsFullscreenExit,
     applyConfig,

@@ -10,6 +10,7 @@ import CSS from './editor.css?inline';
  *   소리를 디코딩할 수 없으면 소리 없이 재생한다.
  * - 구간 시작은 키프레임에 맞춘다 (MP4는 키프레임으로 시작해야 하고, 다시 인코딩하지 않는다). 끝은 프레임 단위.
  * - 창 안의 입력은 페이지로 전달하지 않는다 (layer.js isolate).
+ * - 닫기(X 아이콘)는 제목 줄 오른쪽, 저장(💾 구간 저장)은 구간 줄 오른쪽 끝 소리 토글 옆에 있다.
  * - 구간 줄 오른쪽 토글("🎵 소리 포함" ↔ "🎞 영상만")을 켜면 소리 트랙 없이 저장한다 (창을 열 때마다 꺼진 채 시작).
  * - 미리보기 소리 버튼에 마우스를 올리면(키보드 초점도) 위로 볼륨 슬라이더가 뜬다. 버튼은 음소거, 휠은 볼륨.
  * 키: Space 재생/멈춤, ←/→ 한 프레임 (Shift: 1초), I 시작을 여기로, O 끝을 여기로, M 미리보기 소리 켜기/끄기,
@@ -26,21 +27,30 @@ const KEY_GROUPS = [
 ];
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
-/** 시작으로 아이콘: 세로선(경계)으로 들어가는 화살표. flip이면 좌우를 뒤집어 끝으로 (Trusted Types 때문에 innerHTML 없이 만든다) */
-function edgeIcon(flip) {
+/** 16px 선 아이콘 (Trusted Types 때문에 innerHTML 없이 만든다) */
+function lineIcon(paths) {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('viewBox', '0 0 16 16');
   svg.setAttribute('width', '16');
   svg.setAttribute('height', '16');
   svg.setAttribute('aria-hidden', 'true');
-  if (flip) svg.style.transform = 'scaleX(-1)';
-  for (const d of ['M3 2.5v11', 'M13 8H6M8.5 5 5.5 8l3 3']) {
+  for (const d of paths) {
     const path = document.createElementNS(SVG_NS, 'path');
     path.setAttribute('d', d);
     svg.append(path);
   }
   return svg;
 }
+
+/** 시작으로 아이콘: 세로선(경계)으로 들어가는 화살표. flip이면 좌우를 뒤집어 끝으로 */
+function edgeIcon(flip) {
+  const svg = lineIcon(['M3 2.5v11', 'M13 8H6M8.5 5 5.5 8l3 3']);
+  if (flip) svg.style.transform = 'scaleX(-1)';
+  return svg;
+}
+
+// 💾(U+1F4BE) 뒤에 U+FE0F를 붙여 컬러 이모지로 그린다
+const SAVE_ICON = '\u{1F4BE}️';
 
 /** 키 안내 한 묶음: [라벨, 항목들] → 라벨 칸 + 항목 줄 */
 function keyGroup([label, items]) {
@@ -112,14 +122,14 @@ export function openEditor({ clip, onSave, onClose }) {
   const startIn = el('input', { type: 'text', title: '시작 (분:초)', spellcheck: false });
   const endIn = el('input', { type: 'text', title: '끝 (분:초)', spellcheck: false });
   const len = el('span', { className: 'len' });
-  const saveBtn = el('button', { type: 'button', textContent: '구간 저장' });
+  const saveBtn = el('button', { type: 'button', title: '구간 저장 (Enter)', textContent: `${SAVE_ICON} 구간 저장` });
   const hasAudio = clip.audio.length > 0;
   // 소리 빼기 토글: 두 글자를 한 칸에 겹쳐 하나만 보여서 켜고 꺼도 버튼 폭이 바뀌지 않는다 (바탕색도 그대로)
   const withAudioText = el('span', { textContent: '🎵 소리 포함' });
   // 🎞(U+1F39E)는 기본 표시가 글자라 U+FE0F를 붙여야 컬러 이모지로 그려진다
   const videoOnlyText = el('span', { textContent: '\u{1F39E}️ 영상만' });
   const dropBtn = el('button', { className: 'secondary toggle', type: 'button', disabled: !hasAudio }, withAudioText, videoOnlyText);
-  const cancelBtn = el('button', { className: 'secondary', type: 'button', textContent: '닫기' });
+  const cancelBtn = el('button', { className: 'secondary icon close', type: 'button', title: '닫기 (Esc)', ariaLabel: '닫기' }, lineIcon(['M4 4l8 8M12 4l-8 8']));
 
   const player = new ClipPlayer(clip, view, {
     onTime: (t) => {
@@ -206,7 +216,7 @@ export function openEditor({ clip, onSave, onClose }) {
     videoOnlyText.style.visibility = state.dropAudio ? '' : 'hidden';
     dropBtn.title = !hasAudio ? '녹화에 소리가 없음' : state.dropAudio ? '소리 넣어 저장 (A)' : '소리 빼고 저장 (A)';
     saveBtn.disabled = state.saving;
-    saveBtn.textContent = state.saving ? '저장 중…' : '구간 저장';
+    saveBtn.textContent = `${SAVE_ICON} ${state.saving ? '저장 중…' : '구간 저장'}`;
   };
 
   const seek = (t) => {
@@ -340,13 +350,13 @@ export function openEditor({ clip, onSave, onClose }) {
     el('div', { className: 'head' },
       el('h2', { textContent: '녹화 편집' }),
       el('span', { className: 'meta', textContent: `${formatTime(duration)} · ${clip.width}x${clip.height}` }),
-      el('span', { className: 'space' }), cancelBtn, saveBtn),
+      el('span', { className: 'space' }), cancelBtn),
     el('div', { className: 'stage' }, view, msg),
     // 가운데 칸에 재생·소리 버튼, 왼쪽 칸에 시간 (양옆 칸 폭이 같아 버튼이 늘 가운데)
     el('div', { className: 'bar' }, timeText, el('span', { className: 'ctrls' }, playBtn, vol), el('span')),
     track,
     el('div', { className: 'range' },
-      el('label', {}, '시작', startIn), el('label', {}, '끝', endIn), el('span', { className: 'edges' }, toStart, toEnd), len, el('span', { className: 'space' }), dropBtn),
+      el('label', {}, '시작', startIn), el('label', {}, '끝', endIn), el('span', { className: 'edges' }, toStart, toEnd), len, el('span', { className: 'space' }), dropBtn, saveBtn),
     el('div', { className: 'hint' }, ...KEY_GROUPS.flatMap(keyGroup)));
   const back = el('div', { className: 'back', tabIndex: -1 }, box);
   back.addEventListener('keydown', (e) => {

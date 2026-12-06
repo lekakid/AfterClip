@@ -327,7 +327,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         row('스크린샷 버튼', el('label', {}, shotSwap, ' 클릭·오른쪽 클릭 동작 바꾸기'), shotSwapHint),
         row('셔터음', el('label', {}, shotSound, ' 켜기')),
         el('h3', {}, '저장 설정'),
-        row('영상 시각 넣기', stamp),
+        row('캡쳐 시각 넣기', stamp),
         row('파일 유형', shotFormat),
         row('파일 이름', shotName.field, shotName.tokenBar),
         row('미리보기', shotName.preview),

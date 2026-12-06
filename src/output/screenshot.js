@@ -13,13 +13,14 @@ export const shotExt = (type) => Object.keys(SHOT_TYPES).find((k) => SHOT_TYPES[
  * 그리기는 바로 하고 PNG(blob)는 Promise로 돌려준다: 클립보드에 넣을 때 사용자 동작(클릭) 직후
  * clipboard.write를 기다림 없이 불러야 하므로 (ClipboardItem은 Promise<Blob>을 받는다).
  * @param {HTMLVideoElement} video
- * @param {{ raw?: boolean, stamp?: string, format?: string }} [opts] raw: 클립보드용 압축 없는 PNG (rawPng). 아니면 file()
+ * @param {{ raw?: boolean, stamp?: string, stampSource?: string, format?: string }} [opts] raw: 클립보드용 압축 없는 PNG (rawPng). 아니면 file()
  *   format: file()의 유형 (SHOT_TYPES 키). 기본 png (다른 탭에 보낼 것)
- *   stamp: 영상 시각을 찍을 구석 (prefs/defaults.js STAMP_CORNERS). 빈 문자열이면 찍지 않는다
+ *   stamp: 캡쳐 시각을 찍을 구석 (prefs/defaults.js STAMP_CORNERS). 빈 문자열이면 찍지 않는다
+ *   stampSource: 찍을 시각 (STAMP_SOURCES). 'video'는 영상 재생 위치, 'clock'은 지금 날짜·시계 시각, 'clock-time'은 날짜를 뺀 시계 시각
  * @returns {{ width: number, height: number, blob: Promise<Blob>, file: () => Promise<Blob> }}
  *   file: 같은 프레임을 format으로 압축한 이미지 (파일로 저장할 때, 클립보드에 넣지 못해 파일로 대신 저장할 때)
  */
-export function captureFrame(video, { raw = false, stamp = '', format = 'png' } = {}) {
+export function captureFrame(video, { raw = false, stamp = '', stampSource = 'video', format = 'png' } = {}) {
   const w = video.videoWidth;
   const h = video.videoHeight;
   if (!w || !h || video.readyState < 2) throw new Error('아직 표시된 화면이 없음');
@@ -28,15 +29,31 @@ export function captureFrame(video, { raw = false, stamp = '', format = 'png' } 
   canvas.height = h;
   const ctx = canvas.getContext('2d');
   ctx.drawImage(video, 0, 0, w, h);
-  // 라이브(길이가 Infinity)는 재생 위치가 영상 속 시각이 아니므로 찍지 않는다
-  if (stamp && Number.isFinite(video.duration)) drawStamp(ctx, w, h, stampText(video.currentTime), stamp);
+  const mark = stamp ? stampOf(video, stampSource) : null;
+  if (mark) drawStamp(ctx, w, h, mark, stamp);
   let packed = null;
   const file = () => (packed ??= canvasBlob(canvas, SHOT_TYPES[format] ?? SHOT_TYPES.png));
   // 교차 출처 영상을 그린 캔버스는 읽을 수 없다: toBlob·getImageData가 바로 SecurityError를 던진다
   return { width: w, height: h, blob: raw ? rawPng(ctx, w, h) : file(), file };
 }
 
-/** 영상 시각 HH:MM:SS (시는 99를 넘으면 그대로 늘어난다) */
+/**
+ * 찍을 캡쳐 시각 (그림 종류와 글자). 찍지 않으면 null.
+ * 'video': 재생 그림 + 영상 재생 위치 HH:MM:SS. 라이브(길이가 Infinity)는 재생 위치가 영상 속 시각이 아니므로 찍지 않는다.
+ * 'clock': 시계 그림 + 캡쳐한 때의 지역 날짜·시각 YYYY.MM.DD HH:MM:SS (라이브도 찍는다). 'clock-time'은 날짜를 뺀 HH:MM:SS
+ * @returns {{ icon: 'play' | 'clock', text: string } | null}
+ */
+export function stampOf(video, source, now = new Date()) {
+  if (source === 'clock' || source === 'clock-time') {
+    const time = stampText(now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds());
+    if (source === 'clock-time') return { icon: 'clock', text: time };
+    const p = (n) => String(n).padStart(2, '0');
+    return { icon: 'clock', text: `${now.getFullYear()}.${p(now.getMonth() + 1)}.${p(now.getDate())} ${time}` };
+  }
+  return Number.isFinite(video.duration) ? { icon: 'play', text: stampText(video.currentTime) } : null;
+}
+
+/** 시각 HH:MM:SS (시는 99를 넘으면 그대로 늘어난다) */
 export function stampText(seconds) {
   const t = Math.max(0, Math.floor(seconds || 0));
   const p = (n) => String(n).padStart(2, '0');
@@ -47,17 +64,21 @@ const STAMP_SIZE = 0.035; // 글자 크기: 프레임 짧은 변에 대한 비�
 const STAMP_MARGIN = 1; // 프레임 가장자리와의 여백: 글자 크기에 대한 비율
 
 /**
- * 프레임 구석에 영상 시각을 그린다: 흰 글자 + 검은 그림자 (밝은·흰 화면에서도 읽히게 그림자를 두 번 겹친다).
+ * 프레임 구석에 캡쳐 시각을 그린다: 그림(재생 삼각형·시계) + 글자, 흰색 + 검은 그림자
+ * (밝은·흰 화면에서도 읽히게 그림자를 두 번 겹친다). 그림은 글꼴에 따라 달라지지 않게 직접 그린다.
  * 캔버스라 ui/theme.css 변수를 쓸 수 없어 글꼴은 system-ui로 정한다.
+ * @param {{ icon: 'play' | 'clock', text: string }} mark stampOf
  * @param {string} corner 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
  */
-function drawStamp(ctx, w, h, text, corner) {
+function drawStamp(ctx, w, h, { icon, text }, corner) {
   const size = Math.max(12, Math.round(Math.min(w, h) * STAMP_SIZE));
   const margin = Math.round(size * STAMP_MARGIN);
   ctx.save();
   ctx.font = `600 ${size}px system-ui, sans-serif`;
   ctx.textBaseline = 'alphabetic';
-  const width = ctx.measureText(text).width;
+  const iconWidth = icon === 'clock' ? size * 0.76 : size * 0.68;
+  const gap = size * 0.3;
+  const width = iconWidth + gap + ctx.measureText(text).width;
   const ascent = size * 0.74; // 숫자 높이 (글꼴마다 조금 달라 글자 크기 비율로 잡는다)
   const descent = size * 0.22;
   const x = corner.endsWith('right') ? w - margin - width : margin;
@@ -66,8 +87,34 @@ function drawStamp(ctx, w, h, text, corner) {
   ctx.shadowBlur = size * 0.25;
   ctx.shadowOffsetY = size * 0.05;
   ctx.fillStyle = '#fff';
-  ctx.fillText(text, x, y);
-  ctx.fillText(text, x, y);
+  ctx.strokeStyle = '#fff';
+  // 그림은 숫자 높이(기준선 위 0.78) 안에 가운데로
+  const mid = y - size * 0.39;
+  for (let i = 0; i < 2; i++) {
+    if (icon === 'clock') {
+      const r = size * 0.38;
+      const cx = x + r;
+      ctx.lineWidth = size * 0.09;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.arc(cx, mid, r, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, mid - r * 0.6);
+      ctx.lineTo(cx, mid);
+      ctx.lineTo(cx + r * 0.45, mid + r * 0.2);
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.moveTo(x, mid - size * 0.39);
+      ctx.lineTo(x + size * 0.68, mid);
+      ctx.lineTo(x, mid + size * 0.39);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.fillText(text, x + iconWidth + gap, y);
+  }
   ctx.restore();
 }
 

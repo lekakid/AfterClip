@@ -14,14 +14,14 @@ export const NAME_TOKEN_HINTS = {
   사이트: '사이트 이름',
   날짜: '저장한 날짜',
   시각: '저장한 시각',
-  길이: '저장한 길이(초)',
-  '영상 시각': '영상의 재생 위치',
+  '영상 길이': '저장한 영상의 길이(초)',
+  '캡쳐 시각': '캡쳐한 영상의 재생 위치',
 };
 
 /** 녹화·스크린샷 파일 이름에 넣을 수 있는 항목 (설정 창 단추 순서) */
 export const NAME_TOKENS = {
-  record: ['제목', '사이트', '날짜', '시각', '길이'],
-  screenshot: ['제목', '사이트', '날짜', '시각', '영상 시각'],
+  record: ['제목', '사이트', '날짜', '시각', '영상 길이'],
+  screenshot: ['제목', '사이트', '날짜', '시각', '캡쳐 시각'],
 };
 
 const MAX_LENGTH = 120;
@@ -47,10 +47,10 @@ export function parseFileName(template) {
 /** 조각을 틀 글자로 */
 export const joinFileName = (parts) => parts.map((p) => (typeof p === 'string' ? p : `<${p.token}>`)).join('');
 
-/** 저장된 틀 보정: 문자열이 아니거나 비었으면 기본 틀. 너무 길면 자른다 */
+/** 저장된 틀 보정: 문자열이 아니거나 비었으면 기본 틀. 예전 항목 이름 '<영상 시각>'·'<길이>'는 '<캡쳐 시각>'·'<영상 길이>'로. 너무 길면 자른다 */
 export function normalizeFileName(value) {
   if (typeof value !== 'string' || !value.trim()) return DEFAULT_FILE_NAME;
-  return value.replace(/[\r\n]+/g, ' ').slice(0, MAX_TEMPLATE_LENGTH);
+  return value.replace(/[\r\n]+/g, ' ').replaceAll('<영상 시각>', '<캡쳐 시각>').replaceAll('<길이>', '<영상 길이>').slice(0, MAX_TEMPLATE_LENGTH);
 }
 
 /**
@@ -124,8 +124,8 @@ export function fileNameValues({ title = '', host: rawHost = '', pageHost = '', 
     사이트: host ? (siteOf(host)?.name ?? host) : '',
     날짜: `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`,
     시각: `${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`,
-    길이: Number.isFinite(durationSec) ? `${Math.round(durationSec)}초` : '',
-    '영상 시각': Number.isFinite(pos) ? stampText(pos).replaceAll(':', '-') : '',
+    '영상 길이': Number.isFinite(durationSec) ? `${Math.round(durationSec)}초` : '',
+    '캡쳐 시각': Number.isFinite(pos) ? stampText(pos).replaceAll(':', '-') : '',
   };
 }
 

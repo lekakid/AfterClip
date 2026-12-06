@@ -158,7 +158,7 @@ export function createSaver({ manager, version, getConfig, overlay, download, co
    */
   async function reportSave(result, { inspect = false } = {}) {
     const { info } = result;
-    const summary = `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioDropped ? ' (소리 뺌)' : ''}${info.audioNote ? `\n⚠ ${info.audioNote}` : ''}`;
+    const summary = `저장: ${info.durationSec}초, ${info.mp4MB}MB${info.audioDropped ? ' (소리 뺌)' : ''}${info.audioNote ? `\n⚠️ ${info.audioNote}` : ''}`;
     // 디버그 모드(디버그 빌드에만 있음)가 아니면 MP4를 다시 읽지 않고 짧게 알린다.
     // onSaved가 있는 시험 페이지(개발 서버 = 디버그 빌드)는 분석 결과가 필요하다
     if (__DEBUG_BUILD__ && (getConfig().debug || onSaved || inspect)) return debugReport(result, summary);

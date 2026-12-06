@@ -23,7 +23,7 @@ function clipboardAllowed() {
  * 클립보드는 늘 PNG, 파일은 설정 screenshotFormat (PNG·JPG·WebP).
  * @param {object} ctx
  * @param {import('../record/manager.js').ReplayManager} ctx.manager
- * @param {() => object} ctx.getConfig 지금 설정 (screenshotSound, screenshotStamp, screenshotFormat, screenshotFileName)
+ * @param {() => object} ctx.getConfig 지금 설정 (screenshotSound, screenshotStamp, screenshotStampSource, screenshotFormat, screenshotFileName)
  * @param {import('../ui/overlay.js').Overlay} ctx.overlay 단축키 스크린샷 결과를 버튼 줄·영상 구석에 보여 준다
  * @param {(data: ArrayBuffer, name: string) => void} ctx.download 이미지 파일 내려받기
  * @param {(blob: Blob | Promise<Blob>) => Promise<void> | null} [ctx.remoteCopy] (iframe) 권한 정책에 막혀 클립보드에
@@ -38,7 +38,8 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
     if (!video) throw new Error('영상이 없음');
     const reason = manager.failed.get(video);
     if (reason) throw new Error(`이 영상은 녹화할 수 없음 - ${reason}`);
-    const shot = captureFrame(video, { raw, format, stamp: getConfig().screenshotStamp });
+    const { screenshotStamp: stamp, screenshotStampSource: stampSource } = getConfig();
+    const shot = captureFrame(video, { raw, format, stamp, stampSource });
     return Object.assign(shot, placeOf(video));
   }
 

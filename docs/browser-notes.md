@@ -47,6 +47,7 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 - **`alert()`는 메인 스레드를 막아 녹화를 끊는다.** 알림은 `ui/toast.js`를 쓴다.
 - **전체 화면 중에는 레이어(Shadow DOM 호스트)를 전체 화면 요소의 자식으로 추가해야 보이고 눌린다.** `<video>`·`<iframe>` 자체가 전체 화면이면 그 안의 자식은 그려지지 않고, Shadow DOM 안 요소가 전체 화면이면 `document.fullscreenElement`는 바깥 호스트라 열린 `shadowRoot.fullscreenElement`를 따라 내려가야 한다 (`ui/layer.js`). 전체 화면 요소 밖에서 popover로 띄운 레이어는 보이기는 해도 Firefox에서는 클릭이 전체 화면 요소로 간다 → 설정 창은 전체 화면 iframe에 넘기거나 전체 화면을 빠져나와 연다 (Firefox·Chrome 실제 전체 화면 7가지 경우 확인)
 - **YouTube는 시청 페이지에서 영상이 끝나면 `<video>`를 위로 옮겨(y=-721~68) 아래 끝만 화면 맨 위 머리말 줄 뒤에 걸쳐 둔다.** 영상 전체 크기로 마우스 위치를 판정하면 머리말 줄 위에서 버튼 줄이 화면 맨 위에 뜨므로 화면에 보이는 부분만 본다 (`ui/pointer.js` `visibleRect`)
+- **`visibility`에 transition을 걸면 부모에서 물려받은 값이 바뀔 때도 그 시간만큼 늦게 바뀐다.** 숨긴 탭(`visibility: hidden`) 안의 펼친 상자(`visibility: inherit` + `transition: visibility .2s`)가 탭을 바꾼 뒤 0.2초 보였다 → 접을 때만 `visibility 0s .2s`(다 접힌 뒤 숨김)로 늦추고 펼친 상태는 지연 0 (`ui/settings.css` `.collapse`)
 - **YouTube는 Trusted Types를 써서 `innerHTML` 대입이 막힌다.** DOM은 `createElement`로 만든다.
 - **Firefox는 `<html>` 바로 아래(`<body>` 밖)에 붙은 contenteditable에 글자를 넣지 못한다.** 초점과 커서는 들어가고 `beforeinput`도 오지만 `input` 없이 선택 영역이 `<body>` 맨 앞으로 빠진다 (Chrome은 됨). Shadow DOM·popover·`contenteditable=false` 조각·호스트의 키 이벤트 `stopPropagation`은 상관없다 → contenteditable이 있는 설정 창 층은 `<body>`에 붙인다 (`ui/layer.js` `inBody`)
 - **YouTube는 페이지 CSP 때문에 blob URL로 AudioWorklet 모듈을 불러올 수 없다.** Worker도 같다: `new Worker(blob URL)`은 Trusted Types에 막히고, 정책을 만들어 넘겨도 `script-src` 허용 목록에 `blob:`·`data:`가 없어 불러오지 못한다 (Tampermonkey CSP 설정 "자동").

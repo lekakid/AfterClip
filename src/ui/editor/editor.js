@@ -116,7 +116,8 @@ export function openEditor({ clip, onSave, onClose }) {
   const hasAudio = clip.audio.length > 0;
   // 소리 빼기 토글: 두 글자를 한 칸에 겹쳐 하나만 보여서 켜고 꺼도 버튼 폭이 바뀌지 않는다 (바탕색도 그대로)
   const withAudioText = el('span', { textContent: '🎵 소리 포함' });
-  const videoOnlyText = el('span', { textContent: '🎞 영상만' });
+  // 🎞(U+1F39E)는 기본 표시가 글자라 U+FE0F를 붙여야 컬러 이모지로 그려진다
+  const videoOnlyText = el('span', { textContent: '\u{1F39E}️ 영상만' });
   const dropBtn = el('button', { className: 'secondary toggle', type: 'button', disabled: !hasAudio }, withAudioText, videoOnlyText);
   const cancelBtn = el('button', { className: 'secondary', type: 'button', textContent: '닫기' });
 

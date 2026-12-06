@@ -89,7 +89,7 @@ h3 .hint { font-weight: 400; }
 .cm-swap:hover { color: var(--ac-text-strong); border-color: var(--ac-accent); }
 .cm-swap:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: 1px; }
 .cm-swap svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
-svg.mouse { width: 12px; height: 16.5px; flex: none; }
+svg.mouse { width: 14px; height: 19.25px; flex: none; }
 svg.mouse .body { fill: none; stroke: currentColor; stroke-width: 1.5; }
 svg.mouse .pressed { fill: var(--ac-accent); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -291,7 +291,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         addRow,
         addHint,
         note('수동: 시작 버튼을 눌러야 녹화합니다.\n'
-          + '자동: 재생하면 바로 녹화합니다 (페이지를 새로 불러온 뒤부터).\n'
+          + '자동: 재생하면 바로 녹화합니다.\n'
           + '사용 안 함: 녹화·버튼·단축키가 동작하지 않습니다.'),
       ],
       reset() {

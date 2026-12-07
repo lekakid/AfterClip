@@ -1,7 +1,7 @@
 # AfterClip 작업 안내
 
 페이지의 `<video>`를 녹화해 링 버퍼에 담아 두고, 요청하면 최근 N초를 MP4로 저장하는 유저스크립트. 저장 버튼은 편집 창(미리보기, 구간을 골라 저장)을 연다. 사이트별로 수동(시작 버튼으로 녹화, 기본)·자동(재생하면 바로 녹화)·사용 안 함을 고른다.
-순수 JS(UI 라이브러리 없음), Vite + vite-plugin-monkey, MP4 먹싱은 Mediabunny. 사용자 안내는 [README.md](README.md).
+순수 JS(UI 라이브러리 없음), Vite + vite-plugin-monkey, MP4 먹싱은 Mediabunny, 연사 ZIP은 client-zip. 사용자 안내는 [README.md](README.md).
 
 ## 문서
 
@@ -19,7 +19,7 @@
 ## 규칙
 
 - 응답, 코드 주석, 화면 문구, 커밋 메시지, 문서는 한국어로 쓴다.
-- UI 라이브러리는 쓰지 않는다. 외부 의존성은 Mediabunny만 쓴다 (추가하려면 먼저 묻는다). 개발 도구(`devDependencies`)는 Vite·vite-plugin-monkey와 시험용 `puppeteer-core`.
+- UI 라이브러리는 쓰지 않는다. 외부 의존성은 Mediabunny와 client-zip(연사 ZIP)만 쓴다 (추가하려면 먼저 묻는다). 개발 도구(`devDependencies`)는 Vite·vite-plugin-monkey와 시험용 `puppeteer-core`.
 - 기능을 고친 뒤에는 `test/replay.html`로 재현·검증하고, 수치(길이, 빈 구간, 삐 소리 간격)로 확인한다 ([docs/testing.md](docs/testing.md)).
 - **Claude 앱(데스크톱)의 브라우저 창에서는 시험하지 않는다.** 시험은 모두 설치된 Chrome·Firefox를 `puppeteer-core`로 띄워 직접 잰다. 사용자에게 수치를 부탁하지 않는다.
 - 푸시는 요청받았을 때만 한다. 커밋은 `develop`·`main`에서는 요청받았을 때만 하고, **워크트리의 기능 브랜치에서는 요청이 없어도 작업 단위마다 커밋한다** (커밋하지 않은 워크트리 변경은 사용자에게 보이지 않는다).
@@ -53,6 +53,7 @@
   - 코드에서는 `__DEBUG_BUILD__`(vite.config.js `define`)로 나눈다. 개발 서버(시험 페이지)와 디버그 빌드는 `true`, 배포 빌드는 `false`라 그 분기 코드가 빠진다.
   - 디버그 빌드에만 있는 것: 설정 창 "디버그 모드"(저장 뒤 MP4 재분석·진단 로그 복사), `diagnose.js`(Mediabunny 읽기 기능), 저장 정보의 패킷 분석(`snapshot`). 스크린샷 PNG(ArrayBuffer)는 배포 빌드만 iframe에서 최상위로 transfer한다 (MP4는 Blob이라 두 빌드 모두 복사 없이 보냄).
 - 배포: `main`에 푸시하면 GitHub Actions(`.github/workflows/release.yml`, pnpm 버전은 `packageManager`를 따름)가 배포 빌드를 만들어 release `v버전`으로 올린다 (`AfterClip.user.js`·`.meta.js`). 그 버전의 release가 이미 있으면 건너뛰므로, 배포하려면 `package.json` 버전을 올려 푸시한다. Actions에서 빌드할 때만 `@updateURL`(`.meta.js`)·`@downloadURL`이 `https://github.com/<저장소>/releases/latest/download/…`로 들어가고, 로컬·디버그 빌드에는 없다.
+- develop pre-release: `develop`에 푸시하면(그리고 main의 Release 워크플로가 끝나면) `.github/workflows/prerelease.yml`이 배포 빌드를 pre-release `develop-latest`로 지우고 다시 올린다. 버전은 `package.json 버전.실행 번호`, 업데이트 주소는 `releases/download/develop-latest/…`, 설명 끝에 `(develop 빌드)`. release 목록은 태그 커밋 시각 순이라, 태그는 develop 내용 그대로인 지금 시각 커밋(브랜치에 없음)에 붙여 늘 맨 위에 둔다. `workflow_run` 트리거는 이 파일이 `main`에 있어야 동작한다.
 - 콘솔의 `[AfterClip] 버전 …` 줄과 상태·저장 로그의 `version`으로 어느 빌드가 돌고 있는지 확인한다.
 
 ## 구조
@@ -61,7 +62,7 @@
 src/
   main.js              진입점, 프레임·사이트별 시작
   app.js               사용자 기능 연결 (createApp)
-  app/                 shot 스크린샷 · save 저장·편집 창 · settings-flow 설정 창
+  app/                 shot 스크린샷 · burst 연사 · save 저장·편집 창 · settings-flow 설정 창
   prefs/               sites 사이트 목록·동작 · defaults 기본값 · config GM 저장소
   link/                frames iframe ↔ 최상위 · tabs 다른 탭
   record/              manager 녹화 관리 · replay-session 세션 · ring-buffer · detector
@@ -69,7 +70,7 @@ src/
   encode/              H.264·AAC/Opus 인코더
   mux/                 mp4 먹싱 · pack 저장 정보
   output/              download · file-name 파일 이름 틀 · screenshot PNG · diagnose 진단
-  ui/                  layer · toast · hotkey · pointer · overlay · settings · file-name-field · shutter
+  ui/                  layer · toast · hotkey · pointer · overlay · settings · file-name-field · shutter · burst 연사 고르는 창
   ui/editor/           editor 편집 창 · preview 영상 · preview-audio 소리
 test/                  replay.html · frame.html · blank.html · embed.html
 tools/                 dev-test.mjs 시험 서버 · browser/ 시험 브라우저 도구

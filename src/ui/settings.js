@@ -1,8 +1,9 @@
-import { DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, SHOT_FORMATS, STAMP_CORNERS, STAMP_SOURCES, autoBitrate } from '../prefs/defaults.js';
+import { BURST_SHUTTERS, DEFAULTS, MAX_BUFFER_SECONDS, MIN_BUFFER_SECONDS, SHORT_SIDES, SHOT_FORMATS, STAMP_CORNERS, STAMP_SOURCES, autoBitrate } from '../prefs/defaults.js';
 import { createLayer, el } from './layer.js';
 import { hotkeyFromEvent, hotkeyLabel } from './hotkey.js';
 import { REVEAL_KEY } from './overlay.js';
 import { fileNameField } from './file-name-field.js';
+import { primeShutter } from './shutter.js';
 import { NAME_TOKENS } from '../output/file-name.js';
 import { DEFAULT_SITE_MODE, SITES, SITE_MODES, SITE_MODE_LABELS, hostPattern, normalizeCustomSites, normalizeSiteModes, siteCovering, siteOf } from '../prefs/sites.js';
 import CSS from './settings.css?inline';
@@ -14,6 +15,7 @@ import CSS from './settings.css?inline';
 const sideLabel = (s) => `${s}p`;
 const STAMP_LABELS = { '': '넣지 않음', 'top-left': '왼쪽 위', 'top-right': '오른쪽 위', 'bottom-left': '왼쪽 아래', 'bottom-right': '오른쪽 아래' };
 const STAMP_SOURCE_LABELS = { video: '영상 재생 시각', clock: '캡쳐한 시각', 'clock-time': '캡쳐한 시각 (날짜 제외)' };
+const BURST_SHUTTER_LABELS = { every: '매 장마다', first: '처음 한 번만', off: '내지 않음' };
 const FORMAT_LABELS = { png: 'PNG', jpg: 'JPG', webp: 'WebP' };
 const mbps = (bps) => `${+(bps / 1e6).toFixed(1)}Mbps`;
 
@@ -22,7 +24,7 @@ let open = null; // 이미 열린 창이 있으면 다시 열지 않는다
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** 마우스 그림. side('left' | 'right') 버튼을 칠한다. Trusted Types 때문에 innerHTML 없이 만든다 */
-function mouseIcon(side) {
+export function mouseIcon(side) {
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('class', 'mouse');
   svg.setAttribute('viewBox', '0 0 16 22');
@@ -119,10 +121,19 @@ function collapsible(content, className = '') {
 }
 
 /**
- * 캡쳐 시각 위치 고르기: 켜고 끄는 스위치 + 영상 틀. 틀의 4분의 1 칸이 각각 그 구석을 고르는 단추이고,
- * 구석마다 카메라 화면 같은 ㄱ자 표시를 둔다 (고른 구석은 굵고 강조색). 고른 구석에 기준(source())에 맞는 시각을 미리 찍는다.
- * 틀은 켰을 때만 펼쳐 보이고(collapsible), 다시 켜면 마지막으로 고른 구석(처음이면 오른쪽 아래)으로 돌아간다.
- * value는 '' 또는 STAMP_CORNERS 중 하나. 사용자가 바꾸면 onChange를 부른다 (value를 코드로 바꾸면 부르지 않음)
+ * 하위 옵션 묶음: 부모 줄과 그 아래 접히는 하위 줄(fold)을 한 상자에 담는다. on(true)이면 상자 바탕·테두리가 보이고
+ * 하위 줄 위에 점선이 그어진다 (settings.css .group). 펼치고 접는 것은 fold.open으로 따로 한다
+ */
+function optionGroup(parentRow, fold) {
+  const node = el('div', { className: 'group' }, parentRow, fold.node);
+  return { node, on: (on) => node.classList.toggle('on', on) };
+}
+
+/**
+ * 캡쳐 시각 넣기: 켜고 끄는 스위치(toggle, "캡쳐 시각 넣기" 줄)와 위치를 고르는 영상 틀(picker, 하위 줄 "캡쳐 시각 위치")을 따로 돌려준다.
+ * 틀의 4분의 1 칸이 각각 그 구석을 고르는 단추이고, 구석마다 카메라 화면 같은 ㄱ자 표시를 둔다 (고른 구석은 굵고 강조색).
+ * 고른 구석에 기준(source())에 맞는 시각을 미리 찍는다. 다시 켜면 마지막으로 고른 구석(처음이면 오른쪽 아래)으로 돌아간다.
+ * 틀을 접고 펼치는 것은 하위 줄 묶음이 한다. value는 '' 또는 STAMP_CORNERS 중 하나. 사용자가 바꾸면 onChange를 부른다 (value를 코드로 바꾸면 부르지 않음)
  */
 function stampPicker(initial, source, onChange) {
   let value = '';
@@ -133,12 +144,10 @@ function stampPicker(initial, source, onChange) {
     el('span', { className: 'stamp' })));
   const frame = el('div', { className: 'frame' }, el('span', { className: 'play' }), ...quads);
   const where = el('span', { className: 'where' });
-  const fold = collapsible(el('div', { className: 'frame-wrap' }, frame, where));
-  const node = el('div', { className: 'corner-pick' }, toggle, fold.node);
+  const picker = el('div', { className: 'corner-pick' }, frame, where);
   const paint = () => {
     toggle.ariaChecked = String(!!value);
     state.textContent = value ? '켜짐' : '꺼짐';
-    fold.open(!!value);
     where.textContent = value ? STAMP_LABELS[value] : '';
     const text = STAMP_SAMPLES[source()] ?? '';
     for (const q of quads) {
@@ -159,7 +168,7 @@ function stampPicker(initial, source, onChange) {
   toggle.addEventListener('click', () => pick(value ? '' : last));
   for (const q of quads) q.addEventListener('click', () => pick(q.dataset.corner));
   set(initial);
-  return { node, paint, get value() { return value; }, set value(v) { set(v); } };
+  return { toggle, picker, paint, get value() { return value; }, set value(v) { set(v); } };
 }
 
 /** 이 프레임에 설정 창이 떠 있는지 (떠 있는 동안 영상 위 버튼을 띄우지 않는다) */
@@ -174,6 +183,35 @@ export const settingsDraft = () => open?.draft() ?? null;
 /** 떠 있는 창을 저장하지 않고 닫는다 */
 export const closeSettings = () => open?.close();
 
+/**
+ * 셔터음 크기 슬라이더 (0~100, 5 단위). 옆에 크기 글자(0이면 "꺼짐")를 보이고, 놓으면(change) 고른 크기로 셔터음을 들려준다.
+ * 채운 부분은 --fill(0~100%)로 그린다. value를 코드로 바꿔도 글자와 채움이 맞는다.
+ */
+function volumeSlider(initial) {
+  const input = el('input', { type: 'range', min: 0, max: 100, step: 5, value: initial, 'aria-label': '셔터음 크기' });
+  const label = el('span', { className: 'vol-value' });
+  const paint = () => {
+    const v = Number(input.value);
+    label.textContent = v ? `${v}%` : '꺼짐';
+    input.style.setProperty('--fill', `${v}%`);
+    input.setAttribute('aria-valuetext', label.textContent);
+  };
+  input.addEventListener('input', paint);
+  input.addEventListener('change', () => {
+    const v = Number(input.value);
+    if (v > 0) primeShutter(v).play();
+  });
+  paint();
+  return {
+    node: el('div', { className: 'volume' }, input, label),
+    get value() { return Number(input.value); },
+    set value(v) {
+      input.value = v;
+      paint();
+    },
+  };
+}
+
 /** 다른 프레임에서 받은 초안을 믿을 수 있는 모양으로: 설정 항목은 기본값과 같은 형식인 것만, 탭은 범위 안만 */
 function cleanDraft(draft) {
   if (!draft || typeof draft !== 'object') return null;
@@ -182,6 +220,7 @@ function cleanDraft(draft) {
     if (Object.hasOwn(DEFAULTS, k) && typeof v === typeof DEFAULTS[k]) values[k] = v;
   }
   if (!SHORT_SIDES.includes(values.outputShortSide)) delete values.outputShortSide;
+  if ('burstShutter' in values && !BURST_SHUTTERS.includes(values.burstShutter)) delete values.burstShutter;
   if ('screenshotFormat' in values && !SHOT_FORMATS.includes(values.screenshotFormat)) delete values.screenshotFormat;
   if ('screenshotStamp' in values && values.screenshotStamp !== '' && !STAMP_CORNERS.includes(values.screenshotStamp)) delete values.screenshotStamp;
   if ('screenshotStampSource' in values && !STAMP_SOURCES.includes(values.screenshotStampSource)) delete values.screenshotStampSource;
@@ -226,14 +265,27 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
   const overlay = el('input', { type: 'checkbox', role: 'switch', checked: config.showOverlay });
   const grip = el('input', { type: 'checkbox', role: 'switch', checked: config.showGrip });
-  const shotSound = el('input', { type: 'checkbox', role: 'switch', checked: config.screenshotSound });
+  const shotVolume = volumeSlider(config.screenshotVolume);
+  const burstSound = el('select', {}, ...BURST_SHUTTERS.map((m) => el('option', { value: m, textContent: BURST_SHUTTER_LABELS[m] })));
+  burstSound.value = config.burstShutter;
+  const alsoFile = el('input', { type: 'checkbox', role: 'switch', checked: config.screenshotAlsoFile });
+  const burstOn = el('input', { type: 'checkbox', role: 'switch', checked: config.burstEnabled });
+  const burstRec = el('input', { type: 'checkbox', role: 'switch', checked: config.burstWhileRecording });
+  // 켰을 때만 보이는 경고: 연사하는 동안 페이지가 바빠 녹화 프레임이 빠질 수 있다 (고르는 창을 처음 띄울 때 0.2초 등, TESTLOG 2026-12-07)
+  const burstRecWarn = collapsible(el('div', { className: 'hint warn', textContent: '⚠️ 녹화 영상이 일부 누락될 수 있습니다.' }), 'burst-warn'); // ⚠(U+26A0)은 기본 표시가 글자라 U+FE0F를 붙여야 컬러 이모지로 그려진다
+  // 켜고 끌 때 부드럽게 펼치고 접는다 (캡쳐 시각 틀과 같은 collapsible)
+  const refreshBurstRec = () => burstRecWarn.open(burstRec.checked);
+  burstRec.addEventListener('change', refreshBurstRec);
+  refreshBurstRec();
   const stampSource = el('select', {}, ...STAMP_SOURCES.map((s) => el('option', { value: s, textContent: STAMP_SOURCE_LABELS[s] })));
   stampSource.value = config.screenshotStampSource;
-  // 넣지 않으면 기준은 고를 필요가 없어 줄째 접는다 (줄은 row를 정의한 뒤에 만든다)
-  let sourceFold = null;
+  // 넣지 않으면 위치·기준은 고를 필요가 없어 하위 줄째 접는다 (줄은 row를 정의한 뒤에 만든다)
+  let stampFold = null;
+  let stampGroup = null;
   const refreshStamp = () => {
     stampSource.disabled = !stamp.value;
-    sourceFold?.open(!!stamp.value);
+    stampFold?.open(!!stamp.value);
+    stampGroup?.on(!!stamp.value);
     stamp.paint();
   };
   const stamp = stampPicker(config.screenshotStamp, () => stampSource.value, refreshStamp);
@@ -242,7 +294,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const debug = el('input', { type: 'checkbox', role: 'switch', checked: config.debug });
   const shotFormat = el('select', {}, ...SHOT_FORMATS.map((f) => el('option', { value: f, textContent: FORMAT_LABELS[f] })));
   shotFormat.value = config.screenshotFormat;
-  const shotSwap = clickSwap('스크린샷 버튼', () => ['클립보드', `${FORMAT_LABELS[shotFormat.value]} 파일`], config.screenshotButtonSwap);
+  // 파일로도 저장을 켜면 복사 칸이 '클립보드 + PNG'가 되어 두 설정이 이어져 보인다
+  const shotSwap = clickSwap('스크린샷 버튼', () => [alsoFile.checked ? `클립보드 + ${FORMAT_LABELS[shotFormat.value]}` : '클립보드', `${FORMAT_LABELS[shotFormat.value]} 파일`], config.screenshotButtonSwap);
   const saveSwap = clickSwap('저장 버튼', () => ['바로 저장', '편집 창'], config.saveButtonSwap);
   // 파일 이름 틀 (녹화·스크린샷 따로)
   const recName = fileNameField({ value: config.recordFileName, tokens: NAME_TOKENS.record, ext: 'mp4', root: layer.root });
@@ -253,6 +306,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     shotName.setExt(shotFormat.value);
   };
   shotFormat.addEventListener('change', refreshShotFormat);
+  alsoFile.addEventListener('change', () => shotSwap.paint());
 
   // 사이트별 동작 (사용 안 함·수동·자동). 이 창을 띄운 페이지의 사이트는 굵게 표시한다.
   // 기본 사이트 뒤에 사용자가 추가한 사이트를 두고, 그것만 지울 수 있다 (저장을 눌러야 반영)
@@ -342,7 +396,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   for (const i of [seconds, side]) i.addEventListener('input', refreshHints);
 
   const row = (label, control, ...hints) => el('div', { className: 'row' }, el('label', {}, ...[label].flat()), control, ...hints);
-  sourceFold = collapsible(row('캡쳐 시각 기준', stampSource), 'source-fold');
+  stampFold = collapsible(el('div', { className: 'sub' }, row('캡쳐 시각 위치', stamp.picker), row('캡쳐 시각 기준', stampSource)));
+  stampGroup = optionGroup(row('캡쳐 시각 넣기', stamp.toggle), stampFold);
   refreshStamp();
   // 바꾸면 녹화를 다시 시작하는 설정: 이름 끝과 그 설명 앞에 같은 표시를 단다
   const mark = () => el('span', { className: 'mark', textContent: '*' });
@@ -371,7 +426,11 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     showOverlay: overlay.checked,
     showGrip: grip.checked,
     screenshotButtonSwap: shotSwap.value,
-    screenshotSound: shotSound.checked,
+    screenshotVolume: shotVolume.value,
+    burstShutter: burstSound.value,
+    screenshotAlsoFile: alsoFile.checked,
+    burstEnabled: burstOn.checked,
+    burstWhileRecording: burstRec.checked,
     screenshotStamp: stamp.value,
     screenshotStampSource: stampSource.value,
     // 배포 빌드에는 칸이 없으므로 저장된 값을 그대로 둔다
@@ -384,6 +443,18 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     onSave(next, collectSites(), customList());
   };
   const hint = (text) => el('div', { className: 'hint', textContent: text });
+  // 연사를 끄면 연사에만 쓰는 줄(녹화 중 연사·연사 셔터음)은 고를 필요가 없어 접는다
+  const burstFold = collapsible(el('div', { className: 'sub' },
+    row('녹화 중 연사', switchLabel(burstRec), hint('녹화 중에도 연사 기능을 사용합니다.'), burstRecWarn.node),
+    row('연사 셔터음', burstSound, hint('연사로 찍을 때 셔터음을 내는 방식')),
+  ));
+  const burstGroup = optionGroup(row('연사', switchLabel(burstOn), hint('스크린샷 버튼이나 파일 저장 단축키를 길게 누르면 연사합니다.')), burstFold);
+  const refreshBurstOn = () => {
+    burstFold.open(burstOn.checked);
+    burstGroup.on(burstOn.checked);
+  };
+  burstOn.addEventListener('change', refreshBurstOn);
+  refreshBurstOn();
   const note = (text) => el('p', { className: 'note', textContent: text });
 
   // 탭: 일반·녹화·스크린샷·단축키. reset은 그 탭 항목만 기본값으로 되돌린다 (저장을 눌러야 반영)
@@ -441,19 +512,26 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       content: [
         el('h3', {}, '동작 설정'),
         row('스크린샷 버튼', shotSwap.node),
-        row('셔터음', switchLabel(shotSound)),
+        row('파일로도 저장', switchLabel(alsoFile), hint('클립보드에 복사할 때 같은 이미지를 파일로도 저장')),
+        row('셔터음 크기', shotVolume.node),
+        burstGroup.node,
         el('h3', {}, '저장 설정'),
-        row('캡쳐 시각 넣기', stamp.node),
-        sourceFold.node,
+        stampGroup.node,
         row('파일 유형', shotFormat),
         row('파일 이름', shotName.field, shotName.tokenBar),
         row('미리보기', shotName.preview),
       ],
       reset() {
+        alsoFile.checked = DEFAULTS.screenshotAlsoFile;
+        burstOn.checked = DEFAULTS.burstEnabled;
+        refreshBurstOn();
+        burstRec.checked = DEFAULTS.burstWhileRecording;
+        refreshBurstRec();
         shotSwap.value = DEFAULTS.screenshotButtonSwap;
         shotFormat.value = DEFAULTS.screenshotFormat;
         refreshShotFormat();
-        shotSound.checked = DEFAULTS.screenshotSound;
+        shotVolume.value = DEFAULTS.screenshotVolume;
+        burstSound.value = DEFAULTS.burstShutter;
         stamp.value = DEFAULTS.screenshotStamp;
         stampSource.value = DEFAULTS.screenshotStampSource;
         refreshStamp();

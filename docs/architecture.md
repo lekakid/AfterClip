@@ -8,7 +8,7 @@
 src/
   main.js              진입점, 프레임·사이트별 시작
   app.js               사용자 기능 연결 (createApp)
-  app/                 shot 스크린샷 · save 저장·편집 창 · settings-flow 설정 창
+  app/                 shot 스크린샷 · burst 연사 · save 저장·편집 창 · settings-flow 설정 창
   prefs/               sites 사이트 목록·동작 · defaults 기본값 · config GM 저장소
   link/                frames iframe ↔ 최상위 · tabs 다른 탭
   record/              manager 녹화 관리 · replay-session 세션 · ring-buffer · detector
@@ -16,7 +16,7 @@ src/
   encode/              H.264·AAC/Opus 인코더
   mux/                 mp4 먹싱 · pack 저장 정보
   output/              download · file-name 파일 이름 틀 · screenshot 스크린샷 이미지 · diagnose 진단
-  ui/                  layer · toast · hotkey · pointer · overlay · settings · file-name-field · shutter
+  ui/                  layer · toast · hotkey · pointer · overlay · settings · file-name-field · shutter · burst 연사 고르는 창
   ui/editor/           editor 편집 창 · preview 영상 · preview-audio 소리
 test/                  replay.html · frame.html · blank.html · embed.html
 tools/                 dev-test.mjs 시험 서버 · browser/ 시험 브라우저 도구
@@ -32,14 +32,23 @@ docs/                  개발 문서
 - `app.js`: 사용자 기능 연결 (GM API는 넘겨받음). 스크린샷·저장·설정 창 흐름은 `app/`의 모듈이 맡고, `createApp`은 공유 상태(설정·버튼 위치·사이트 켜짐)를 들고 버튼·단축키·다른 프레임 요청을 그 흐름에 잇는다.
   - 녹화 시작/중단: 버튼 오른쪽 클릭은 버퍼를 비우고 중단
   - 저장: 저장 버튼 클릭은 바로 저장·오른쪽 클릭은 편집 창 (설정 saveButtonSwap이면 서로 바꿈). 단축키는 녹화 저장(hotkey, 바로 저장)·편집 창(editHotkey) 둘로 나뉜다. 편집 창이 떠 있으면 둘 다 고른 구간 저장이고 다른 단축키는 쉰다
-  - 스크린샷: 버튼 클릭은 클립보드·오른쪽 클릭은 파일 (설정 screenshotButtonSwap이면 서로 바꿈). 클립보드는 늘 PNG, 파일은 설정 screenshotFormat(PNG·JPG·WebP)
-  - 단축키: 마우스가 영상 위일 때만. 시작/중단·녹화 저장·편집 창은 기본 없음(저장·편집 창은 녹화 중일 때만), 스크린샷 파일 Ctrl+S, 스크린샷 클립보드 Ctrl+C(글자를 선택해 두었으면 가로채지 않음). 겹치면 `normalizeConfig`가 HOTKEY_KEYS 순서로 뒤의 것을 끈다
+  - 스크린샷: 버튼 클릭은 클립보드·오른쪽 클릭은 파일 (설정 screenshotButtonSwap이면 서로 바꿈). 클립보드는 늘 PNG, 파일은 설정 screenshotFormat(PNG·JPG·WebP). 설정 screenshotAlsoFile이면 클립보드 복사(버튼·단축키, iframe·다른 탭 영상 포함)가 파일도 저장한다
+  - 단축키: 마우스가 영상 위일 때만. 시작/중단·녹화 저장·편집 창은 기본 없음(저장·편집 창은 녹화 중일 때만), 스크린샷 파일 Ctrl+S(이 프레임 영상 위에서 길게 누르면 연사: 누른 순간 프레임을 잡아 두고 300ms 안에 떼면 그 프레임을 파일로, 더 누르면 `bursts.holdKey`가 연사), 스크린샷 클립보드 Ctrl+C(글자를 선택해 두었으면 가로채지 않음). 겹치면 `normalizeConfig`가 HOTKEY_KEYS 순서로 뒤의 것을 끈다
   - iframe·다른 탭 영상: 저장·편집 창은 그쪽에 명령(`save`, `edit` 플래그)을 넘기고, 스크린샷은 이미지를 받아 이 프레임에서 클립보드에 넣거나 내려받는다 (파일은 압축한 PNG로 받아 이 프레임이 screenshotFormat으로 바꿈: `convertImage`)
   - 예전 설정 saveHotkeyAction 'edit'은 `migrateConfig`(prefs/defaults.js)가 읽을 때 쓰던 저장 단축키를 편집 창 단축키로 옮긴다
 - `app/shot.js`: 스크린샷 흐름 `createShots`
   - 이 프레임 영상 → 클립보드(못 넣으면 파일)·파일, 셔터음
+  - 파일로도 저장(screenshotAlsoFile): 클립보드에 넣은 뒤 같은 프레임을 파일로 내려받고 결과 `'both'`(알림 "클립보드에 복사하고 파일로 저장함"). 파일 저장이 실패해도 복사는 성공으로 두고 오류 알림만 띄운다. 다른 프레임·탭이 넣었다는 알림(`copiedByOther`)은 파일 여부를 실어 오지 않아 설정값(모든 프레임·탭 공통)으로 문구를 고른다
+  - 클립보드용으로 받은 압축 없는 PNG(iframe·다른 탭 영상)를 파일로 저장할 때는 PNG여도 다시 압축한다 (`convertImage`의 `recompress`. 4K면 약 33MB)
   - iframe·다른 탭 영상은 이 프레임이 클립보드 쓰기를 시작하고 PNG를 받아 채움. 권한 정책에 막힌 iframe은 최상위에 맡김
   - 다른 프레임·탭에 보낼 PNG(`capturePng`)
+- `app/burst.js`: 연사 흐름 `createBursts` (찍기는 영상이 있는 프레임. iframe 영상의 고르는 창은 편집 창처럼 최상위에 뜬다: `remotePicker` → `frames.js` `requestBurst`가 bus로 묻고(`burstAsk`/`burstReply`, 최상위 `frameAnswer`: 떠 있으면 busy, iframe이 전체 화면이면 local) 최상위는 답할 때 장 수만큼 빈 칸으로 고르는 창을 먼저 띄우고, iframe은 미리보기 ImageBitmap(넘겨줌)을 압축을 기다리지 않고 순서대로 바로 보내(`burstShot`) 최상위가 칸부터 채우고(`framePut` → 고르는 창 `put`), 원본(압축한 Blob, 복사 없음)은 그 장의 압축이 끝나는 대로 따로 보낸다(`burstBlob`). 최상위의 `shot.blob`은 원본이 오면 풀리는 Promise(못 오면·30초가 지나면 실패)라, 저장은 원본이 늦으면 그때만 기다리고(💾 저장 중…), 복사는 기다리지 않고 원본이 아직 안 온 장이면 바로 실패를 알리며(고르는 창이 장마다 원본 도착을 추적해 `onCopy(i, ready)`로 넘김) 예상 크기는 원본이 온 장부터 셈한다. 받기 끝·요청 번호 정리는 마지막 원본 기준. 압축을 최상위로 옮기지 않은 것은 같은 일과 메모리(4K 30장 약 1GB)를 옮기기만 해서다. 저장·복사는 최상위. 파일 이름의 제목·사이트는 iframe의 것. 최상위가 못 맡으면 iframe 안에 띄운다. iframe·다른 탭 영상은 Ctrl+S 길게 누르기로 그쪽이 연사하고 고르는 창도 그쪽에 뜬다(`holdRemote` → `frames.js` `burstHovered`·`tabs.js` `burstOther` → `remoteBurst`. 다른 탭에서 마우스가 그 탭의 iframe 영상 위면 그 탭 최상위가 다시 iframe에 넘김). 셔터음은 키를 받은 최상위가 연사 간격마다 낸다. 설정 `burstShutter`를 따름)
+  - 설정 `burstEnabled`(기본 켜짐, 스크린샷 탭 "연사")를 끄면 연사하지 않는다: 버튼을 길게 눌러도 뗄 때 보통 클릭(`onBurst`가 null), 파일 저장 키는 누르자마자 한 장을 파일로 저장(알림 없음), 영상 쪽 `remoteBurst`도 시작하지 않는다. 끄면 설정 창에서 녹화 중 연사·연사 셔터음 줄을 접는다
+  - 녹화 중인 영상은 설정 `burstWhileRecording`(기본 꺼짐, 스크린샷 탭 "녹화 중 연사")을 켜야 연사한다. 꺼져 있으면 버튼을 길게 눌러도 알림만 띄우고 뗄 때 보통 클릭, 파일 저장 키는 누르자마자 한 장을 파일로 저장하고 300ms 넘게 누르고 있으면 알림 (`app.js` `burstBlocked`: 이 프레임 영상은 `manager.recording`, iframe·다른 탭 영상은 녹화 중인 영상 위라고 알려 온 `save`. 영상 쪽 `remoteBurst`도 다시 확인)
+  - 스크린샷 버튼을 왼쪽으로 300ms(`BURST_HOLD_MS`) 넘게 누르거나(`overlay.js`) 파일 저장 키를 길게 누르면(`holdKey`, 누른 순간 `shot.js` `grabForFile`로 잡은 프레임은 짧게 뗐을 때 저장) 시작해, 누르는 동안 100ms마다 찍고 3초(30장)에서 멈춘다. 첫 장은 바로, 이후 `setInterval`
+  - `currentTime`이 그대로면(일시정지 등 새 프레임 없음) 그 장은 건너뛴다. 셔터음은 설정 `burstShutter`(스크린샷 탭 "연사 셔터음")를 따라 장마다(기본)·처음 한 장만·내지 않음 (`openBurstShutter(volume, mode)`: AudioContext 하나를 열어 두고 `play()`마다 소리를 냄. `first`면 첫 `play()`만, `off`면 AudioContext를 열지 않음)
+  - 찍는 대로 `captureFrame`의 `file()`로 설정한 파일 유형(screenshotFormat)으로 압축해 두고, 고르는 창용으로 너비 960 미리보기 캔버스만 따로 그려 둔다 (4K 30장을 압축 없이 들면 약 1GB). 캡쳐 시각 도장도 찍을 때 그린다
+  - 저장: 1장은 그 파일(ArrayBuffer, 스크린샷처럼), 2장 이상은 client-zip `downloadZip`으로 압축 없이 묶은 ZIP(Blob). 이름은 스크린샷 파일 이름 틀 + `.zip`, 안의 파일은 틀 뒤에 `_01` 번호. 클립보드는 고른 장을 PNG로 바꿔 넣는다
 - `app/save.js`: 저장 흐름 `createSaver`
   - 바로 저장, 편집 창 (iframe이면 최상위에 사본을 보내 띄우고, 못 맡기면 이 프레임)
   - iframe이 보낸 사본으로 띄우는 최상위 편집 창(`openFrameEditor`)
@@ -60,12 +69,14 @@ docs/                  개발 문서
 ## link/ 프레임·탭 사이
 
 - `frames.js`: iframe 지원
-  - iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장·설정 창 요청. iframe은 시작하자마자 최상위와 연결(키 확인)한다
+  - iframe → 최상위 상태 보고(postMessage), 최상위 → iframe 저장·상태 명령(GM 저장소), iframe → 최상위 파일 저장(확장자는 mp4·png·jpg·webp·zip만)·설정 창 요청. iframe은 시작하자마자 최상위와 연결(키 확인)한다
   - 스크린샷 단축키는 키를 받은 최상위가 클립보드 쓰기를 시작하고 iframe에서 PNG를 받아 채운다 (iframe에는 초점·사용자 활성화가 없음). iframe이 권한 정책(`clipboard-write`)에 막혀 있으면 iframe 버튼·단축키 스크린샷도 PNG를 보내 최상위가 대신 클립보드에 쓴다
+  - 연사 고르는 창도 같은 방식으로 최상위에 띄운다 (`requestBurst`·`canBurst`·`onBurst`, 사진은 이미 압축한 Blob이라 복사 없음)
   - 편집 창은 iframe이 잡은 녹화를 복사해 최상위에 넘기고(iframe은 그 뒤 잡은 녹화를 놓음) 최상위가 미리보기·구간 저장(MP4 묶기·내려받기)을 한 뒤 저장 정보만 iframe에 알린다. iframe이 전체 화면이거나 최상위와 연결되지 않았으면 iframe 안에 띄우고 iframe이 저장
 - `tabs.js`: 초점이 다른 창에 있어도 마우스 아래 영상을 저장·스크린샷 단축키로 다룸
   - 녹화 중이거나 마우스가 영상 위인 탭의 최상위가 GM 저장소 `videoTabs`에 마우스가 녹화 중인 영상 위인지(save)·녹화 대상 영상 위인지(shot)를 올린다 (iframe 포함. 바뀌면 바로, 아니면 2초마다. 6초 넘게 안 쓰면 없는 것으로 봄)
   - 키를 받은 최상위는 마우스가 자기 영상 위가 아니어도 그런 다른 탭이 있으면 단축키를 가로채 `tabCommand`로 넘긴다 (초점이 없는 창도 마우스 이동은 받는다)
+  - 파일 저장 키 길게 누르기: 키를 받은 탭이 300ms 뒤 `burstOther`로 영상 탭에 `burst` start를 보내고, 키를 떼면 stop (놓쳐도 그 탭은 3초에 멈춤). 영상 탭은 셔터음 없이 찍고(사용자 동작이 없어 소리를 못 낼 수 있음), 키를 받은 탭이 100ms마다 셔터음을 낸다 (영상 탭이 건너뛴 장도 소리는 남. 장마다 알림을 주고받지 않아 GM 저장소 쓰기를 늘리지 않음). 마우스가 영상 탭의 iframe 영상 위면 그 탭 최상위가 iframe에 넘긴다. 고르는 창은 영상 탭에 뜬다. 짧게 떼면 보통 파일 스크린샷. 고르는 창이 떠 있는 탭은 `videoTabs`에 영상 위가 아니라고 올린다
   - 스크린샷은 키를 받은 탭이 클립보드 쓰기를 바로 시작하고, 영상 탭이 `tabShot`으로 PNG를 보낸다 (받으면 바로 지움). Chrome은 압축 없는 PNG의 blob URL만 싣고 받는 탭이 `GM_xmlhttpRequest`로 읽는다 (2.5초 안에 못 읽으면 base64로 다시 받음). Firefox는 압축한 PNG를 base64로 싣는다 ([browser-notes.md](browser-notes.md) "탭 사이 blob URL")
 - GM 저장소 변경 알림(`GM_addValueChangeListener`)이 없는 스크립트 관리자에서는 프레임·탭을 잇지 않고 프레임마다 따로 돈다 ([browser-notes.md](browser-notes.md) "탭 사이 blob URL"의 AdGuard)
 
@@ -118,25 +129,37 @@ docs/                  개발 문서
 
 - `layer.js`: Shadow DOM + popover 최상위 레이어 (전체 화면 대응, 입력이 페이지로 새지 않게)
   - 전체 화면이 아니면 `<html>`에 붙인다. 설정 창만 `inBody`로 `<body>`에 붙인다 (파일 이름 칸이 contenteditable인데 Firefox는 `<body>` 밖 contenteditable에 글자를 넣지 못함. popover라 위치는 `<body>` CSS 영향 없음)
-  - 층마다 스타일은 JS 옆의 `.css` 파일(`toast.css`·`overlay.css`·`overlay-notice.css`·`settings.css`·`editor/editor.css`)에 두고 `import CSS from './x.css?inline'`으로 문자열을 받아 `createLayer({ css })`로 Shadow DOM의 `<style>`에 넣는다. `?inline` 없이 가져오면 vite-plugin-monkey가 `GM_addStyle`로 페이지 문서에 넣어 Shadow DOM에는 적용되지 않고 페이지를 건드린다. 빌드(배포·디버그 모두)에서 CSS는 압축된다
+  - 층마다 스타일은 JS 옆의 `.css` 파일(`toast.css`·`overlay.css`·`overlay-notice.css`·`settings.css`·`burst.css`·`editor/editor.css`)에 두고 `import CSS from './x.css?inline'`으로 문자열을 받아 `createLayer({ css })`로 Shadow DOM의 `<style>`에 넣는다. `?inline` 없이 가져오면 vite-plugin-monkey가 `GM_addStyle`로 페이지 문서에 넣어 Shadow DOM에는 적용되지 않고 페이지를 건드린다. 빌드(배포·디버그 모두)에서 CSS는 압축된다
   - 색·글자색·바탕·그림자·모서리·글꼴은 `theme.css`의 `:host` 변수(`--ac-accent` 강조색, `--ac-highlight` 노랑, `--ac-text-*`, `--ac-surface` 등)로 모아 두고, `createLayer`가 층마다 CSS 앞에 붙인다. 층 CSS에서는 이 변수를 쓰고 값을 직접 쓰지 않는다. 직접 쓰는 것은 검정·흰색 반투명 겹침(배경 가림, 미리보기 가림)과 영상 바탕(`#000`)뿐이다. 새 역할의 색이 필요하면 `theme.css`에 변수를 더한다
 - `toast.js`: 페이지를 멈추지 않는 알림
-- `hotkey.js`: 단축키 문자열('Ctrl+KeyS', e.code 기준)과 전역 단축키
+- `hotkey.js`: 단축키 문자열('Ctrl+KeyS', e.code 기준)과 전역 단축키. `onRelease`를 주면 그 키(수정 키가 아닌 키)를 뗄 때·창이 초점을 잃거나 숨겨질 때 부른다 (파일 저장 키 길게 누르기)
 - `pointer.js`: 마지막 마우스 위치가 녹화 대상 영상 위인지와 그 변화, 마우스 아래 영상(대상이 아니면 보이는 영상 중 가장 작은 것). 영상은 화면에 보이는 부분만 본다(`visibleRect`, 영상 높이의 1/4 넘게 보여야 함. 오버레이도 씀)
 - `overlay.js`: 마우스를 올린 영상의 오른쪽 위에 녹화 상태와 아이콘 버튼(녹화 시작/중단·녹화 저장·스크린샷·설정)
   - 영상을 벗어나면 바로 숨김. 설정 창이 떠 있는 동안은 안 뜸. 설정에서 숨기면 Shift를 누른 채 올릴 때만 뜸 (메뉴가 없는 스크립트 관리자에서도 설정 창을 열 수 있게)
   - 왼쪽 손잡이로 끌어 위치를 옮기면 사이트(호스트)별로 GM 저장소 `overlayPositions`에 영상 안 비율로 저장 (iframe은 `<호스트> (iframe)` 키로 따로. YouTube watch와 embed가 같은 호스트라), 두 번 누르면 기본 위치. 설정 `showGrip`을 끄면 손잡이(`.nogrip`)를 Shift를 누른 동안만 보인다 (keydown/keyup과 pointermove의 modifier로 따라감. 끄는 중에는 키를 놓아도 보이고, 창 blur에서 놓은 것으로 봄)
   - 세로 영상(영상 요소 상자가 가로보다 세로가 김. 보이는 부분이 아니라 요소 전체로 봐서 스크롤로 잘려도 안 바뀜)에서는 버튼 줄을 세로 한 줄(손잡이 → 점 → 짧은 글자 → 버튼, `.vert`)로 쌓는다. 상태 글자는 짧게(`27초`·`준비`·`대기`·`불가`, 녹화 대기는 `0초`, 녹화 안 함은 글자 없이 점만, 소리 없음은 글자 색), 자세한 것은 툴팁. 위치는 가로와 따로 `<키> (세로)`로 저장하고 두 번 누르면 지금 모양의 위치만 지움
   - 가로 줄이 영상 왼쪽 절반에 있으면 손잡이·상태 점·시간이 영상 안쪽(오른쪽 끝)으로 간다. 끄는 중에는 손잡이가 가운데를 넘는 순간 바뀜. 세로 줄은 뒤집지 않음
+  - 스크린샷 버튼을 왼쪽으로 300ms 넘게 누르고 있으면 연사(`onBurst`). 포인터를 붙잡아 버튼 밖으로 움직여도 뗄 때까지 찍고, 찍는 동안 버튼이 빨갛게 바뀌어 찍은 장 수를 보이며 버튼 줄이 숨지 않는다. 연사 뒤 따라오는 click은 버린다
   - 버튼 줄이 안 보일 때 단축키 스크린샷 결과는 영상 오른쪽 아래에 짧게 띄우고, 버튼 줄 자리와 겹치면 다른 구석(왼쪽 아래 → 오른쪽 위 → 왼쪽 위)으로
+- `burst.js`: 연사 사진 고르는 창 `openBurstPicker`
+  - 위 큰 미리보기(마우스를 올린 장, 번호·영상 시각·선택 여부), 아래 썸네일 격자 10열(30장이 한 화면). 처음엔 모두 해제
+  - 원본(압축한 이미지)이 아직이면 칸 오른쪽 아래에 도는 고리(번호는 흐리게), 오면 초록 체크를 0.9초 보이고 지운다. 이미 받은 원본은 표시하지 않으려고 한 프레임 뒤에도 안 왔을 때만 고리를 단다 (iframe 원본이 뒤따라 올 때, 이 프레임에서 압축이 아직 안 끝났을 때)
+  - 아직 받지 못한 장(iframe이 보내는 중)은 차례로 깜빡이는 빈 칸이고 고를 수 없다. 한 장도 없으면 미리보기 자리에 도는 표시. 제목 줄에 `29/30장 받는 중…`. 30초 안에 오지 않은 칸은 흐리게 지우고 알림
+  - 고르기는 마우스로: 클릭 선택/해제, 끌기(처음 누른 장의 바뀐 상태로 지나가는 장을 맞춤), Shift+클릭(기준 장부터 사이 모두 선택)
+  - 아래 줄 오른쪽 버튼 `☑️ 모두 선택` · `📋 N번 클립보드에 복사`(마지막으로 선택한 장. 그 장의 체크에 흰 테두리를 한 겹 더) · `💾 N장 저장 (ZIP)`(1장이면 `💾 1장 저장`), 위 오른쪽 ✕ 닫기. 왼쪽에 고른 장 수와 예상 크기(압축이 끝난 장의 실제 크기)
+  - 키: Space 마우스 아래 사진 선택/해제, A 모두 선택/해제, C 마우스 아래 사진 복사(썸네일이나 큰 미리보기 위), Enter 저장, Esc 닫기(찍은 것은 버림). 방향키는 쓰지 않는다
+  - 안내는 구분선 아래 두 줄(라벨 없음): 마우스 그림(설정 창 `mouseIcon`과 같은 크기)과 끌기 화살표, `Shift`+마우스, 사진 틀 위 커서 그림(크게 보기, C)
 - `settings.js`: 설정 창
   - 탭: 일반(영상 위 버튼·사이트별 동작·사이트 추가/삭제)·녹화·스크린샷·단축키 (저장 버튼·스크린샷 버튼의 클릭·오른쪽 클릭 동작 포함. 누르는 쪽을 칠한 마우스 그림 | 동작 이름 두 줄 표와 맞바꾸기 단추로 보이고 고른다, `clickSwap`. 단추를 누르면 두 동작 글자가 서로의 칸으로 곧게 0.26초 옮겨 간 뒤 맞바뀐다. 움직임 줄이기 설정이면 바로 바꾼다)
-  - 모든 탭을 묶음으로 나눈다: 일반은 "표시 설정"(영상 위 버튼)과 "사이트별 동작", 녹화·스크린샷은 "동작 설정"(버튼 동작·디버그 모드·셔터음)과 "저장 설정"(저장 길이·해상도·싱크 보정·캡쳐 시각 넣기·기준·파일 이름. 캡쳐 시각을 끄면 위치 틀과 기준 줄을 접어 숨김), 단축키는 "녹화"와 "스크린샷". 묶음 제목(`h3`)은 작은 흐린 글씨 뒤로 가는 선을 이어 경계를 보인다
-  - 켜고 끄는 항목(영상 위 버튼·위치 손잡이·셔터음·디버그 모드·캡쳐 시각 넣기)은 모두 같은 스위치 모양(32×18, 글은 40px에서 시작)이다. 켜고 끌 때 손잡이가 미끄러지고 바탕색이 0.2초 동안 바뀐다 (`prefers-reduced-motion`이면 바로). 체크박스는 `role=switch`에 `appearance: none`으로 그리고, 캡쳐 시각 넣기는 단추 안 `.track`을 같은 CSS 규칙으로 그린다. 옆에는 상태 글자를 보인다: 영상 위 버튼·위치 손잡이는 표시/표시 안 함(켜도 마우스를 올렸을 때만 보이므로 "항상"이라 하지 않음), 나머지는 켜짐/꺼짐 (체크박스는 `switchLabel`이 `data-on`·`data-off`를 달고 `.state::before`로 CSS가 쓴다. "이 탭 기본값"처럼 코드로 `checked`를 바꿔도 맞음)
-  - 캡쳐 시각 넣기(`stampPicker`): 켜고 끄는 스위치(`role=switch`) 아래 16:9 영상 틀(196×110). 틀의 4분의 1 칸이 각각 그 구석을 고르는 단추이고, 구석마다 카메라 화면 같은 ㄱ자 표시를 둔다 (고른 구석은 굵고 강조색, 그 자리에 기준에 맞는 예시 시각). 틀과 "캡쳐 시각 기준" 줄은 켰을 때만 펼쳐 보인다 (`collapsible`: grid 행 0fr ↔ 1fr + 흐려짐, 0.2초. 창을 처음 그릴 때는 움직이지 않고, `prefers-reduced-motion`이면 바로 바뀜). 다시 켜면 마지막으로 고른 구석(처음이면 오른쪽 아래)으로 돌아간다. 저장 값은 그대로 `screenshotStamp`(빈 값이면 끔). 기준은 드롭다운. 틀 너비는 날짜가 든 가장 긴 예시도 틀 안에 들어가게 정했다
+  - 모든 탭을 묶음으로 나눈다: 일반은 "표시 설정"(영상 위 버튼)과 "사이트별 동작", 녹화·스크린샷은 "동작 설정"(버튼 동작·디버그 모드·파일로도 저장·녹화 중 연사(켜면 경고 줄을 `collapsible`로 펼침)·셔터음 크기·연사 셔터음. 파일로도 저장을 켜면 스크린샷 동작 표의 복사 칸이 `클립보드 + PNG`로 바뀜)과 "저장 설정"(저장 길이·해상도·싱크 보정·캡쳐 시각 넣기·기준·파일 이름. 캡쳐 시각을 끄면 위치·기준 줄을 접어 숨김), 단축키는 "녹화"와 "스크린샷". 묶음 제목(`h3`)은 작은 흐린 글씨 뒤로 가는 선을 이어 경계를 보인다
+  - 하위 옵션 묶음(`optionGroup`: 연사 → 녹화 중 연사·연사 셔터음, 캡쳐 시각 넣기 → 위치·기준): 부모가 켜지면 부모 줄과 하위 줄을 옅은 바탕(`--ac-group`)·테두리 상자로 묶고 하위 줄 위에 점선을 긋는다. 하위 줄은 들여 쓰지 않고 이름만 흐리게 한다. 꺼지면 상자는 투명해지고 하위 줄은 `collapsible`로 접혀, 위아래 간격이 보통 줄 사이와 같다 (상자의 음수 여백이 이웃 줄 여백과 겹치게 맞춤)
+  - 켜고 끄는 항목(영상 위 버튼·위치 손잡이·디버그 모드·캡쳐 시각 넣기)은 모두 같은 스위치 모양(32×18, 글은 40px에서 시작)이다. 켜고 끌 때 손잡이가 미끄러지고 바탕색이 0.2초 동안 바뀐다 (`prefers-reduced-motion`이면 바로). 체크박스는 `role=switch`에 `appearance: none`으로 그리고, 캡쳐 시각 넣기는 단추 안 `.track`을 같은 CSS 규칙으로 그린다. 옆에는 상태 글자를 보인다: 영상 위 버튼·위치 손잡이는 표시/표시 안 함(켜도 마우스를 올렸을 때만 보이므로 "항상"이라 하지 않음), 나머지는 켜짐/꺼짐 (체크박스는 `switchLabel`이 `data-on`·`data-off`를 달고 `.state::before`로 CSS가 쓴다. "이 탭 기본값"처럼 코드로 `checked`를 바꿔도 맞음)
+  - 캡쳐 시각 넣기(`stampPicker`): 켜고 끄는 스위치(`role=switch`, "캡쳐 시각 넣기" 줄)와 16:9 영상 틀(196×110, 하위 줄 "캡쳐 시각 위치". 옆에 고른 구석 이름)을 따로 돌려준다. 틀의 4분의 1 칸이 각각 그 구석을 고르는 단추이고, 구석마다 카메라 화면 같은 ㄱ자 표시를 둔다 (고른 구석은 굵고 강조색, 그 자리에 기준에 맞는 예시 시각). 위치·기준 줄은 켰을 때만 펼쳐 보인다 (`collapsible`: grid 행 0fr ↔ 1fr + 흐려짐, 0.2초. 창을 처음 그릴 때는 움직이지 않고, `prefers-reduced-motion`이면 바로 바뀜). 다시 켜면 마지막으로 고른 구석(처음이면 오른쪽 아래)으로 돌아간다. 저장 값은 그대로 `screenshotStamp`(빈 값이면 끔). 기준은 드롭다운. 틀 너비는 날짜가 든 가장 긴 예시도 틀 안에 들어가게 정했다
   - 저장·취소는 모든 탭 공통, "이 탭 기본값"은 보고 있는 탭만. 탭 내용을 한 칸에 겹쳐 창 높이를 가장 긴 탭에 맞춤
 - `file-name-field.js`: 설정 창의 파일 이름 칸. contenteditable 안에 항목을 `contenteditable=false` 알약(`data-token`)으로 두어 한 글자처럼 지워지고, 칸 아래 단추(mousedown을 막아 칸의 커서 유지)로 커서 자리에 넣는다. Enter는 줄바꿈 대신 창 저장, 붙여 넣기는 글자만. 미리보기는 YouTube 예시 값. Shadow DOM 선택 영역은 Chrome `root.getSelection()`, Firefox `document.getSelection()`
-- `shutter.js`: 스크린샷 셔터음 (설정 screenshotSound)
+- `shutter.js`: 스크린샷 셔터음 (설정 screenshotVolume 0~100, 0이면 내지 않음. 연사는 `openBurstShutter`로 AudioContext 하나를 열어 두고 설정 burstShutter(every·first·off)대로 냄. 예전 screenshotSound: false는 `migrateConfig`가 0으로 옮김)
+  - 크기는 제곱해 이득으로 쓴다 (40 → 0.16): 귀는 소리 크기를 로그로 느껴 그대로 쓰면 슬라이더 위쪽 절반에서는 거의 달라지지 않는다. 100이 녹음 그대로
+  - 설정 창 슬라이더(`volumeSlider`, 5 단위)는 옆에 `40%`·`꺼짐`을 보이고, 놓으면(change) 고른 크기로 셔터음을 들려준다. 채운 부분은 Chrome은 `--fill` 그라데이션, Firefox는 `::-moz-range-progress`로 그린다
   - 녹음(shutter-sound.js, Ogg Opus 32kbps 모노 base64 약 2.3KB)을 decodeAudioData로 풀어 냄 (<audio>+data URL은 페이지 CSP에 막힐 수 있음)
   - 사용자 동작 안에서 AudioContext를 깨워 두고 성공하면 냄. iframe 영상의 단축키는 키를 받은 최상위가 냄
 

@@ -133,11 +133,11 @@ function unpackClip(meta, buffer) {
   };
 }
 
-/** 파일 이름 보정: 경로 문자를 지우고 확장자는 .mp4(녹화)나 .png·.jpg·.webp(스크린샷)만 둔다 */
+/** 파일 이름 보정: 경로 문자를 지우고 확장자는 .mp4(녹화)나 .png·.jpg·.webp(스크린샷)·.zip(연사)만 둔다 */
 function safeFileName(name) {
   const raw = String(name ?? '');
-  const ext = /\.(png|jpg|webp)$/i.exec(raw)?.[1].toLowerCase() ?? 'mp4';
-  const base = raw.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.(mp4|png|jpg|webp)$/i, '').trim().slice(0, 120);
+  const ext = /\.(png|jpg|webp|zip)$/i.exec(raw)?.[1].toLowerCase() ?? 'mp4';
+  const base = raw.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').replace(/\.(mp4|png|jpg|webp|zip)$/i, '').trim().slice(0, 120);
   return `${base || 'replay'}.${ext}`;
 }
 
@@ -158,7 +158,9 @@ function visibleArea(video) {
 /**
  * 최상위 프레임 쪽. iframe의 상태를 모으고, 명령을 넘길 대상을 고르고, iframe이 보낸 파일을 저장한다.
  * @param {{ bus: Bus, download: (data: Blob | ArrayBuffer, name: string) => void, onSettings?: (draft?: object) => void, onConnect?: () => void,
- *           canEdit?: () => 'ok' | 'local' | 'busy', onEdit?: (clip: object) => void }} deps
+ *           canEdit?: () => 'ok' | 'local' | 'busy', onEdit?: (clip: object) => void,
+ *           canBurst?: (count: number) => 'ok' | 'local' | 'busy', onBurstShot?: (m: { i: number, shot: object | null, error?: string, title: string, host: string }) => void }} deps
+ *   canBurst/onBurstShot: 연사 고르는 창 (canEdit와 같은 방식으로 묻고, 사진은 한 장씩 순서대로 받는다). shot은 압축한 이미지(blob)와 줄인 미리보기(ImageBitmap), 못 보낸 장은 null
  *   onSettings: iframe이 설정 창을 띄워 달라고 할 때 (draft: iframe 창에 입력 중이던 값)
  *   onConnect: 처음으로 iframe이 연결을 청할 때 (지원 사이트가 아닌 최상위는 이때 버전을 로그에 남긴다)
  *   canEdit: iframe이 편집 창을 띄워 달라고 할 때 띄울 수 있는지. 'local': iframe이 스스로 띄움 (iframe이 전체 화면 등),
@@ -172,7 +174,7 @@ function visibleArea(video) {
  *   delegateHovered/hovered: 마우스가 영상 위에 있는 iframe만 본다 ('save'는 녹화 중인 iframe만)
  *   settingsIn: 그 iframe의 스크립트에 설정 창을 띄우라고 한다. 연결된 적 없는 iframe이면 false
  */
-export function createTopBridge({ bus, download, onSettings, onConnect, canEdit, onEdit }) {
+export function createTopBridge({ bus, download, onSettings, onConnect, canEdit, onEdit, canBurst, onBurstShot }) {
   let connected = false;
   const tabId = randomId();
   const frames = new Map(); // frameId → { brief, area, host, hover, at }  hover: 마우스가 그 iframe의 녹화 대상 영상 위
@@ -277,6 +279,77 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     bus.send({ tabId, frameId: m.frameId, kind: 'editReply', n: m.n, answer });
   }
 
+  // 연사 고르는 창: 띄우겠다고 답한 요청 번호 n → { frameId, timer } (편집 창과 같은 방식)
+  const burstAsks = new Map();
+  function askBurst(m) {
+    if (typeof m.n !== 'string' || typeof m.frameId !== 'string') return;
+    let answer = 'local';
+    try {
+      answer = canBurst?.(Number(m.count) || 0) ?? 'local';
+    } catch (e) {
+      console.warn('[AfterClip]', '연사 고르는 창을 띄울 수 있는지 확인하지 못함', e);
+    }
+    if (answer === 'ok') {
+      const n = m.n;
+      // blobs: 장 i → 원본을 받으면 풀 Promise (미리보기가 먼저 오고 원본은 압축이 끝나는 대로 따로 온다)
+      const b = { frameId: m.frameId, count: Math.max(1, Number(m.count) || 1), blobs: new Map(), got: 0 };
+      b.timer = setTimeout(() => endBurst(n, '원본을 기다리는 시간이 지남'), CLIP_WAIT_MS);
+      burstAsks.set(n, b);
+    }
+    bus.send({ tabId, frameId: m.frameId, kind: 'burstReply', n: m.n, answer });
+  }
+  /** 요청 번호 정리: 아직 원본이 오지 않은 장은 실패로 둔다 (저장·복사가 그 오류로 끝남) */
+  function endBurst(n, reason) {
+    const b = burstAsks.get(n);
+    if (!b) return;
+    burstAsks.delete(n);
+    clearTimeout(b.timer);
+    for (const d of b.blobs.values()) d.reject(new Error(reason));
+  }
+  /** 장 i의 원본 Promise (미리보기·원본 중 먼저 온 쪽이 만든다) */
+  function blobOf(b, i) {
+    let d = b.blobs.get(i);
+    if (!d) {
+      d = {};
+      d.promise = new Promise((resolve, reject) => Object.assign(d, { resolve, reject }));
+      d.promise.catch(() => {}); // 쓰지 않은 장의 실패는 조용히
+      b.blobs.set(i, d);
+    }
+    return d;
+  }
+  /** iframe이 보낸 연사 사진 한 장의 미리보기 (순서대로, 압축을 기다리지 않음). 원본은 takeBurstBlob으로 따로 온다 */
+  function takeBurstShot(fm) {
+    const b = typeof fm.n === 'string' && burstAsks.get(fm.n);
+    const i = Number(fm.i);
+    if (!b || !Number.isInteger(i) || i < 0 || i >= b.count) return;
+    const s = fm.shot;
+    const ok = s?.preview instanceof ImageBitmap;
+    const shot = ok ? {
+      blob: blobOf(b, i).promise,
+      preview: s.preview,
+      width: Number(s.width) || s.preview.width,
+      height: Number(s.height) || s.preview.height,
+      time: Number(s.time) || 0,
+      pos: Number.isFinite(s.pos) ? s.pos : null,
+      at: new Date(Number(s.at) || Date.now()),
+    } : null;
+    const host = frames.get(b.frameId)?.host ?? '';
+    onBurstShot?.({ i, shot, error: ok ? undefined : String(fm.error ?? '잘못된 사진'), title: typeof fm.title === 'string' ? fm.title : '', host });
+  }
+  /** 장 i의 원본(압축한 이미지). 모든 장의 원본이 오면(실패 포함) 요청 번호를 지운다 */
+  function takeBurstBlob(fm) {
+    const b = typeof fm.n === 'string' && burstAsks.get(fm.n);
+    const i = Number(fm.i);
+    if (!b || !Number.isInteger(i) || i < 0 || i >= b.count) return;
+    const d = blobOf(b, i);
+    if (fm.blob instanceof Blob) d.resolve(fm.blob);
+    else d.reject(new Error(String(fm.error ?? '원본을 받지 못함')));
+    if (++b.got >= b.count) {
+      burstAsks.delete(fm.n);
+      clearTimeout(b.timer);
+    }
+  }
+
   async function takeClip(fm) {
     const e = typeof fm.n === 'string' && edits.get(fm.n);
     if (!e || !(fm.blob instanceof Blob)) return;
@@ -335,6 +408,7 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     if (m.kind === 'file') takeFile(m.n, { name: safeFileName(m.name) });
     else if (m.kind === 'settings') onSettings?.(m.draft);
     else if (m.kind === 'edit') askEdit(m);
+    else if (m.kind === 'burstAsk') askBurst(m);
     else if (m.kind === 'copy') startCopy(m);
   });
 
@@ -353,6 +427,8 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
         if (fm?.type === 'file' && (fm.data instanceof Blob || fm.data instanceof ArrayBuffer)) takeFile(fm.n, { data: fm.data });
         else if (fm?.type === 'shot') takeShot(fm);
         else if (fm?.type === 'clip') takeClip(fm);
+        else if (fm?.type === 'burstShot') takeBurstShot(fm);
+        else if (fm?.type === 'burstBlob') takeBurstBlob(fm);
         else if (fm?.type === 'copy') takeCopyImage(fm);
       };
       const key = randomId();
@@ -414,6 +490,18 @@ export function createTopBridge({ bus, download, onSettings, onConnect, canEdit,
     recording: () => !!pick(),
     /** edit: 'save'를 편집 창으로 (편집 창 단축키) */
     delegateHovered: (kind, opts) => send(kind, pick({ hovered: true, recording: kind === 'save' }), opts),
+    /**
+     * 마우스 아래 iframe 영상의 연사를 시작한다 (파일 저장 키 길게 누르기). 찍기·고르는 창은 그 iframe. 그런 iframe이 없으면 null.
+     * stop: 키를 뗐을 때 (놓쳐도 iframe은 3초에 멈춤)
+     */
+    burstHovered() {
+      const f = pick({ hovered: true, recording: false });
+      if (!f) return null;
+      const n = randomId();
+      console.log('[AfterClip]', `iframe(${f.host})에 연사를 넘김`);
+      bus.send({ tabId, frameId: f.frameId, kind: 'burst', action: 'start', n });
+      return { stop: () => bus.send({ tabId, frameId: f.frameId, kind: 'burst', action: 'stop', n }) };
+    },
     /**
      * 마우스 아래 iframe 영상의 지금 화면 PNG를 받는다. 그런 iframe이 없으면 null.
      * 기본은 클립보드용 압축 없는 PNG, compressed면 압축한 PNG (다른 탭에 넘길 때)
@@ -521,11 +609,12 @@ export function createFrameBridge({ bus, manager, app }) {
     if (!tabId || m?.tabId !== tabId || m.frameId !== frameId) return;
     if (m.kind === 'save') app.save({ title: typeof m.title === 'string' ? m.title : undefined, edit: m.edit === true });
     else if (m.kind === 'toggle') app.toggle();
+    else if (m.kind === 'burst' && typeof m.n === 'string') app.remoteBurst({ action: m.action === 'stop' ? 'stop' : 'start', n: m.n });
     else if (m.kind === 'settingsLocal') app.showSettings({ local: true, draft: m.draft });
     else if (m.kind === 'fullscreenExit') app.settingsFullscreenExit();
     else if (m.kind === 'shot' && typeof m.n === 'string') sendShot(m.n, m.compressed === true);
     else if (m.kind === 'shotCopied') app.shotCopied();
-    else if (m.kind === 'editReply') editReplies.get(m.n)?.(m.answer);
+    else if (m.kind === 'editReply' || m.kind === 'burstReply') editReplies.get(m.n)?.(m.answer);
     else if (m.kind === 'editSaved' && editing?.n === m.n) savedByTop(m.saved);
     else if (m.kind === 'editClose' && editing?.n === m.n) editing = null;
     else if (m.kind === 'copyDone') copyReplies.get(m.n)?.(m);
@@ -675,6 +764,51 @@ export function createFrameBridge({ bus, manager, app }) {
       port.postMessage({ type: 'clip', n, meta: packed.meta, blob: packed.blob });
       const ms = (t) => Math.round(t);
       console.log('[AfterClip]', `녹화를 최상위로 보냄: ${mb.toFixed(1)}MB (답 기다림 ${ms(t1 - t0)}ms, 복사 ${ms(t2 - t1)}ms, 보내기 ${ms(performance.now() - t2)}ms)`);
+      return true;
+    },
+    /**
+     * 최상위에 연사 고르는 창을 띄워 달라고 하고 찍은 사진을 보낸다 (저장·복사는 최상위). 최상위가 맡았으면 true
+     * (이미 떠 있는 창에 초점을 준 경우 포함, 그때 사진은 버림), 아니면 false (이 프레임에 띄워야 함).
+     * @param {{ blob: Promise<Blob>, preview: HTMLCanvasElement, width: number, height: number, time: number, pos: number | null, at: Date }[]} shots
+     */
+    async requestBurst(shots) {
+      if (!(await connected())) return false;
+      const n = randomId();
+      const answer = await new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(null), EDIT_REPLY_MS);
+        editReplies.set(n, (a) => {
+          clearTimeout(timer);
+          resolve(a);
+        });
+        bus.send({ tabId, frameId, kind: 'burstAsk', n, count: shots.length });
+      });
+      editReplies.delete(n);
+      if (answer === 'busy') return true;
+      if (answer !== 'ok' || !port) return false;
+      // 최상위는 빈 칸으로 창을 띄워 두었다. 미리보기(ImageBitmap, 넘겨줌)는 압축을 기다리지 않고 순서대로 바로 보내
+      // 칸부터 채우고, 원본(압축한 Blob, 복사 없음)은 그 장의 압축이 끝나는 대로 따로 보낸다 (burstBlob)
+      const p = port;
+      const t0 = performance.now();
+      let blobsLeft = shots.length;
+      const blobDone = () => {
+        if (--blobsLeft === 0) console.log('[AfterClip]', `연사 원본 ${shots.length}장을 최상위로 보냄 (${Math.round(performance.now() - t0)}ms)`);
+      };
+      (async () => {
+        for (const [i, s] of shots.entries()) {
+          try {
+            const shot = { preview: await createImageBitmap(s.preview), width: s.width, height: s.height, time: s.time, pos: s.pos, at: +s.at };
+            p.postMessage({ type: 'burstShot', n, i, shot, title: document.title }, [shot.preview]);
+          } catch (e) {
+            p.postMessage({ type: 'burstShot', n, i, error: e.message, title: document.title });
+          }
+          // 미리보기를 보낸 뒤에 붙여 같은 장은 미리보기가 늘 먼저 간다 (포트는 보낸 순서대로 전달)
+          s.blob.then(
+            (blob) => p.postMessage({ type: 'burstBlob', n, i, blob }),
+            (e) => p.postMessage({ type: 'burstBlob', n, i, error: e.message }),
+          ).finally(blobDone);
+        }
+        console.log('[AfterClip]', `연사 미리보기 ${shots.length}장을 최상위로 보냄 (${Math.round(performance.now() - t0)}ms)`);
+      })();
       return true;
     },
     async requestSettings(draft) {

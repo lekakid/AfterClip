@@ -1,0 +1,106 @@
+.back { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center;
+        justify-content: center; font: 13px/1.5 var(--ac-font); color: var(--ac-text); outline: none; }
+.box { background: var(--ac-surface); border-radius: var(--ac-radius-lg); padding: 14px 16px; width: min(960px, calc(100vw - 16px));
+       max-height: calc(100vh - 16px); overflow: auto; box-shadow: var(--ac-shadow-window); box-sizing: border-box;
+       display: flex; flex-direction: column; gap: 10px; }
+.box > * { flex: none; }
+.head { display: flex; align-items: center; gap: 10px; }
+.space { flex: 1; }
+h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.meta { color: var(--ac-text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+button { font: inherit; color: var(--ac-text-strong); background: var(--ac-accent); border: 0; border-radius: var(--ac-radius-sm);
+         padding: 5px 14px; cursor: pointer; }
+button.secondary { background: var(--ac-secondary); }
+button:disabled { opacity: .5; cursor: default; }
+button.icon { width: 30px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+button.icon svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+
+/* 큰 미리보기: 마우스를 올린 장 */
+.stage { position: relative; background: #000; border-radius: var(--ac-radius); overflow: hidden; display: flex; justify-content: center; }
+canvas.view { display: block; max-width: 100%; max-height: max(120px, calc(100vh - 380px)); }
+.tag { position: absolute; left: 8px; top: 8px; display: flex; gap: 6px; align-items: center; padding: 3px 8px;
+       background: rgba(0,0,0,.6); border-radius: var(--ac-radius-sm); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tag .on { color: var(--ac-highlight); font-weight: 600; }
+.tag .dim { color: var(--ac-text-muted); }
+
+/* 썸네일 격자: 30장이 10×3에 한 번에 보인다 */
+.grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; user-select: none; touch-action: none; }
+.th { position: relative; aspect-ratio: 16 / 9; border-radius: var(--ac-radius-sm); overflow: hidden; cursor: pointer;
+      background: #111; outline: 2px solid transparent; outline-offset: -2px; }
+.th canvas { display: block; width: 100%; height: 100%; object-fit: contain; transition: opacity .12s; }
+.th:not(.sel) canvas { opacity: .55; }
+.th:hover canvas { opacity: 1; }
+.th.cur { box-shadow: 0 0 0 2px var(--ac-text-strong); }
+.th.sel { outline-color: var(--ac-accent); }
+.th .n { position: absolute; left: 3px; bottom: 1px; font-size: 10px; color: var(--ac-text-strong); text-shadow: 0 0 3px #000;
+         font-variant-numeric: tabular-nums; }
+.th .chk { position: absolute; right: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%; box-sizing: border-box;
+           border: 1.5px solid rgba(255,255,255,.8); background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; }
+.th.sel .chk { background: var(--ac-accent); border-color: var(--ac-accent); }
+.th.sel .chk::after { content: ''; width: 7px; height: 4px; border: 2px solid var(--ac-text-strong); border-top: 0; border-right: 0;
+                      transform: translateY(-1px) rotate(-45deg); }
+/* 📋 버튼으로 복사할 장 (마지막으로 선택한 장) */
+.th.last .chk { box-shadow: 0 0 0 2px var(--ac-surface), 0 0 0 3.5px var(--ac-text-strong); }
+
+.bar { display: flex; align-items: center; gap: 10px; }
+.count { font-variant-numeric: tabular-nums; }
+.count b { color: var(--ac-text-strong); }
+.size { color: var(--ac-text-muted); font-size: 12px; }
+
+/* 안내: 구분선 아래 마우스·키 두 줄 */
+.hint { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--ac-border); color: var(--ac-text-muted); font-size: 12px; }
+.keyrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.keyrow .item { display: inline-flex; align-items: center; gap: 5px; }
+kbd { font: 600 11px/1 var(--ac-font); color: var(--ac-text); min-width: 10px; text-align: center; background: var(--ac-field);
+      border: 1px solid var(--ac-border); border-bottom-width: 2px; border-radius: var(--ac-radius-sm); padding: 3px 6px; }
+.ic { display: inline-flex; align-items: center; gap: 2px; color: var(--ac-text-label); }
+.ic .plus { color: var(--ac-text-dim); font-size: 11px; }
+/* 마우스 그림: 설정 창 mouseIcon과 같은 크기 */
+svg.mouse { width: 14px; height: 19.25px; flex: none; }
+svg.mouse .body { fill: none; stroke: currentColor; stroke-width: 1.5; }
+svg.mouse .pressed { fill: var(--ac-accent); }
+svg.arrow { width: 16px; height: 9px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* 사진 위 커서: 사진 위에 올렸다는 그림 */
+svg.onimg { width: 24px; height: 20px; flex: none; }
+svg.onimg .photo { fill: var(--ac-field); stroke: var(--ac-text-muted); stroke-width: 1.2; }
+svg.onimg .fill { fill: var(--ac-text-muted); }
+svg.onimg .cur { fill: var(--ac-text-strong); stroke: var(--ac-surface); stroke-width: 1.4; stroke-linejoin: round; paint-order: stroke; }
+
+/* 원본(압축한 이미지) 수신 (클래스 이름은 미리보기 덮개 .stage-wait와 겹치지 않게 org-): 칸 오른쪽 아래에 받는 동안 도는 고리(번호는 흐리게), 받으면 초록 체크가 잠깐 떴다 사라짐 */
+.th .org { position: absolute; right: 3px; bottom: 3px; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; display: none; }
+.th.org-wait .org { display: block; border: 2px solid rgba(255,255,255,.25); border-top-color: var(--ac-text-strong);
+                animation: ac-spin .8s linear infinite; filter: drop-shadow(0 0 2px #000); }
+.th.org-wait .n { opacity: .6; }
+.th.org-got .org { display: block; background: var(--ac-success); animation: ac-pop .9s ease forwards; }
+.th.org-got .org::after { content: ''; position: absolute; left: 3.5px; top: 2px; width: 3px; height: 5.5px;
+                       border: solid var(--ac-text-strong); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+@keyframes ac-pop { 0% { transform: scale(.4); opacity: 0; } 20% { transform: scale(1.15); opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .th.org-wait .org { animation-duration: 2.4s; }
+  .th.org-got .org { animation: none; }
+}
+
+/* 아직 받지 못한 장: 미리보기 자리에 도는 표시, 썸네일 자리는 차례로 밝아졌다 어두워지는 빈 칸 */
+.stage-wait { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+        color: var(--ac-text-muted); }
+.stage-wait[hidden], .tag[hidden] { display: none; }
+.stage:has(.stage-wait:not([hidden])) canvas.view { display: none; }
+.stage:has(.stage-wait:not([hidden])) { aspect-ratio: 16 / 9; max-height: max(120px, calc(100vh - 380px)); }
+.spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid var(--ac-secondary); border-top-color: var(--ac-accent);
+           animation: ac-spin .8s linear infinite; }
+.th.ph, .th.gone { cursor: default; background: var(--ac-field); }
+.th.ph { animation: ac-pulse 1.2s ease-in-out infinite; animation-delay: calc(var(--i) * 40ms); }
+.th.ph .chk, .th.gone .chk { display: none; }
+.th.gone { opacity: .3; }
+@keyframes ac-spin { to { transform: rotate(360deg); } }
+@keyframes ac-pulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 2.4s; }
+  .th.ph { animation: none; opacity: .6; }
+}
+
+@media (max-height: 480px) {
+  .box { padding: 8px 10px; gap: 6px; }
+  .hint { display: none; }
+  canvas.view { max-height: max(60px, calc(100vh - 220px)); }
+}

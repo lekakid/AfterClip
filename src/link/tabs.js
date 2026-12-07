@@ -65,14 +65,17 @@ function fromBase64(text) {
  *   onSave: 다른 탭에서 녹화 저장·편집 창 단축키를 눌렀다 ({ edit }: 편집 창)
  *   onShot: 다른 탭에서 스크린샷 단축키를 눌렀다. 마우스 아래 영상의 PNG와 복사됐을 때 부를 함수. 영상이 없으면 null.
  *     compressed: base64로 보낼 때 압축한 PNG, blob URL로 보낼 때는 압축 없는 PNG
+ *   onBurst: 다른 탭에서 파일 저장 키를 길게 눌렀다 ({ action: 'start' | 'stop', n })
  *   fetchBlob: 다른 탭이 만든 blob URL 읽기 (GM_xmlhttpRequest). 없으면 스크린샷을 base64로 받는다
  * @returns {{ hasOther: (kind: 'save' | 'shot') => boolean, saveOther: (opts?: { edit?: boolean }) => string | null,
  *             shotOther: (opts?: { compressed?: boolean }) => (Promise<{ buffer: ArrayBuffer, width: number, height: number }> & { tab: string, n: string }) | null,
- *             shotCopied: (pending: { tab: string, n: string }) => void }}
+ *             shotCopied: (pending: { tab: string, n: string }) => void,
+ *             burstOther: () => { stop: () => void, host: string } | null }}
+ *   burstOther: 마우스 아래 다른 탭 영상의 연사를 시작한다 (찍기·고르는 창은 그 탭). stop: 키를 뗐을 때. 그런 탭이 없으면 null
  *   saveOther: 다른 탭에 저장(edit이면 편집 창) 명령을 보내고 그 탭의 호스트를 돌려준다. 그런 탭이 없으면 null
  *   shotOther: 다른 탭에 스크린샷을 요청한다. 그런 탭이 없으면 null. compressed: 압축한 PNG (파일로 저장할 때)
  */
-export function createTabLink({ load, store, listen, sendCommand, listenCommand, sendShot, listenShot, isRecording, hover, onSave, onShot, fetchBlob }) {
+export function createTabLink({ load, store, listen, sendCommand, listenCommand, sendShot, listenShot, isRecording, hover, onSave, onShot, onBurst = () => {}, fetchBlob }) {
   const tabId = randomId();
   let tabs = load() ?? {};
   let listed = false;
@@ -133,6 +136,10 @@ export function createTabLink({ load, store, listen, sendCommand, listenCommand,
         .catch((e) => sendShot({ to: h.to, n: m.n, error: e.message }));
     } else if (m.kind === 'shotGot' && typeof m.n === 'string') {
       release(m.n);
+    } else if (m.kind === 'burst' && typeof m.n === 'string' && typeof m.from === 'string') {
+      const action = m.action === 'stop' ? 'stop' : 'start';
+      if (action === 'start') console.log('[AfterClip]', '다른 탭의 연사 (파일 저장 키 길게 누르기)');
+      onBurst({ action, n: m.n });
     } else if (m.kind === 'shotCopied' && typeof m.n === 'string') {
       sent.get(m.n)?.();
       sent.delete(m.n);
@@ -258,6 +265,17 @@ export function createTabLink({ load, store, listen, sendCommand, listenCommand,
     },
     shotCopied({ tab, n }) {
       sendCommand({ to: tab, kind: 'shotCopied', n });
+    },
+    burstOther() {
+      const t = other('shot');
+      if (!t) return null;
+      const n = randomId();
+      console.log('[AfterClip]', `다른 탭(${t.host})에 연사를 요청함`);
+      sendCommand({ to: t.id, from: tabId, kind: 'burst', action: 'start', n });
+      return {
+        host: String(t.host ?? ''),
+        stop: () => sendCommand({ to: t.id, from: tabId, kind: 'burst', action: 'stop', n }),
+      };
     },
   };
 }

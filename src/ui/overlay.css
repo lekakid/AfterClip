@@ -17,6 +17,9 @@ button.rec { color: var(--ac-rec-icon); }
 button.rec.on { color: var(--ac-text-strong); background: var(--ac-danger); }
 button.done { background: var(--ac-success); }
 button.fail { background: var(--ac-danger); }
+/* 연사 중: 찍은 장 수 */
+button.burst { background: var(--ac-danger); }
+button.burst .num { font: 600 12px/1 var(--ac-font); font-variant-numeric: tabular-nums; }
 button:disabled { opacity: .4; cursor: default; }
 button:hover:not(:disabled) { filter: brightness(1.2); }
 svg { width: 16px; height: 16px; display: block; }

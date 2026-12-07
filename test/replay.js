@@ -237,6 +237,11 @@ $('start').onclick = async () => {
               (window.__shots ??= []).push({ name, bytes: data.byteLength, magic, sentToTop: frameBridge?.sendFile(data, name) ?? null });
               return;
             }
+            if (/\.zip$/.test(name)) {
+              // 연사 ZIP(Blob): 내려받지 않고 기록만 (blob으로 안의 파일을 확인, iframe 시험이면 최상위에도 맡김)
+              (window.__zips ??= []).push({ name, bytes: data.size, blob: data, sentToTop: frameBridge?.sendFile(data, name) ?? null });
+              return;
+            }
             // MP4는 Blob. 파일 이름은 window.__savedNames에 남긴다
             (window.__savedNames ??= []).push(name);
             $('out').src = URL.createObjectURL(data);
@@ -245,6 +250,7 @@ $('start').onclick = async () => {
           },
           remoteSettings: async (draft) => !!(await frameBridge?.requestSettings(draft)),
           remoteEditor: async (clip, onSaved) => !!(await frameBridge?.requestEditor(clip, onSaved)),
+          remotePicker: async (shots) => !!(await frameBridge?.requestBurst(shots)),
           remoteCopy: (blob) => frameBridge?.copyViaTop(blob) ?? null,
           // 버튼 줄 위치는 localStorage에 (실제 스크립트는 GM 저장소)
           loadPositions: () => JSON.parse(localStorage.getItem('rr-overlayPositions') ?? '{}'),

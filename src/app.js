@@ -1,5 +1,6 @@
 import { downloadFile } from './output/download.js';
-import { createShots, SHOT_COPIED } from './app/shot.js';
+import { createShots } from './app/shot.js';
+import { createBursts, isBurstOpen, BURST_HOLD_MS } from './app/burst.js';
 import { createSaver } from './app/save.js';
 import { createSettingsFlow } from './app/settings-flow.js';
 import { Overlay } from './ui/overlay.js';
@@ -67,7 +68,7 @@ export function createApp({
   loadSiteModes = () => ({}), saveSiteModes = () => {},
   loadCustomSites = () => [], saveCustomSites = () => {},
   download = downloadFile, copyText, onSaved,
-  delegate, hoveredFrame, delegateHovered, shotHovered, shotCopied, remoteCopy, remoteEditor, remoteSettings, settingsInFrame,
+  delegate, hoveredFrame, delegateHovered, burstHovered, remotePicker, shotHovered, shotCopied, remoteCopy, remoteEditor, remoteSettings, settingsInFrame,
   otherTab,
 }) {
   let config = loadConfig();
@@ -89,8 +90,16 @@ export function createApp({
     onClearHeld: () => clearHeld(),
     onSave: (opts) => save(opts),
     onScreenshot: (video, opts) => screenshot(video, opts),
+    onBurst: (video, opts) => {
+      if (!config.burstEnabled) return null; // 연사를 껐으면 뗄 때 보통 클릭
+      if (!config.burstWhileRecording && manager.recording && video === manager.target) {
+        toast(BURST_OFF);
+        return null; // 버튼은 보통 클릭으로 처리된다
+      }
+      return bursts.start(video, opts);
+    },
     onSettings: () => showSettings(),
-    isBlocked: () => isSettingsOpen() || isEditorOpen(),
+    isBlocked: () => isSettingsOpen() || isEditorOpen() || isBurstOpen(),
     // 사이트별 위치. 저장할 때 새로 읽어 다른 사이트의 위치(다른 탭에서 바꾼 것)를 덮어쓰지 않는다
     getPosition: (vertical) => positions[positionKey(vertical)] ?? null,
     setPosition: (pos, vertical) => {
@@ -104,7 +113,8 @@ export function createApp({
   overlay.setRevealOnly(!config.showOverlay);
   overlay.setGripHidden(!config.showGrip);
   overlay.setEnabled(!passive);
-  const { screenshot, hotkeyShot, shotFeedback, frameShot, capturePng } = createShots({ manager, getConfig, overlay, download, remoteCopy });
+  const { screenshot, hotkeyShot, grabForFile, frameShot, capturePng, copiedByOther, copiedByOtherText } = createShots({ manager, getConfig, overlay, download, remoteCopy });
+  const bursts = createBursts({ manager, getConfig, download, remotePicker });
   const saver = createSaver({ manager, version, getConfig, overlay, download, copyText, onSaved, delegate, remoteEditor });
   const { save, frameEditorAnswer, openFrameEditor } = saver;
   const { showSettings, settingsFullscreenExit } = createSettingsFlow({ getConfig, applyConfig, saveConfig, loadSiteModes, saveSiteModes, loadCustomSites, saveCustomSites, remoteSettings, settingsInFrame });
@@ -141,17 +151,55 @@ ${host}`);
   saveKey(() => config.editHotkey, true);
   // 스크린샷: 파일로 저장·클립보드 복사. 클립보드는 글자를 선택해 두었으면 원래 복사.
   // 마우스가 iframe 영상 위면 그 iframe의, 다른 탭(따로 띄운 창)의 영상 위면 그 탭의 이미지를 받아 여기서 넣거나 내려받는다
+  // 파일 저장 키를 이 프레임 영상 위에서 길게 누르면 연사 (짧게 떼면 누른 순간의 프레임을 파일로)
+  let keyHold = null;
+  const remoteBursts = new Map(); // 다른 탭이 시킨 연사 n → { stop }
+  // 녹화 중인 영상은 설정(burstWhileRecording)을 켜야 연사한다. 마우스 아래 영상이 녹화 중인지:
+  // 이 프레임 영상이면 녹화 중인지, iframe·다른 탭 영상이면 녹화 중인 영상 위라고 알려 왔는지(save)
+  const burstBlocked = () => !config.burstWhileRecording
+    && (pointer.onTarget() ? manager.recording : hoveredFrame?.('shot') ? !!hoveredFrame('save') : !!otherTab?.hasOther('save'));
+  const BURST_OFF = '녹화 중에는 연사하지 않음 (설정 → 스크린샷 "녹화 중 연사"로 켤 수 있음)';
   const shotKey = (hotkey, file, opts) => bindHotkey(
-    () => (!isEditorOpen() && (pointer.onTarget() || hoveredFrame?.('shot') || otherTab?.hasOther('shot')) ? hotkey() : ''),
+    () => (!isEditorOpen() && !isBurstOpen() && (pointer.onTarget() || hoveredFrame?.('shot') || otherTab?.hasOther('shot')) ? hotkey() : ''),
     () => {
-      if (pointer.onTarget()) hotkeyShot({ file });
+      // 연사를 껐으면 파일 저장 키도 누르자마자 한 장 (아래 마지막 분기들)
+      const burst = file && config.burstEnabled;
+      if (burst && burstBlocked()) {
+        // 녹화 중: 연사하지 않고 바로 한 장 (길게 누르고 있으면 알림)
+        const timer = setTimeout(() => toast(BURST_OFF), BURST_HOLD_MS);
+        keyHold = { release: () => clearTimeout(timer) };
+        if (pointer.onTarget()) hotkeyShot({ file });
+        else frameShot(() => (hoveredFrame?.('shot') ? shotHovered?.({ compressed: true }) : otherTab?.shotOther({ compressed: true })), null, { file });
+      } else if (burst && pointer.onTarget() && !bursts.active) {
+        keyHold = bursts.holdKey(manager.target, grabForFile(manager.target), {
+          onCount: (n) => overlay.burstLook(n),
+          onEnd: () => overlay.burstLook(null),
+        });
+      } else if (burst && !pointer.onTarget() && hoveredFrame?.('shot') && burstHovered) {
+        // iframe 영상: 길게 누르면 그 iframe이 연사하고 고르는 창도 그 iframe에 뜬다
+        keyHold = bursts.holdRemote(
+          () => burstHovered(),
+          () => frameShot(() => (hoveredFrame?.('shot') ? shotHovered?.({ compressed: true }) : null), null, { file: true }),
+        );
+      } else if (burst && !pointer.onTarget() && !hoveredFrame?.('shot') && otherTab?.hasOther('shot')) {
+        // 다른 탭(따로 띄운 창) 영상: 길게 누르면 그 탭이 연사하고 고르는 창도 그 탭에 뜬다
+        keyHold = bursts.holdRemote(
+          () => otherTab.burstOther(),
+          () => frameShot(() => otherTab?.shotOther({ compressed: true }), null, { file: true }),
+        );
+      } else if (pointer.onTarget()) hotkeyShot({ file });
       else if (file) frameShot(() => (hoveredFrame?.('shot') ? shotHovered?.({ compressed: true }) : otherTab?.shotOther({ compressed: true })), null, { file });
       else if (hoveredFrame?.('shot')) frameShot(() => shotHovered?.(), (p) => shotCopied?.(p.frameId));
       else frameShot(() => otherTab?.shotOther(), (p) => (otherTab.shotCopied(p), true));
     },
     opts,
   );
-  shotKey(() => config.screenshotFileHotkey, true);
+  shotKey(() => config.screenshotFileHotkey, true, {
+    onRelease: () => {
+      keyHold?.release();
+      keyHold = null;
+    },
+  });
   shotKey(() => config.screenshotHotkey, false, { passIf: hasTextSelection });
 
   /**
@@ -204,10 +252,10 @@ ${host}`);
     toggle,
     /**
      * 마우스가 녹화 중인 영상(save)·녹화 대상 영상(shot) 위인지 (이 프레임이나 iframe). 다른 탭에 알린다 (tabs.js).
-     * @returns {{ save: boolean, shot: boolean }} 편집 창이 떠 있으면 둘 다 false
+     * @returns {{ save: boolean, shot: boolean }} 편집 창·연사 고르는 창이 떠 있으면 둘 다 false
      */
     hoverState() {
-      if (isEditorOpen()) return { save: false, shot: false };
+      if (isEditorOpen() || isBurstOpen()) return { save: false, shot: false };
       return { save: saveHere() || !!hoveredFrame?.('save'), shot: pointer.onTarget() || !!hoveredFrame?.('shot') };
     },
     /**
@@ -220,10 +268,10 @@ ${host}`);
      */
     remoteShot({ compressed = true } = {}) {
       if (isEditorOpen()) return null;
-      if (pointer.onTarget()) return { png: capturePng({ compressed }), copied: () => shotFeedback('clipboard') };
+      if (pointer.onTarget()) return { png: capturePng({ compressed }), copied: copiedByOther };
       const pending = shotHovered?.({ compressed });
       if (!pending) return null;
-      return { png: pending, copied: () => shotCopied?.(pending.frameId) || toast(SHOT_COPIED) };
+      return { png: pending, copied: () => shotCopied?.(pending.frameId) || toast(copiedByOtherText()) };
     },
     /**
      * 다른 탭에서 녹화 저장·편집 창 단축키를 눌렀다: 마우스 아래 녹화 중인 영상을 저장하거나 편집 창을 연다.
@@ -234,15 +282,49 @@ ${host}`);
       if (saveHere()) save({ edit });
       else delegateHovered?.('save', { edit });
     },
+    /**
+     * 다른 탭이나 (iframe이면) 최상위에서 파일 저장 키를 길게 눌렀다: 마우스 아래 이 프레임 영상을 연사한다
+     * (셔터음은 키를 받은 쪽이 냄). 마우스가 이 프레임의 iframe 영상 위면 그 iframe에 넘긴다. stop은 키를 뗐을 때
+     * @param {{ action: 'start' | 'stop', n: string }} m
+     */
+    remoteBurst({ action, n }) {
+      if (action === 'stop') {
+        remoteBursts.get(n)?.stop();
+        remoteBursts.delete(n);
+        return;
+      }
+      if (!config.burstEnabled) return console.log('[AfterClip]', '연사를 시작하지 않음 (설정에서 꺼 둠)');
+      if (isEditorOpen() || isBurstOpen() || bursts.active) return console.log('[AfterClip]', '연사를 시작하지 않음 (편집 창·고르는 창이 떠 있거나 찍는 중)');
+      if (!config.burstWhileRecording && pointer.onTarget() && manager.recording) return console.log('[AfterClip]', '연사를 시작하지 않음 (녹화 중)');
+      if (!pointer.onTarget()) {
+        const fb = hoveredFrame?.('shot') ? burstHovered?.() : null;
+        if (fb) remoteBursts.set(n, fb);
+        else console.log('[AfterClip]', '연사를 시작하지 않음 (마우스가 영상 위가 아님)');
+        return;
+      }
+      const b = bursts.start(manager.target, {
+        silent: true,
+        onCount: (c) => overlay.burstLook(c),
+        onEnd: () => {
+          overlay.burstLook(null);
+          remoteBursts.delete(n);
+        },
+      });
+      if (b) remoteBursts.set(n, b);
+    },
     frameEditorAnswer,
     openFrameEditor,
+    /** (최상위) iframe이 연사 고르는 창을 띄워 달라고 할 때 띄울 수 있는지 (frames.js canBurst) */
+    frameBurstAnswer: (count) => bursts.frameAnswer(count),
+    /** (최상위) iframe이 보낸 연사 사진 한 장을 고르는 창에 채운다 (frameBurstAnswer가 빈 칸으로 띄워 둠). 저장·복사는 여기서 */
+    frameBurstShot: (m) => bursts.framePut(m),
     /** 마우스가 녹화 대상 영상 위에 있는지와 그 변화 (iframe이 최상위에 알린다) */
     pointerOnTarget: () => pointer.onTarget(),
     onPointerTargetChange: (fn) => pointer.onChange(fn),
     screenshot,
     capturePng,
     /** (iframe) 최상위가 이 프레임 영상의 스크린샷을 클립보드에 넣었다 */
-    shotCopied: () => shotFeedback('clipboard'),
+    shotCopied: copiedByOther,
     showSettings,
     settingsFullscreenExit,
     applyConfig,

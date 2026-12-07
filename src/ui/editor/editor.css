@@ -76,8 +76,9 @@ button.play { width: 34px; padding: 5px 0; }
 /* 여기서 시작·끝: 아이콘만 (설명·키는 title) */
 .edges { display: inline-flex; gap: 4px; }
 button.icon { width: 30px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+button.close { width: 28px; height: 28px; } /* 제목 줄 닫기: X 아이콘만 */
 button.icon svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-/* 낮은 창(작은 임베드 iframe): 안내를 빼고 미리보기·타임라인을 줄인다. 닫기·저장은 제목 줄에 있어 늘 보인다 */
+/* 낮은 창(작은 임베드 iframe): 안내를 빼고 미리보기·타임라인을 줄인다. 닫기는 제목 줄에 있어 늘 보이고, 저장은 Enter로도 된다 */
 @media (max-height: 480px) {
   .box { padding: 8px 10px; gap: 6px; --tlh: 40px; }
   .hint { display: none; }

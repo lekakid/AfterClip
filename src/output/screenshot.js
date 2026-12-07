@@ -17,7 +17,8 @@ export const shotExt = (type) => Object.keys(SHOT_TYPES).find((k) => SHOT_TYPES[
  *   format: file()의 유형 (SHOT_TYPES 키). 기본 png (다른 탭에 보낼 것)
  *   stamp: 캡쳐 시각을 찍을 구석 (prefs/defaults.js STAMP_CORNERS). 빈 문자열이면 찍지 않는다
  *   stampSource: 찍을 시각 (STAMP_SOURCES). 'video'는 영상 재생 위치, 'clock'은 지금 날짜·시계 시각, 'clock-time'은 날짜를 뺀 시계 시각
- * @returns {{ width: number, height: number, blob: Promise<Blob>, file: () => Promise<Blob> }}
+ * @returns {{ width: number, height: number, blob: Promise<Blob>, file: () => Promise<Blob>, canvas: HTMLCanvasElement }}
+ *   canvas: 그린 프레임 (연사가 미리보기를 줄여 그릴 때)
  *   file: 같은 프레임을 format으로 압축한 이미지 (파일로 저장할 때, 클립보드에 넣지 못해 파일로 대신 저장할 때)
  */
 export function captureFrame(video, { raw = false, stamp = '', stampSource = 'video', format = 'png' } = {}) {
@@ -34,7 +35,7 @@ export function captureFrame(video, { raw = false, stamp = '', stampSource = 'vi
   let packed = null;
   const file = () => (packed ??= canvasBlob(canvas, SHOT_TYPES[format] ?? SHOT_TYPES.png));
   // 교차 출처 영상을 그린 캔버스는 읽을 수 없다: toBlob·getImageData가 바로 SecurityError를 던진다
-  return { width: w, height: h, blob: raw ? rawPng(ctx, w, h) : file(), file };
+  return { width: w, height: h, blob: raw ? rawPng(ctx, w, h) : file(), file, canvas };
 }
 
 /**
@@ -129,14 +130,15 @@ function canvasBlob(canvas, type = SHOT_TYPES.png) {
 }
 
 /**
- * 받은 PNG(다른 프레임·탭이 찍은 것)를 파일 유형으로 바꾼다. PNG면 그대로.
+ * 받은 PNG(다른 프레임·탭이 찍은 것)를 파일 유형으로 바꾼다. PNG면 그대로 (recompress면 PNG도 다시 압축).
  * @param {Blob} blob PNG
  * @param {string} format SHOT_TYPES 키
+ * @param {{ recompress?: boolean }} [opts] recompress: 클립보드용 압축 없는 PNG를 파일로 저장할 때
  * @returns {Promise<Blob>}
  */
-export async function convertImage(blob, format) {
+export async function convertImage(blob, format, { recompress = false } = {}) {
   const type = SHOT_TYPES[format];
-  if (!type || type === blob.type) return blob;
+  if (!type || (type === blob.type && !recompress)) return blob;
   const bitmap = await createImageBitmap(blob);
   const canvas = document.createElement('canvas');
   canvas.width = bitmap.width;

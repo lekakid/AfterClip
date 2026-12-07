@@ -1,5 +1,5 @@
 import { GM_addValueChangeListener, GM_getValue, GM_info, GM_registerMenuCommand, GM_setClipboard, GM_setValue, GM_xmlhttpRequest } from '$';
-import { DEFAULTS, loadConfig, normalizeConfig, saveConfig } from './prefs/config.js';
+import { DEFAULTS, loadConfig, migrateConfig, normalizeConfig, saveConfig } from './prefs/config.js';
 import { createApp } from './app.js';
 import { downloadFile } from './output/download.js';
 import { toast } from './ui/toast.js';
@@ -95,6 +95,8 @@ function start(onLoad = true) {
       onSettings: (draft) => app.showSettings({ draft }),
       canEdit: () => app.frameEditorAnswer(),
       onEdit: (clip) => app.openFrameEditor(clip),
+      canBurst: (count) => app.frameBurstAnswer(count),
+      onBurstShot: (m) => app.frameBurstShot(m),
       onConnect: () => {
         if (connected) return;
         connected = true;
@@ -119,6 +121,7 @@ function start(onLoad = true) {
       hover: () => app?.hoverState() ?? { save: false, shot: false },
       onSave: (opts) => app.remoteSave(opts),
       onShot: (opts) => app.remoteShot(opts),
+      onBurst: (m) => app.remoteBurst(m),
     })
     : null;
   const frameDownload = (data, name) => frameBridge?.sendFile(data, name) || downloadFile(data, name);
@@ -132,11 +135,13 @@ function start(onLoad = true) {
     delegate: topBridge?.delegate,
     remoteSettings: IS_TOP ? undefined : async (draft) => !!(await frameBridge?.requestSettings(draft)),
     remoteEditor: IS_TOP ? undefined : async (clip, onSaved) => !!(await frameBridge?.requestEditor(clip, onSaved)),
+    remotePicker: IS_TOP ? undefined : async (shots) => !!(await frameBridge?.requestBurst(shots)),
     remoteCopy: IS_TOP ? undefined : (blob) => frameBridge?.copyViaTop(blob) ?? null,
     settingsInFrame: topBridge?.settingsIn,
     passive,
     hoveredFrame: topBridge?.hovered,
     delegateHovered: topBridge?.delegateHovered,
+    burstHovered: topBridge?.burstHovered,
     shotHovered: topBridge?.shotHovered,
     shotCopied: topBridge?.shotCopied,
     otherTab,
@@ -163,7 +168,7 @@ function start(onLoad = true) {
   // (같은 탭의 다른 프레임에서 바꾼 경우에도 remote가 true인지 확실하지 않으므로 값을 비교한다)
   if (HAS_LISTENER) {
     GM_addValueChangeListener('config', (_name, _old, value) => {
-      const next = normalizeConfig({ ...DEFAULTS, ...value });
+      const next = normalizeConfig({ ...DEFAULTS, ...migrateConfig(value) }); // 예전 버전 탭이 저장한 값일 수 있다
       if (Object.keys(next).some((k) => next[k] !== app.config[k])) app.applyConfig(next);
     });
     GM_addValueChangeListener('overlayPositions', (_name, _old, value) => app.setPositions(value));

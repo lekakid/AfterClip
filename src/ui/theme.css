@@ -33,6 +33,7 @@
   --ac-border: #444;
   --ac-float-rgb: 20,20,20; /* 영상 위에 떠 있는 것(버튼 줄·알림) 바탕. rgba(var(--ac-float-rgb), 투명도)로 쓴다 */
   --ac-secondary: rgba(255,255,255,.14); /* 보조 버튼 */
+  --ac-group: rgba(255,255,255,.035); /* 설정 창 하위 옵션 묶음 상자 */
 
   /* 그림자 */
   --ac-shadow-float: 0 1px 6px rgba(0,0,0,.35);

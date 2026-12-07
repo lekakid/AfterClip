@@ -5,8 +5,15 @@ import monkey from 'vite-plugin-monkey';
 import pkg from './package.json' with { type: 'json' };
 import userscriptMeta from './userscript.meta.js';
 
-// @version은 package.json 버전 그대로다. Tampermonkey는 버전이 올라가야 업데이트로 인식하므로, 배포하려면 package.json 버전을 올린다
-const BUILD_VERSION = pkg.version;
+// GitHub Actions 배포 빌드: release 파일을 업데이트 주소로 넣는다 (GITHUB_REPOSITORY = "소유자/저장소").
+// 로컬 빌드·디버그 빌드에는 넣지 않는다 (로컬에서 설치한 빌드가 release로 덮어써지지 않게)
+const ACTIONS_REPO = process.env.GITHUB_ACTIONS === 'true' ? (process.env.GITHUB_REPOSITORY ?? '') : '';
+// develop pre-release 빌드(.github/workflows/prerelease.yml)는 태그 이름을 넘긴다
+const PRERELEASE_TAG = ACTIONS_REPO ? (process.env.AFTERCLIP_PRERELEASE_TAG ?? '') : '';
+
+// @version은 package.json 버전 그대로다. Tampermonkey는 버전이 올라가야 업데이트로 인식하므로, 배포하려면 package.json 버전을 올린다.
+// develop pre-release는 뒤에 실행 번호를 붙여(1.5.0.12) develop 빌드끼리, 그리고 같은 버전의 정식 release보다 높게 둔다
+const BUILD_VERSION = PRERELEASE_TAG ? `${pkg.version}.${process.env.GITHUB_RUN_NUMBER}` : pkg.version;
 
 /**
  * 개발 서버 전용: 빌드한 유저스크립트(dist/*.user.js)를 손대지 않고 내준다.
@@ -107,10 +114,13 @@ function licenseFile() {
 export default defineConfig(({ command, mode }) => {
   // 디버그 빌드: 개발 서버(시험 페이지)와 `vite build --mode debug`. 배포 빌드에서는 __DEBUG_BUILD__ 분기 코드가 빠진다
   const debug = command === 'serve' || mode === 'debug';
-  // GitHub Actions 배포 빌드: 최신 release의 파일을 업데이트 주소로 넣는다 (GITHUB_REPOSITORY = "소유자/저장소").
-  // 로컬 빌드·디버그 빌드에는 넣지 않는다 (로컬에서 설치한 빌드가 release로 덮어써지지 않게)
-  const repo = !debug && process.env.GITHUB_ACTIONS === 'true' ? process.env.GITHUB_REPOSITORY : '';
-  const releaseUrl = repo ? `https://github.com/${repo}/releases/latest/download` : '';
+  // 정식 release는 최신 release(pre-release 제외)를, develop pre-release는 그 태그의 release를 업데이트 주소로 쓴다
+  const repo = debug ? '' : ACTIONS_REPO;
+  const releaseUrl = !repo
+    ? ''
+    : PRERELEASE_TAG
+      ? `https://github.com/${repo}/releases/download/${PRERELEASE_TAG}`
+      : `https://github.com/${repo}/releases/latest/download`;
   return {
     // 시험용 개발 서버(tools/dev-test.mjs)는 의존성 캐시를 따로 둔다 (사용자 서버 3100의 node_modules/.vite를 건드리지 않게)
     ...(process.env.AFTERCLIP_VITE_CACHE_DIR && { cacheDir: process.env.AFTERCLIP_VITE_CACHE_DIR }),
@@ -142,7 +152,11 @@ export default defineConfig(({ command, mode }) => {
         userscript: {
           // 개발 서버는 머리글 버전을 고정한다. vite-plugin-monkey가 머리글 해시로 GM API를 넘기는 창 키를 만들므로,
           // 서버를 켤 때마다 버전(시각)이 바뀌면 설치해 둔 개발 서버 스크립트와 키가 어긋나 GM_* 가 undefined가 된다
-          ...userscriptMeta({ version: command === 'serve' ? `${pkg.version}.0` : BUILD_VERSION, debug }),
+          ...userscriptMeta({
+            version: command === 'serve' ? `${pkg.version}.0` : BUILD_VERSION,
+            debug,
+            prerelease: Boolean(PRERELEASE_TAG),
+          }),
           ...(releaseUrl && {
             // 업데이트 확인은 머리말만 담은 .meta.js로 가볍게 하고, 새 버전이면 .user.js를 받는다
             updateURL: `${releaseUrl}/AfterClip.meta.js`,

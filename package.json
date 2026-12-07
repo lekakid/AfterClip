@@ -1,6 +1,6 @@
 {
   "name": "afterclip",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "페이지의 video를 항상 버퍼에 녹화해 두고 요청 시 MP4로 저장하는 유저스크립트",
   "license": "MIT",
   "private": true,

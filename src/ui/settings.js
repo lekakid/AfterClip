@@ -262,6 +262,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const burstSound = el('select', {}, ...BURST_SHUTTERS.map((m) => el('option', { value: m, textContent: BURST_SHUTTER_LABELS[m] })));
   burstSound.value = config.burstShutter;
   const alsoFile = el('input', { type: 'checkbox', role: 'switch', checked: config.screenshotAlsoFile });
+  const burstOn = el('input', { type: 'checkbox', role: 'switch', checked: config.burstEnabled });
   const burstRec = el('input', { type: 'checkbox', role: 'switch', checked: config.burstWhileRecording });
   // 켰을 때만 보이는 경고: 연사하는 동안 페이지가 바빠 녹화 프레임이 빠질 수 있다 (고르는 창을 처음 띄울 때 0.2초 등, TESTLOG 2026-12-07)
   const burstRecWarn = collapsible(el('div', { className: 'hint warn', textContent: '⚠️ 녹화 영상이 일부 누락될 수 있습니다.' }), 'burst-warn'); // ⚠(U+26A0)은 기본 표시가 글자라 U+FE0F를 붙여야 컬러 이모지로 그려진다
@@ -418,6 +419,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     screenshotVolume: shotVolume.value,
     burstShutter: burstSound.value,
     screenshotAlsoFile: alsoFile.checked,
+    burstEnabled: burstOn.checked,
     burstWhileRecording: burstRec.checked,
     screenshotStamp: stamp.value,
     screenshotStampSource: stampSource.value,
@@ -431,6 +433,14 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     onSave(next, collectSites(), customList());
   };
   const hint = (text) => el('div', { className: 'hint', textContent: text });
+  // 연사를 끄면 연사에만 쓰는 줄(녹화 중 연사·연사 셔터음)은 고를 필요가 없어 접는다
+  const burstFold = collapsible(el('div', {},
+    row('녹화 중 연사', switchLabel(burstRec), hint('녹화 중에도 연사 기능을 사용합니다.'), burstRecWarn.node),
+    row('연사 셔터음', burstSound, hint('연사로 찍을 때 셔터음을 내는 방식')),
+  ), 'burst-fold');
+  const refreshBurstOn = () => burstFold.open(burstOn.checked);
+  burstOn.addEventListener('change', refreshBurstOn);
+  refreshBurstOn();
   const note = (text) => el('p', { className: 'note', textContent: text });
 
   // 탭: 일반·녹화·스크린샷·단축키. reset은 그 탭 항목만 기본값으로 되돌린다 (저장을 눌러야 반영)
@@ -489,9 +499,9 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         el('h3', {}, '동작 설정'),
         row('스크린샷 버튼', shotSwap.node),
         row('파일로도 저장', switchLabel(alsoFile), hint('클립보드에 복사할 때 같은 이미지를 파일로도 저장')),
-        row('녹화 중 연사', switchLabel(burstRec), hint('녹화 중에도 연사 기능을 사용합니다.'), burstRecWarn.node),
         row('셔터음 크기', shotVolume.node),
-        row('연사 셔터음', burstSound, hint('연사로 찍을 때 셔터음을 내는 방식')),
+        row('연사', switchLabel(burstOn), hint('스크린샷 버튼이나 파일 저장 단축키를 길게 누르면 연사합니다.')),
+        burstFold.node,
         el('h3', {}, '저장 설정'),
         row('캡쳐 시각 넣기', stamp.node),
         sourceFold.node,
@@ -501,6 +511,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       ],
       reset() {
         alsoFile.checked = DEFAULTS.screenshotAlsoFile;
+        burstOn.checked = DEFAULTS.burstEnabled;
+        refreshBurstOn();
         burstRec.checked = DEFAULTS.burstWhileRecording;
         refreshBurstRec();
         shotSwap.value = DEFAULTS.screenshotButtonSwap;

@@ -121,6 +121,11 @@ svg.mouse .pressed { fill: var(--ac-accent); }
 .burst-warn.open { margin-top: 0; }
 .source-fold.open { margin-top: 0; }
 .source-fold .row { margin: 0; }
+/* 연사에만 쓰는 줄 묶음: source-fold처럼 접히면 위 줄과의 여백까지 없애고, 펼치면 안쪽 줄 사이만 보통 간격 */
+.burst-fold { margin-top: -10px; }
+.burst-fold.open { margin-top: 0; }
+.burst-fold .fold-in > div > .row:first-child { margin-top: 0; }
+.burst-fold .fold-in > div > .row:last-child { margin-bottom: 0; }
 /* 캡쳐 시각 위치 (stampPicker): 스위치 아래 16:9 영상 틀. 4분의 1 칸이 단추이고 구석마다 ㄱ자 표시, 고른 구석에 시각을 미리 찍는다 */
 .row:has(> .corner-pick) { align-items: start; }
 .row:has(> .corner-pick) > label { padding-top: 1px; }

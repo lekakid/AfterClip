@@ -91,6 +91,7 @@ export function createApp({
     onSave: (opts) => save(opts),
     onScreenshot: (video, opts) => screenshot(video, opts),
     onBurst: (video, opts) => {
+      if (!config.burstEnabled) return null; // 연사를 껐으면 뗄 때 보통 클릭
       if (!config.burstWhileRecording && manager.recording && video === manager.target) {
         toast(BURST_OFF);
         return null; // 버튼은 보통 클릭으로 처리된다
@@ -161,24 +162,26 @@ ${host}`);
   const shotKey = (hotkey, file, opts) => bindHotkey(
     () => (!isEditorOpen() && !isBurstOpen() && (pointer.onTarget() || hoveredFrame?.('shot') || otherTab?.hasOther('shot')) ? hotkey() : ''),
     () => {
-      if (file && burstBlocked()) {
+      // 연사를 껐으면 파일 저장 키도 누르자마자 한 장 (아래 마지막 분기들)
+      const burst = file && config.burstEnabled;
+      if (burst && burstBlocked()) {
         // 녹화 중: 연사하지 않고 바로 한 장 (길게 누르고 있으면 알림)
         const timer = setTimeout(() => toast(BURST_OFF), BURST_HOLD_MS);
         keyHold = { release: () => clearTimeout(timer) };
         if (pointer.onTarget()) hotkeyShot({ file });
         else frameShot(() => (hoveredFrame?.('shot') ? shotHovered?.({ compressed: true }) : otherTab?.shotOther({ compressed: true })), null, { file });
-      } else if (file && pointer.onTarget() && !bursts.active) {
+      } else if (burst && pointer.onTarget() && !bursts.active) {
         keyHold = bursts.holdKey(manager.target, grabForFile(manager.target), {
           onCount: (n) => overlay.burstLook(n),
           onEnd: () => overlay.burstLook(null),
         });
-      } else if (file && !pointer.onTarget() && hoveredFrame?.('shot') && burstHovered) {
+      } else if (burst && !pointer.onTarget() && hoveredFrame?.('shot') && burstHovered) {
         // iframe 영상: 길게 누르면 그 iframe이 연사하고 고르는 창도 그 iframe에 뜬다
         keyHold = bursts.holdRemote(
           () => burstHovered(),
           () => frameShot(() => (hoveredFrame?.('shot') ? shotHovered?.({ compressed: true }) : null), null, { file: true }),
         );
-      } else if (file && !pointer.onTarget() && !hoveredFrame?.('shot') && otherTab?.hasOther('shot')) {
+      } else if (burst && !pointer.onTarget() && !hoveredFrame?.('shot') && otherTab?.hasOther('shot')) {
         // 다른 탭(따로 띄운 창) 영상: 길게 누르면 그 탭이 연사하고 고르는 창도 그 탭에 뜬다
         keyHold = bursts.holdRemote(
           () => otherTab.burstOther(),
@@ -290,6 +293,7 @@ ${host}`);
         remoteBursts.delete(n);
         return;
       }
+      if (!config.burstEnabled) return console.log('[AfterClip]', '연사를 시작하지 않음 (설정에서 꺼 둠)');
       if (isEditorOpen() || isBurstOpen() || bursts.active) return console.log('[AfterClip]', '연사를 시작하지 않음 (편집 창·고르는 창이 떠 있거나 찍는 중)');
       if (!config.burstWhileRecording && pointer.onTarget() && manager.recording) return console.log('[AfterClip]', '연사를 시작하지 않음 (녹화 중)');
       if (!pointer.onTarget()) {

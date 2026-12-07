@@ -114,28 +114,35 @@ svg.mouse .pressed { fill: var(--ac-accent); }
 .collapse.animate.open { transition-delay: 0s; }
 @media (prefers-reduced-motion: reduce) { .collapse.animate { transition: none; } }
 .fold-in { overflow: hidden; min-height: 0; }
-/* 캡쳐 시각 기준 줄: 접히면 위 줄과의 여백까지 없애(위 줄 margin 10px과 -10px이 겹쳐 0) 다른 줄 사이와 같은 간격이 되게 */
-.source-fold { margin-top: -10px; }
 /* 녹화 중 연사 경고: 접혀 있을 때는 줄 사이 간격(4px)도 없앤다 */
 .burst-warn { grid-column: 2; margin-top: -4px; }
 .burst-warn.open { margin-top: 0; }
-.source-fold.open { margin-top: 0; }
-.source-fold .row { margin: 0; }
-/* 연사에만 쓰는 줄 묶음: source-fold처럼 접히면 위 줄과의 여백까지 없애고, 펼치면 안쪽 줄 사이만 보통 간격 */
-.burst-fold { margin-top: -10px; }
-.burst-fold.open { margin-top: 0; }
-.burst-fold .fold-in > div > .row:first-child { margin-top: 0; }
-.burst-fold .fold-in > div > .row:last-child { margin-bottom: 0; }
-/* 캡쳐 시각 위치 (stampPicker): 스위치 아래 16:9 영상 틀. 4분의 1 칸이 단추이고 구석마다 ㄱ자 표시, 고른 구석에 시각을 미리 찍는다 */
+/* 하위 옵션 묶음 (optionGroup: 연사, 캡쳐 시각 넣기): 부모가 켜지면 부모 줄과 하위 줄이 옅은 상자로 묶이고 사이에 점선.
+   꺼지면 상자는 투명해지고 하위 줄은 접혀 보통 줄처럼 보인다. 상자는 좌우로 10px 나가되 테두리 1 + 안쪽 9px로 줄의 열은 다른 줄과 맞는다.
+   하위 줄은 들여 쓰지 않고 이름만 흐리게.
+   꺼졌을 때 위아래 여백 -9px은 이웃 줄 여백 10px과 겹쳐 1px이 되고, 테두리 1 + 안쪽 줄 여백 8을 더해 보통 줄 사이(10px)와 같아진다. 켜면 상자 바깥에 4px을 더 띄운다 */
+.group { margin: -9px -10px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--ac-radius);
+         transition: background-color .2s ease, border-color .2s ease, margin .2s ease; }
+.group.on { margin: 4px -10px; background: var(--ac-group); border-color: var(--ac-border); }
+/* 그룹 제목(h3, 아래 여백 4px) 바로 밑: 꺼졌을 때 4 - 3 = 1px로 같은 계산이 되게, 켜면 제목과 6px 띄운다 */
+h3 + .group { margin-top: -3px; }
+h3 + .group.on { margin-top: 6px; }
+.group > .row { margin: 8px 0; }
+.group .sub { border-top: 1px dashed var(--ac-border); padding: 2px 0 4px; }
+.group .sub .row { margin: 8px 0; }
+.group .sub .row > label { color: var(--ac-text-muted); }
+@media (prefers-reduced-motion: reduce) { .group { transition: none; } }
+/* 캡쳐 시각 위치 (stampPicker의 picker): 16:9 영상 틀 + 고른 구석 이름. 4분의 1 칸이 단추이고 구석마다 ㄱ자 표시, 고른 구석에 시각을 미리 찍는다.
+   줄 이름은 틀 위쪽에 맞춘다 */
 .row:has(> .corner-pick) { align-items: start; }
-.row:has(> .corner-pick) > label { padding-top: 1px; }
-.corner-pick { justify-self: start; display: flex; flex-direction: column; align-items: flex-start; }
-.corner-pick .frame-wrap { padding-top: 8px; } /* 접히는 안쪽에 두어야 접혔을 때 남지 않는다 */
+.row:has(> .corner-pick) > label { padding-top: 2px; }
+.corner-pick { justify-self: start; display: flex; gap: 10px; align-items: flex-end; }
 .corner-pick button { color: var(--ac-text); background: none; border-radius: 0; padding: 0; }
 .corner-pick button:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: -2px; }
-.switch { display: inline-flex; align-items: center; gap: 8px; }
-.frame-wrap { display: flex; gap: 10px; align-items: flex-end; }
-.frame-wrap .where { font-size: 12px; color: var(--ac-text-muted); padding-bottom: 2px; }
+.corner-pick .where { font-size: 12px; color: var(--ac-text-muted); padding-bottom: 2px; }
+/* 캡쳐 시각 넣기 스위치 (단추): 체크박스 스위치 줄과 같은 모양·글자색 */
+.row > .switch { justify-self: start; display: inline-flex; align-items: center; gap: 8px; color: var(--ac-text-label); background: none; border-radius: 0; padding: 0; }
+.row > .switch:focus-visible { outline: 2px solid var(--ac-accent); outline-offset: 2px; }
 /* 날짜가 든 가장 긴 시각(캡쳐한 시각)도 틀 안에 들어가는 너비 */
 .frame { position: relative; width: 196px; height: 110px; border: 1px solid var(--ac-border); border-radius: var(--ac-radius); background: rgb(var(--ac-float-rgb)); overflow: hidden; }
 .frame .play { position: absolute; left: 50%; top: 50%; translate: -50% -50%; border-left: 12px solid color-mix(in srgb, var(--ac-text-strong) 20%, transparent);

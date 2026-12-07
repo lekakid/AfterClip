@@ -121,10 +121,19 @@ function collapsible(content, className = '') {
 }
 
 /**
- * 캡쳐 시각 위치 고르기: 켜고 끄는 스위치 + 영상 틀. 틀의 4분의 1 칸이 각각 그 구석을 고르는 단추이고,
- * 구석마다 카메라 화면 같은 ㄱ자 표시를 둔다 (고른 구석은 굵고 강조색). 고른 구석에 기준(source())에 맞는 시각을 미리 찍는다.
- * 틀은 켰을 때만 펼쳐 보이고(collapsible), 다시 켜면 마지막으로 고른 구석(처음이면 오른쪽 아래)으로 돌아간다.
- * value는 '' 또는 STAMP_CORNERS 중 하나. 사용자가 바꾸면 onChange를 부른다 (value를 코드로 바꾸면 부르지 않음)
+ * 하위 옵션 묶음: 부모 줄과 그 아래 접히는 하위 줄(fold)을 한 상자에 담는다. on(true)이면 상자 바탕·테두리가 보이고
+ * 하위 줄 위에 점선이 그어진다 (settings.css .group). 펼치고 접는 것은 fold.open으로 따로 한다
+ */
+function optionGroup(parentRow, fold) {
+  const node = el('div', { className: 'group' }, parentRow, fold.node);
+  return { node, on: (on) => node.classList.toggle('on', on) };
+}
+
+/**
+ * 캡쳐 시각 넣기: 켜고 끄는 스위치(toggle, "캡쳐 시각 넣기" 줄)와 위치를 고르는 영상 틀(picker, 하위 줄 "캡쳐 시각 위치")을 따로 돌려준다.
+ * 틀의 4분의 1 칸이 각각 그 구석을 고르는 단추이고, 구석마다 카메라 화면 같은 ㄱ자 표시를 둔다 (고른 구석은 굵고 강조색).
+ * 고른 구석에 기준(source())에 맞는 시각을 미리 찍는다. 다시 켜면 마지막으로 고른 구석(처음이면 오른쪽 아래)으로 돌아간다.
+ * 틀을 접고 펼치는 것은 하위 줄 묶음이 한다. value는 '' 또는 STAMP_CORNERS 중 하나. 사용자가 바꾸면 onChange를 부른다 (value를 코드로 바꾸면 부르지 않음)
  */
 function stampPicker(initial, source, onChange) {
   let value = '';
@@ -135,12 +144,10 @@ function stampPicker(initial, source, onChange) {
     el('span', { className: 'stamp' })));
   const frame = el('div', { className: 'frame' }, el('span', { className: 'play' }), ...quads);
   const where = el('span', { className: 'where' });
-  const fold = collapsible(el('div', { className: 'frame-wrap' }, frame, where));
-  const node = el('div', { className: 'corner-pick' }, toggle, fold.node);
+  const picker = el('div', { className: 'corner-pick' }, frame, where);
   const paint = () => {
     toggle.ariaChecked = String(!!value);
     state.textContent = value ? '켜짐' : '꺼짐';
-    fold.open(!!value);
     where.textContent = value ? STAMP_LABELS[value] : '';
     const text = STAMP_SAMPLES[source()] ?? '';
     for (const q of quads) {
@@ -161,7 +168,7 @@ function stampPicker(initial, source, onChange) {
   toggle.addEventListener('click', () => pick(value ? '' : last));
   for (const q of quads) q.addEventListener('click', () => pick(q.dataset.corner));
   set(initial);
-  return { node, paint, get value() { return value; }, set value(v) { set(v); } };
+  return { toggle, picker, paint, get value() { return value; }, set value(v) { set(v); } };
 }
 
 /** 이 프레임에 설정 창이 떠 있는지 (떠 있는 동안 영상 위 버튼을 띄우지 않는다) */
@@ -272,11 +279,13 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   refreshBurstRec();
   const stampSource = el('select', {}, ...STAMP_SOURCES.map((s) => el('option', { value: s, textContent: STAMP_SOURCE_LABELS[s] })));
   stampSource.value = config.screenshotStampSource;
-  // 넣지 않으면 기준은 고를 필요가 없어 줄째 접는다 (줄은 row를 정의한 뒤에 만든다)
-  let sourceFold = null;
+  // 넣지 않으면 위치·기준은 고를 필요가 없어 하위 줄째 접는다 (줄은 row를 정의한 뒤에 만든다)
+  let stampFold = null;
+  let stampGroup = null;
   const refreshStamp = () => {
     stampSource.disabled = !stamp.value;
-    sourceFold?.open(!!stamp.value);
+    stampFold?.open(!!stamp.value);
+    stampGroup?.on(!!stamp.value);
     stamp.paint();
   };
   const stamp = stampPicker(config.screenshotStamp, () => stampSource.value, refreshStamp);
@@ -387,7 +396,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   for (const i of [seconds, side]) i.addEventListener('input', refreshHints);
 
   const row = (label, control, ...hints) => el('div', { className: 'row' }, el('label', {}, ...[label].flat()), control, ...hints);
-  sourceFold = collapsible(row('캡쳐 시각 기준', stampSource), 'source-fold');
+  stampFold = collapsible(el('div', { className: 'sub' }, row('캡쳐 시각 위치', stamp.picker), row('캡쳐 시각 기준', stampSource)));
+  stampGroup = optionGroup(row('캡쳐 시각 넣기', stamp.toggle), stampFold);
   refreshStamp();
   // 바꾸면 녹화를 다시 시작하는 설정: 이름 끝과 그 설명 앞에 같은 표시를 단다
   const mark = () => el('span', { className: 'mark', textContent: '*' });
@@ -434,11 +444,15 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   };
   const hint = (text) => el('div', { className: 'hint', textContent: text });
   // 연사를 끄면 연사에만 쓰는 줄(녹화 중 연사·연사 셔터음)은 고를 필요가 없어 접는다
-  const burstFold = collapsible(el('div', {},
+  const burstFold = collapsible(el('div', { className: 'sub' },
     row('녹화 중 연사', switchLabel(burstRec), hint('녹화 중에도 연사 기능을 사용합니다.'), burstRecWarn.node),
     row('연사 셔터음', burstSound, hint('연사로 찍을 때 셔터음을 내는 방식')),
-  ), 'burst-fold');
-  const refreshBurstOn = () => burstFold.open(burstOn.checked);
+  ));
+  const burstGroup = optionGroup(row('연사', switchLabel(burstOn), hint('스크린샷 버튼이나 파일 저장 단축키를 길게 누르면 연사합니다.')), burstFold);
+  const refreshBurstOn = () => {
+    burstFold.open(burstOn.checked);
+    burstGroup.on(burstOn.checked);
+  };
   burstOn.addEventListener('change', refreshBurstOn);
   refreshBurstOn();
   const note = (text) => el('p', { className: 'note', textContent: text });
@@ -500,11 +514,9 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         row('스크린샷 버튼', shotSwap.node),
         row('파일로도 저장', switchLabel(alsoFile), hint('클립보드에 복사할 때 같은 이미지를 파일로도 저장')),
         row('셔터음 크기', shotVolume.node),
-        row('연사', switchLabel(burstOn), hint('스크린샷 버튼이나 파일 저장 단축키를 길게 누르면 연사합니다.')),
-        burstFold.node,
+        burstGroup.node,
         el('h3', {}, '저장 설정'),
-        row('캡쳐 시각 넣기', stamp.node),
-        sourceFold.node,
+        stampGroup.node,
         row('파일 유형', shotFormat),
         row('파일 이름', shotName.field, shotName.tokenBar),
         row('미리보기', shotName.preview),

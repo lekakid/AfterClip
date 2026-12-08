@@ -28,6 +28,7 @@ export const DEFAULTS = {
   screenshotButtonSwap: false, // 스크린샷 버튼: false면 클릭은 클립보드·오른쪽 클릭은 PNG 파일, true면 서로 바꿈 (예전 screenshotTarget은 버림)
   showOverlay: true, // 영상 위에 녹화 상태와 저장 버튼 표시. false면 Shift를 누른 채 영상에 마우스를 올릴 때만 (ui/overlay.js)
   showGrip: true, // 버튼 줄의 위치 손잡이 표시. false면 Shift를 누른 동안만 (ui/overlay.js)
+  blockPremium: true, // 유료·멤버 전용 콘텐츠(YouTube 멤버십 등)는 녹화·스크린샷을 막는다 (record/guard.js)
   debug: false, // 디버그 모드: 저장 뒤 MP4를 다시 읽어 분석하고, 진단 로그 복사 알림을 띄운다
 };
 
@@ -92,7 +93,7 @@ export function normalizeConfig(cfg) {
   if (!BURST_SHUTTERS.includes(out.burstShutter)) out.burstShutter = DEFAULTS.burstShutter;
   if (!SHOT_FORMATS.includes(out.screenshotFormat)) out.screenshotFormat = DEFAULTS.screenshotFormat;
   for (const k of ['recordFileName', 'screenshotFileName']) out[k] = normalizeFileName(out[k]);
-  for (const k of ['showOverlay', 'showGrip', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotAlsoFile', 'burstEnabled', 'burstWhileRecording', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
+  for (const k of ['showOverlay', 'showGrip', 'saveButtonSwap', 'screenshotButtonSwap', 'screenshotAlsoFile', 'burstEnabled', 'burstWhileRecording', 'blockPremium', 'debug']) if (typeof out[k] !== 'boolean') out[k] = DEFAULTS[k];
   return out;
 }
 

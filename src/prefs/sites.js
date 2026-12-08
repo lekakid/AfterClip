@@ -19,7 +19,7 @@
 export const SITES = [
   // 국내
   { id: 'naver', name: '네이버 (치지직·TV·스포츠)', hosts: ['*.naver.com'], titles: ['치지직', 'CHZZK', 'NAVER', '네이버', '네이버 TV', '네이버TV', 'NAVER TV', '네이버 스포츠', '네이버 블로그', '네이버 카페'] },
-  { id: 'soop', name: 'SOOP (아프리카TV)', hosts: ['*.sooplive.co.kr', '*.afreecatv.com'], titles: ['SOOP', '숲', '아프리카TV', 'AfreecaTV'] },
+  { id: 'soop', name: 'SOOP (아프리카TV)', hosts: ['*.sooplive.com', '*.sooplive.co.kr', '*.afreecatv.com'], titles: ['SOOP', '숲', '아프리카TV', 'AfreecaTV'] },
   { id: 'kakao', name: '다음·카카오TV', hosts: ['*.daum.net', 'tv.kakao.com', 'play-tv.kakao.com'], titles: ['다음', 'Daum', '카카오TV', 'Kakao TV'] },
   // 해외 방송·동영상
   { id: 'youtube', name: 'YouTube', hosts: ['*.youtube.com', '*.youtube-nocookie.com'], titles: ['YouTube'] },

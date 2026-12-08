@@ -265,6 +265,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
   const offset = el('input', { type: 'number', min: -2000, max: 2000, step: 10, value: config.audioOffsetMs });
   const overlay = el('input', { type: 'checkbox', role: 'switch', checked: config.showOverlay });
   const grip = el('input', { type: 'checkbox', role: 'switch', checked: config.showGrip });
+  const premium = el('input', { type: 'checkbox', role: 'switch', checked: config.blockPremium });
   const shotVolume = volumeSlider(config.screenshotVolume);
   const burstSound = el('select', {}, ...BURST_SHUTTERS.map((m) => el('option', { value: m, textContent: BURST_SHUTTER_LABELS[m] })));
   burstSound.value = config.burstShutter;
@@ -425,6 +426,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
     audioOffsetMs: Math.round(clamp(Number(offset.value), -2000, 2000, 0)),
     showOverlay: overlay.checked,
     showGrip: grip.checked,
+    blockPremium: premium.checked,
     screenshotButtonSwap: shotSwap.value,
     screenshotVolume: shotVolume.value,
     burstShutter: burstSound.value,
@@ -465,6 +467,8 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
         el('h3', {}, '표시 설정'),
         row('영상 위 버튼', switchLabel(overlay, '표시', '표시 안 함'), hint(`끄면 ${REVEAL_KEY}를 누른 동안만 보임`)),
         row('위치 손잡이', switchLabel(grip, '표시', '표시 안 함'), hint(`끄면 ${REVEAL_KEY}를 누른 동안만 보임`)),
+        el('h3', {}, '콘텐츠 보호'),
+        row('유료 콘텐츠 보호', switchLabel(premium), hint('(실험적) 멤버십·유료 영상은 녹화·스크린샷을 막음')),
         el('h3', {}, '사이트별 동작'),
         siteGrid,
         addRow,
@@ -476,6 +480,7 @@ export function openSettings({ config: saved, siteModes: savedModes = {}, custom
       reset() {
         overlay.checked = DEFAULTS.showOverlay;
         grip.checked = DEFAULTS.showGrip;
+        premium.checked = DEFAULTS.blockPremium;
         for (const s of siteBoxes) {
           s.box.value = DEFAULT_SITE_MODE;
           s.paint();

@@ -15,6 +15,9 @@ export default function userscriptMeta({ version, debug, prerelease = false }) {
     match: ['*://*/*'],
     'run-at': 'document-idle',
     // GM_xmlhttpRequest: 다른 탭이 만든 스크린샷 blob URL을 읽는다 (Chrome만, src/tabs.js)
+    // 유료·멤버 전용 판별에 사이트 API도 읽는다 (src/record/guard.js)
     grant: ['GM_getValue', 'GM_setValue', 'GM_addValueChangeListener', 'GM_setClipboard', 'GM_xmlhttpRequest'],
+    // GM_xmlhttpRequest로 받는 곳: 유료·멤버 전용 판별 API (치지직·SOOP·Bilibili). blob URL은 @connect가 필요 없다
+    connect: ['api.chzzk.naver.com', 'api.m.sooplive.com', 'api.bilibili.com'],
   };
 }

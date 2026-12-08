@@ -6,7 +6,8 @@ import { toast } from './ui/toast.js';
 import { createFrameBridge, createTopBridge } from './link/frames.js';
 import { ReplayManager } from './record/manager.js';
 import { createTabLink } from './link/tabs.js';
-import { normalizeCustomSites, normalizeSiteModes, setCustomSites, siteModeOf } from './prefs/sites.js';
+import { normalizeCustomSites, normalizeSiteModes, setCustomSites, siteModeOf, siteOf } from './prefs/sites.js';
+import { premiumRule } from './record/guard.js';
 
 const TAG = '[AfterClip]';
 // package.json 버전 (vite.config.js에서 주입). 로그로 어느 빌드가 돌고 있는지 확인한다.
@@ -62,6 +63,26 @@ const fetchBlob = typeof GM_xmlhttpRequest === 'function' && !/Firefox\//.test(n
   })
   : undefined;
 
+/**
+ * 유료·멤버 전용 판별에 쓸 사이트 API를 JSON으로 받는다 (record/guard.js). 페이지의 CORS·쿠키와 상관없이 받으려고
+ * GM_xmlhttpRequest를 쓴다. 쿠키는 사이트가 직접 부를 때처럼 싣는다 (Bilibili는 쿠키가 없으면 412로 거절함). 받을 주소는 머리글 @connect
+ */
+const fetchJson = typeof GM_xmlhttpRequest === 'function'
+  ? ({ url, method = 'GET', headers, body }) => new Promise((resolve, reject) => {
+    GM_xmlhttpRequest({
+      url,
+      method,
+      headers,
+      data: body,
+      timeout: 10_000,
+      responseType: 'json',
+      onload: (r) => (r.status >= 200 && r.status < 300 && r.response && typeof r.response === 'object' ? resolve(r.response) : reject(new Error(`응답 ${r.status}`))),
+      onerror: () => reject(new Error('받지 못함')),
+      ontimeout: () => reject(new Error('시간 초과')),
+    });
+  })
+  : undefined;
+
 // 프레임 사이 명령 통로 (frames.js 참고). 페이지가 읽거나 쓸 수 없는 GM 저장소를 쓴다.
 // 변경 알림이 없으면 명령을 받을 수 없어 프레임을 잇지 않는다 (postMessage만으로는 페이지가 명령을 흉내 낼 수 있음)
 const bus = HAS_LISTENER && {
@@ -84,7 +105,8 @@ function start(onLoad = true) {
   const auto = onLoad && siteMode === 'auto';
   if (on) console.log(TAG, `버전 ${VERSION}`, IS_TOP ? '' : `(iframe ${location.host})`, auto ? '자동 녹화' : '수동 녹화', HANDLER, HAS_LISTENER ? '' : '(변경 알림 없음: 프레임·탭 연결 안 함)');
 
-  const manager = new ReplayManager({ mode: auto ? 'auto' : 'manual', enabled: on });
+  // 유료·멤버 전용 판별은 이 프레임 사이트의 판별기로 (guard.js. 판별기가 없는 사이트는 막지 않음)
+  const manager = new ReplayManager({ mode: auto ? 'auto' : 'manual', enabled: on, premium: premiumRule(siteOf(location.hostname)?.id, { fetchJson }) });
   manager.init();
 
   let connected = !passive;

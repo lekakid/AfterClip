@@ -81,6 +81,10 @@ export function createApp({
 
   // 녹화를 켠 영상을 녹화할 수 없으면 한 번 알린다 (영상 위 버튼에도 "녹화 불가"로 표시됨)
   manager.onUnavailable = (_video, reason) => toast(`이 영상은 녹화할 수 없음\n${reason}`, { error: true, duration: 8000 });
+  // 유료·멤버 전용으로 바뀌면 띄워 둔 편집 창(그 영상의 녹화)도 닫는다
+  manager.onPremium = () => {
+    if (isEditorOpen()) currentEditor().close();
+  };
 
   const overlay = new Overlay({
     getTarget: () => manager.target,

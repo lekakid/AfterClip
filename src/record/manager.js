@@ -23,8 +23,8 @@ export function failureReason(e) {
  * 프레임을 한 장 만들어 보고 바로 닫는다. 교차 출처 영상이면 SecurityError가 난다.
  * @returns {string | null} 녹화 불가 이유
  */
-function probe(video) {
-  const blocked = precheck(video);
+function probe(video, guard) {
+  const blocked = precheck(video) ?? guard(video);
   if (blocked) return blocked;
   try {
     new VideoFrame(video).close();
@@ -52,19 +52,29 @@ function probe(video) {
  * 사이트 켜고 끄기(setEnabled): 설정에서 사이트를 '사용 안 함'으로 바꾸면 녹화를 멈추고 버퍼·대상을 비운 뒤 영상을 보지 않는다.
  * 다시 켜면 녹화를 켜지 않은 채(대기) 영상을 고른다. 자동 사이트로 바꿨어도 녹화는 페이지를 새로 불러온 뒤에 켜진 채 시작한다.
  *
+ * 유료·멤버 전용 콘텐츠(guard.js, 설정 blockPremium): 녹화 대상이 판별되면 녹화 불가로 표시하고, 녹화 중이면 멈추고 버퍼를 비운다.
+ * 페이지를 새로 불러오지 않고 영상이 바뀌는 사이트가 있어 1초마다 대상을 다시 판별하고(#recheck), 저장 직전에도 본다.
+ * 판별에서 빠지면(다른 영상으로 이동, 설정을 끔) 녹화 불가를 풀고, 녹화를 켜 두었으면 다시 녹화한다.
+ *
  * 탭 숨김: 탭이 백그라운드로 가면 녹화를 끊고 버퍼를 비운다. 다시 보이면 대상 영상이 재생 중일 때 새로 녹화한다.
  * (숨겨진 탭에서는 프레임이 드물게 오고, 한동안 입력이 없는 코덱을 브라우저가 회수한다)
  */
 export class ReplayManager {
   /**
-   * @param {{ getConfig?: () => object, onUnavailable?: (video: HTMLVideoElement, reason: string) => void, mode?: 'manual' | 'auto', enabled?: boolean }} [opts]
+   * @param {{ getConfig?: () => object, onUnavailable?: (video: HTMLVideoElement, reason: string) => void, mode?: 'manual' | 'auto', enabled?: boolean, premium?: ((video: HTMLVideoElement) => string | null) | null }} [opts]
    *   onUnavailable: 녹화를 켠 상태에서 대상 영상을 녹화할 수 없다고 판단했을 때 (같은 소스에 한 번)
+   *   onPremium: 유료·멤버 전용으로 판별되어 녹화를 막았을 때 (app.js가 편집 창을 닫는다)
+   *   premium: 이 사이트의 유료·멤버 전용 판별 함수 (guard.js premiumRule). 없으면 막지 않는다
    *   mode: 'auto'면 녹화를 켠 채 시작한다 (사이트별 설정)
    *   enabled: false면 사이트가 꺼진 채 시작한다 (setEnabled(true)로 켬)
    */
-  constructor({ getConfig = loadConfig, onUnavailable, mode = 'manual', enabled = true } = {}) {
+  constructor({ getConfig = loadConfig, onUnavailable, onPremium, mode = 'manual', enabled = true, premium = null } = {}) {
     this.getConfig = getConfig;
     this.onUnavailable = onUnavailable;
+    this.onPremium = onPremium;
+    this.premium = premium;
+    this.blockPremium = true; // 설정 blockPremium (init·applyConfig에서 읽음)
+    this.premiumBlocked = new WeakSet(); // failed 중 유료·멤버 전용으로 막은 video (판별에서 빠지면 푼다)
     this.enabled = enabled;
     this.initialized = false;
     this.armed = enabled && mode === 'auto';
@@ -92,6 +102,10 @@ export class ReplayManager {
       if (this.enabled && v instanceof HTMLVideoElement && this.session?.video !== v && !this.failed.has(v)) this.#markFailed(v, 'DRM(저작권 보호) 영상');
     }, true);
     document.addEventListener('visibilitychange', () => this.#onVisibility());
+    if (this.premium) {
+      this.blockPremium = this.getConfig().blockPremium !== false;
+      setInterval(() => this.#recheck(), 1000);
+    }
     this.#considerInitial();
   }
 
@@ -137,8 +151,54 @@ export class ReplayManager {
   #choose(video) {
     if (this.target !== video) this.#dropHeld();
     this.target = video;
-    const reason = probe(video);
+    const reason = probe(video, this.#guardMark);
     if (reason) this.#markFailed(video, reason);
+  }
+
+  /** 유료·멤버 전용이면 그 이유 (설정을 껐거나 판별기가 없으면 null) */
+  #guard(video) {
+    return this.blockPremium && this.premium ? this.premium(video) : null;
+  }
+
+  /** #guard와 같고, 막으면 녹화 불가를 유료·멤버 전용으로 표시한 것으로 적어 둔다 (판별에서 빠지면 #recheck가 푼다) */
+  #guardMark = (video) => {
+    const reason = this.#guard(video);
+    if (reason) this.premiumBlocked.add(video);
+    return reason;
+  };
+
+  /**
+   * 영상을 찍거나 녹화할 수 없으면 그 이유 (스크린샷·연사가 쓴다). 녹화 대상이 아닌 영상도 유료·멤버 전용인지 본다
+   * @returns {string | null}
+   */
+  blockedReason(video) {
+    if (!video) return null;
+    return this.failed.get(video) ?? (this.enabled ? this.#guard(video) : null);
+  }
+
+  /**
+   * 녹화 대상을 유료·멤버 전용인지 다시 판별한다 (1초마다, 저장 직전, 설정이 바뀔 때).
+   * 새로 해당하면 녹화를 멈추고 버퍼를 비운 뒤 녹화 불가로 표시하고, 빠지면 녹화 불가를 풀고 녹화를 켜 두었으면 다시 녹화한다.
+   */
+  #recheck() {
+    const video = this.target;
+    if (!this.enabled || !video) return;
+    const blocked = this.premiumBlocked.has(video) && this.failed.has(video);
+    const reason = this.#guard(video);
+    if (reason && !this.failed.has(video)) {
+      this.premiumBlocked.add(video);
+      if (this.session || this.held) console.log(TAG, '유료·멤버 전용 콘텐츠 → 녹화를 멈추고 버퍼를 비움');
+      this.session?.stop(reason);
+      this.session = null;
+      this.#dropHeld();
+      this.#markFailed(video, reason);
+      this.onPremium?.(video, reason);
+    } else if (!reason && blocked) {
+      this.failed.delete(video);
+      this.premiumBlocked.delete(video);
+      console.log(TAG, '유료·멤버 전용이 아님 → 녹화 불가를 풂');
+      if (this.armed && video.isConnected && !video.paused && !video.ended && video.videoWidth && !document.hidden) this.#startFor(video);
+    }
   }
 
   #markFailed(video, reason) {
@@ -157,7 +217,7 @@ export class ReplayManager {
     if (this.armed) return true;
     if (video) {
       // 재생 전이라 미리 확인하지 못한 영상도 여기서 본다
-      const reason = this.failed.get(video) ?? (video.videoWidth ? probe(video) : null);
+      const reason = this.failed.get(video) ?? (video.videoWidth ? probe(video, this.#guardMark) : null);
       if (reason) {
         this.target = video;
         if (!this.failed.has(video)) this.#markFailed(video, reason);
@@ -215,6 +275,7 @@ export class ReplayManager {
 
   #onSourceChange(video) {
     this.failed.delete(video); // 소스가 바뀌었으니 다시 시도해 볼 수 있다
+    this.premiumBlocked.delete(video);
     if (!this.enabled) return;
     if (this.target !== video) return;
     this.#dropHeld();
@@ -245,6 +306,11 @@ export class ReplayManager {
     this.session?.stop('녹화 대상 영상이 바뀜');
     this.#dropHeld();
     this.target = video;
+    const blocked = this.#guardMark(video);
+    if (blocked) {
+      this.#markFailed(video, blocked);
+      return;
+    }
     const session = new ReplaySession(video, this.getConfig(), {
       onFatal: (e) => {
         if (this.session === session) this.session = null;
@@ -274,6 +340,10 @@ export class ReplayManager {
    * @returns {boolean} 세션을 다시 시작했는지
    */
   applyConfig(prev, next) {
+    if (prev.blockPremium !== next.blockPremium) {
+      this.blockPremium = next.blockPremium !== false;
+      this.#recheck();
+    }
     if (RESTART_KEYS.some((k) => prev[k] !== next[k])) {
       const had = !!this.session;
       this.restart();
@@ -313,6 +383,7 @@ export class ReplayManager {
 
   /** 녹화 중이면 최근 seconds초를 저장한다. 중단하고 남긴 버퍼면 저장한 뒤 비운다 */
   async exportMp4(seconds) {
+    this.#recheck(); // 영상이 바뀐 직후라 아직 다시 판별하지 않았을 수 있다
     if (this.recording) return this.session.exportMp4(seconds);
     const held = await this.#heldToSave();
     const result = await held.exportMp4(seconds);
@@ -325,6 +396,7 @@ export class ReplayManager {
    * 중단하고 남긴 버퍼면 잡은 구간을 저장할 때 비운다 (편집 창을 그냥 닫으면 남겨 둔다).
    */
   async captureClip() {
+    this.#recheck();
     if (this.recording) return this.session.capture();
     const held = await this.#heldToSave();
     const clip = await held.capture();

@@ -56,6 +56,19 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 - **다른 프로세스의 프레임에 큰 ArrayBuffer를 postMessage로 넘기면(transfer 포함) 받는 쪽 메인 스레드가 통째로 복사하며 멈춘다** (Chrome 487MB: 보내기 0.37초, 받는 최상위 0.57초 멈춤). Blob으로 보내면 보내기는 바로 끝나고 받는 쪽이 `arrayBuffer()`로 비동기로 읽는다 (Chrome 0.77초·Firefox 1.4초, 그동안 브라우저(메인) 프로세스가 같은 크기를 잠깐 들고 있음) → 편집 창 녹화(`frames.js` `packClip`)
 - **Firefox는 재생 중 YouTube가 영상 소스를 바꾸는 순간 `new VideoFrame(video)`가 InvalidStateError를 낸다** ("The video has not been initialized yet"·"not ready yet"). 그 프레임만 건너뛴다 (`capture/video-source.js`. 교차 출처 SecurityError는 그대로 멈춤)
 
+## 유료 콘텐츠 표시
+
+사이트마다 유료·멤버 전용 콘텐츠를 알아보는 단서 (`record/guard.js`). 로그인하지 않은 시험 프로필에서 확인했다. 유료 콘텐츠는 멤버가 아니면 재생되지 않아, 멤버가 볼 때의 값은 사이트 스크립트가 같은 값으로 시청을 막는 것으로 판단했다.
+
+
+- **YouTube 멤버 전용(회원 전용) 영상의 시청 페이지는 제목 줄 `ytd-watch-metadata` > `ytd-badge-supported-renderer` 안에 `badge-shape.ytBadgeShapeMembership` 배지를 단다.** 글자는 언어를 따른다(한국어 "회원 전용"). 목록 칸(채널 멤버십 탭 등)의 같은 배지는 `.ytBadgeShapeCommerce`이고, 예전 화면은 `.badge-style-type-members-only` 클래스였다. 같은 배지가 숨은 예전 정보 칸(`ytd-video-primary-info-renderer`)에도 있다. 멤버가 아니어도 배지는 보이고 영상은 재생되지 않는다 → 판별은 제목 줄 배지로 (`record/guard.js`)
+- **YouTube에서 페이지 안에서 다른 영상으로 옮기면 주소는 바로 바뀌지만 제목 줄 배지는 0.5~1.5초 뒤에 바뀐다.** 그사이 판별은 앞 영상 기준이다. 멤버 전용 영상으로 옮기면 그동안 녹화가 시작될 수 있어 1초마다 다시 판별해 멈추고 버퍼를 비우며, 저장·편집 창을 열기 직전에도 다시 판별한다
+- **치지직은 화면에 표시가 없고, 라이브 상세·다시보기 상세 API의 `membershipBenefitType`(`NONE`·`MEMBER_ONLY`·`MEMBER_PREFERRED`)과 `paidProduct`(`{ paidProductId, accessible }`)로 나눈다.** 사이트 스크립트가 `MEMBER_ONLY`면 구독 안내를 띄우고, `paidProductId`가 있고 `accessible`이 아니면 막는다. 인기 채널 다시보기 254개는 모두 `NONE`·`null`이었다 (`paidPromotion`은 유료 광고 포함 표시라 상관없음)
+- **SOOP 다시보기의 공개 범위는 `auth_no`다** (사이트 스크립트의 상수: 101 전체, 102 비공개, 103 팬, 104 팬클럽, 105 클럽BJ, 106 매니저, 107 구독). 107은 "구독 플러스 전용" 다시보기로, 구독팬이 아니면 플레이어에 그 안내만 뜨고 재생되지 않는다. 방송국 목록 API(`api-channel.sooplive.com/v1.3/channel/<아이디>/vod/<review·normal>`)의 `authNo`, 다시보기 정보 API의 `auth_no`가 같은 값이다. 목록 칸에는 `구독+` 표시가 붙지만 재생 화면에는 없다
+- **SOOP 주소는 `sooplive.com`으로 옮겨 갔다.** `www.sooplive.co.kr`은 `www.sooplive.com`으로 넘어가고, 다시보기는 `vod.sooplive.com`이다 (`prefs/sites.js`에 둘 다 둠)
+- **Bilibili 영상 정보 API(`api.bilibili.com/x/web-interface/view`)는 쿠키 없이 부르면 412로 거절한다.** 쿠키를 실으면 받는다. 충전 전용은 `is_upower_exclusive`, 유료는 `rights.pay`·`ugc_pay`·`arc_pay`. 같은 값이 페이지 전역 `__INITIAL_STATE__.videoData`에도 있지만 스크립트 글자로는 들어 있지 않아 유저스크립트(샌드박스)가 읽을 수 없다
+- **판별하지 못한 사이트**: Twitch는 로그인하지 않은 GQL로 다시보기 목록을 받지 못한다(빈 목록). 트위캐스 방송 정보(`streamserver.php`)에는 멤버십·유료 값이 없다. X·Instagram·TikTok·Facebook의 구독자 전용 콘텐츠는 로그인해야 보여 확인하지 못했다
+
 ## 탭 사이 blob URL
 
 - **페이지는 다른 출처가 만든 blob URL을 읽을 수 없다** (Chrome·Firefox. 같은 출처의 다른 탭은 읽음). 다른 출처 탭 안에 만든 쪽과 같은 출처 iframe을 띄워도 못 읽는다 (최상위 사이트마다 나뉨. Firefox는 `privacy.partition.bloburl_per_partition_key`, 기본 켜짐).

@@ -55,6 +55,8 @@
 | `muted=1`                                 | 요소를 음소거한 채 녹화 (음소거해도 원래 소리가 녹음되는지)                                                                                                                  |
 | `audio=element`                           | 폴백 소리 파이프라인(Web Audio → ScriptProcessor)를 강제. 녹화 초반 몇 초는 싱크가 흔들리므로 `record=40` 이상으로 잰다                                                      |
 | `drm=1`                                   | Clear Key MediaKeys를 붙여 DRM 영상 시뮬레이션 (녹화 불가 표시 확인, `ui=1`과 함께)                                                                                          |
+| `premium=1`                               | 영상을 YouTube 시청 페이지 구조(`ytd-watch-flexy` > `#movie_player`, 제목 줄 멤버십 배지)에 넣어 유료·멤버 전용 영상 흉내 (`guard.js`의 YouTube 판별 그대로, `manager=1`·`ui=1`과 함께). `window.__premium(false/true)`로 배지만 떼고 다는 페이지 안 이동 흉내, `premium=0`이면 배지 없이 시작 |
+| `premiumApi=MEMBER_ONLY`                  | 사이트 API로 판별하는 사이트 흉내: 치지직 다시보기 주소로 판별하고 API 응답(`membershipBenefitType`)은 300ms 뒤 흉내 낸 값으로 (`manager=1`·`ui=1`과 함께). `window.__premiumApi('NONE')`으로 응답 값을 바꾸고 받아 둔 결과를 비움, 받은 횟수 `window.__premiumApiCalls` |
 | `cross=1`                                 | 개발 서버 `/__clip`에 올려 다른 출처(localhost ↔ 127.0.0.1)에서 재생 → 교차 출처 영상                                                                                        |
 | `short=1080&buffer=120&loop=1`            | 출력 해상도(짧은 변)·저장 길이(초)를 정하고 시험 영상을 반복 재생 (긴 녹화의 저장 메모리·시간 측정용, `noise=1`과 함께 쓰면 비트레이트를 다 씀) |
 | `passive=1`                               | (`test/frame.html`) 최상위를 지원 사이트가 아닌 페이지처럼: 녹화·버튼 없이 iframe만 돕는다 (`window.__topConnects`)                                                          |

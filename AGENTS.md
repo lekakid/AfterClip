@@ -65,7 +65,7 @@ src/
   app/                 shot 스크린샷 · burst 연사 · save 저장·편집 창 · settings-flow 설정 창
   prefs/               sites 사이트 목록·동작 · defaults 기본값 · config GM 저장소
   link/                frames iframe ↔ 최상위 · tabs 다른 탭
-  record/              manager 녹화 관리 · replay-session 세션 · ring-buffer · detector
+  record/              manager 녹화 관리 · replay-session 세션 · ring-buffer · detector · guard 유료 콘텐츠 판별
   capture/             시계, 영상·소리 캡처
   encode/              H.264·AAC/Opus 인코더
   mux/                 mp4 먹싱 · pack 저장 정보

@@ -11,7 +11,7 @@ src/
   app/                 shot 스크린샷 · burst 연사 · save 저장·편집 창 · settings-flow 설정 창
   prefs/               sites 사이트 목록·동작 · defaults 기본값 · config GM 저장소
   link/                frames iframe ↔ 최상위 · tabs 다른 탭
-  record/              manager 녹화 관리 · replay-session 세션 · ring-buffer · detector
+  record/              manager 녹화 관리 · replay-session 세션 · ring-buffer · detector · guard 유료 콘텐츠 판별
   capture/             시계, 영상·소리 캡처
   encode/              H.264·AAC/Opus 인코더
   mux/                 mp4 먹싱 · pack 저장 정보
@@ -85,9 +85,15 @@ docs/                  개발 문서
 - `detector.js`: 처음 녹화할 video 찾기 (재생 중인 것 중 가장 큰 것, 없으면 그냥 가장 큰 것), 썸네일 미리보기 영상 판정 `isPreviewVideo` (링크 `<a>`·YouTube `ytd-video-preview` 안. 녹화 대상·버튼 줄·단축키에서 뺌)
 - `manager.js`: 녹화 관리
   - 사이트 켜고 끄기(`setEnabled`: 끄면 녹화·버퍼·대상을 비움), 녹화 켜기·끄기(`armed`, 수동 사이트는 꺼진 채 시작), 녹화 대상 video 선택
-  - 꺼져 있을 때 녹화 가능 여부 미리 확인(`probe`: DRM·프레임 한 장)
+  - 꺼져 있을 때 녹화 가능 여부 미리 확인(`probe`: DRM·유료 콘텐츠·프레임 한 장)
+  - 유료·멤버 전용 콘텐츠(`premium`: main.js가 이 프레임 사이트의 `guard.js` 판별 함수를 넘김, 설정 `blockPremium`): 대상이 해당하면 녹화 불가로 표시한다. 1초마다·저장과 편집 창을 열기 직전·설정이 바뀔 때 대상을 다시 판별해(`#recheck`), 새로 해당하면 녹화를 멈추고 세션·남긴 버퍼를 비우고(`onPremium` → app.js가 편집 창을 닫음), 빠지면 녹화 불가를 풀고 녹화를 켜 두었으면 다시 녹화한다. 이렇게 막은 것만 `premiumBlocked`에 적어 DRM·교차 출처 녹화 불가는 풀지 않는다. 스크린샷·연사는 `blockedReason(video)`(녹화 불가 이유 또는 유료 판별)로 막는다 (녹화 대상이 아닌 영상도 판별)
   - 중단하면 버퍼를 남김(`held`): 저장처럼 소리가 영상 끝까지 들어오길 최대 1초 기다려 끝을 맞춤(`ReplaySession.finish`). 저장하거나 다시 켜면 비움, 편집 창을 그냥 닫으면 남김
   - 편집 창에 넘길 녹화 잡기(`captureClip`), 소스 교체(loadstart) 시 버퍼 비우고 새 세션
+- `guard.js`: 유료·멤버 전용 콘텐츠 판별 (`premiumRule(사이트 id, { fetchJson })` → `(video, at = location) → 이유 | null`, 판별기가 없는 사이트는 null). 단서를 못 찾거나 오류가 나면 막지 않는다. 화면을 읽는 판별(YouTube)과 사이트 API를 읽는 판별(치지직·SOOP·Bilibili)이 있다. API 판별은 주소에서 영상 번호를 뽑아 키마다 한 번 받아 두고(`cached`: 다시보기 10분·라이브 1분, 실패하면 30초 뒤 다시, 최대 100개), 받는 동안·실패하면 막지 않으며 다시 받는 동안은 앞 결과를 쓴다. API는 main.js가 넘긴 `fetchJson`(GM_xmlhttpRequest, 쿠키 포함, 받을 곳은 머리글 `@connect`)으로 받는다. 사이트별 판별기 ([browser-notes.md](browser-notes.md) "유료 콘텐츠 표시")
+  - YouTube: 시청 페이지는 보이는 `ytd-watch-flexy`의 제목 줄(`ytd-watch-metadata`) 멤버십 배지(`.ytBadgeShapeMembership`, 예전 화면 `.badge-style-type-members-only`·`-first`), 쇼츠는 영상이 든 `ytd-reel-video-renderer`의 배지. 추천·검색 목록의 같은 배지는 보지 않는다. 영상이 `#movie_player`·`ytd-player` 밖이면 보지 않는다 ([browser-notes.md](browser-notes.md) "유료 콘텐츠 표시")
+  - 치지직(`naver`, `chzzk.naver.com`의 `/live/<채널>`·`/video/<번호>`): 라이브 상세(`service/v3/channels/<채널>/live-detail`)·다시보기 상세(`service/v3/videos/<번호>`)의 `membershipBenefitType`이 `MEMBER_ONLY`이거나 `paidProduct.paidProductId`가 있으면
+  - SOOP(`vod.sooplive.com`·`.co.kr`의 `/player/<번호>`): 다시보기 정보(`api.m.sooplive.com/station/video/a/view`, POST `nTitleNo`)의 `auth_no`가 107(구독)이거나 `is_ppv`면. 라이브는 판별하지 않는다
+  - Bilibili(`www.bilibili.com/video/<BV·av>`): 영상 정보(`x/web-interface/view`)의 `is_upower_exclusive`나 `rights.pay`·`ugc_pay`·`arc_pay`면
 - `replay-session.js`: video 하나에 대한 상시 녹화 세션
   - 시계·캡처·인코더·링 버퍼 연결, 상태
   - 녹화 가능 여부 미리 확인(`precheck`)·출력 크기(`outputSize`), 저장(mux/pack.js로 묶음)
@@ -150,8 +156,8 @@ docs/                  개발 문서
   - 키: Space 마우스 아래 사진 선택/해제, A 모두 선택/해제, C 마우스 아래 사진 복사(썸네일이나 큰 미리보기 위), Enter 저장, Esc 닫기(찍은 것은 버림). 방향키는 쓰지 않는다
   - 안내는 구분선 아래 두 줄(라벨 없음): 마우스 그림(설정 창 `mouseIcon`과 같은 크기)과 끌기 화살표, `Shift`+마우스, 사진 틀 위 커서 그림(크게 보기, C)
 - `settings.js`: 설정 창
-  - 탭: 일반(영상 위 버튼·사이트별 동작·사이트 추가/삭제)·녹화·스크린샷·단축키 (저장 버튼·스크린샷 버튼의 클릭·오른쪽 클릭 동작 포함. 누르는 쪽을 칠한 마우스 그림 | 동작 이름 두 줄 표와 맞바꾸기 단추로 보이고 고른다, `clickSwap`. 단추를 누르면 두 동작 글자가 서로의 칸으로 곧게 0.26초 옮겨 간 뒤 맞바뀐다. 움직임 줄이기 설정이면 바로 바꾼다)
-  - 모든 탭을 묶음으로 나눈다: 일반은 "표시 설정"(영상 위 버튼)과 "사이트별 동작", 녹화·스크린샷은 "동작 설정"(버튼 동작·디버그 모드·파일로도 저장·녹화 중 연사(켜면 경고 줄을 `collapsible`로 펼침)·셔터음 크기·연사 셔터음. 파일로도 저장을 켜면 스크린샷 동작 표의 복사 칸이 `클립보드 + PNG`로 바뀜)과 "저장 설정"(저장 길이·해상도·싱크 보정·캡쳐 시각 넣기·기준·파일 이름. 캡쳐 시각을 끄면 위치·기준 줄을 접어 숨김), 단축키는 "녹화"와 "스크린샷". 묶음 제목(`h3`)은 작은 흐린 글씨 뒤로 가는 선을 이어 경계를 보인다
+  - 탭: 일반(영상 위 버튼·유료 콘텐츠 보호·사이트별 동작·사이트 추가/삭제)·녹화·스크린샷·단축키 (저장 버튼·스크린샷 버튼의 클릭·오른쪽 클릭 동작 포함. 누르는 쪽을 칠한 마우스 그림 | 동작 이름 두 줄 표와 맞바꾸기 단추로 보이고 고른다, `clickSwap`. 단추를 누르면 두 동작 글자가 서로의 칸으로 곧게 0.26초 옮겨 간 뒤 맞바뀐다. 움직임 줄이기 설정이면 바로 바꾼다)
+  - 모든 탭을 묶음으로 나눈다: 일반은 "표시 설정"(영상 위 버튼), "콘텐츠 보호"(유료 콘텐츠 보호 스위치, `blockPremium`)와 "사이트별 동작", 녹화·스크린샷은 "동작 설정"(버튼 동작·디버그 모드·파일로도 저장·녹화 중 연사(켜면 경고 줄을 `collapsible`로 펼침)·셔터음 크기·연사 셔터음. 파일로도 저장을 켜면 스크린샷 동작 표의 복사 칸이 `클립보드 + PNG`로 바뀜)과 "저장 설정"(저장 길이·해상도·싱크 보정·캡쳐 시각 넣기·기준·파일 이름. 캡쳐 시각을 끄면 위치·기준 줄을 접어 숨김), 단축키는 "녹화"와 "스크린샷". 묶음 제목(`h3`)은 작은 흐린 글씨 뒤로 가는 선을 이어 경계를 보인다
   - 하위 옵션 묶음(`optionGroup`: 연사 → 녹화 중 연사·연사 셔터음, 캡쳐 시각 넣기 → 위치·기준): 부모가 켜지면 부모 줄과 하위 줄을 옅은 바탕(`--ac-group`)·테두리 상자로 묶고 하위 줄 위에 점선을 긋는다. 하위 줄은 들여 쓰지 않고 이름만 흐리게 한다. 꺼지면 상자는 투명해지고 하위 줄은 `collapsible`로 접혀, 위아래 간격이 보통 줄 사이와 같다 (상자의 음수 여백이 이웃 줄 여백과 겹치게 맞춤)
   - 켜고 끄는 항목(영상 위 버튼·위치 손잡이·디버그 모드·캡쳐 시각 넣기)은 모두 같은 스위치 모양(32×18, 글은 40px에서 시작)이다. 켜고 끌 때 손잡이가 미끄러지고 바탕색이 0.2초 동안 바뀐다 (`prefers-reduced-motion`이면 바로). 체크박스는 `role=switch`에 `appearance: none`으로 그리고, 캡쳐 시각 넣기는 단추 안 `.track`을 같은 CSS 규칙으로 그린다. 옆에는 상태 글자를 보인다: 영상 위 버튼·위치 손잡이는 표시/표시 안 함(켜도 마우스를 올렸을 때만 보이므로 "항상"이라 하지 않음), 나머지는 켜짐/꺼짐 (체크박스는 `switchLabel`이 `data-on`·`data-off`를 달고 `.state::before`로 CSS가 쓴다. "이 탭 기본값"처럼 코드로 `checked`를 바꿔도 맞음)
   - 캡쳐 시각 넣기(`stampPicker`): 켜고 끄는 스위치(`role=switch`, "캡쳐 시각 넣기" 줄)와 16:9 영상 틀(196×110, 하위 줄 "캡쳐 시각 위치". 옆에 고른 구석 이름)을 따로 돌려준다. 틀의 4분의 1 칸이 각각 그 구석을 고르는 단추이고, 구석마다 카메라 화면 같은 ㄱ자 표시를 둔다 (고른 구석은 굵고 강조색, 그 자리에 기준에 맞는 예시 시각). 위치·기준 줄은 켰을 때만 펼쳐 보인다 (`collapsible`: grid 행 0fr ↔ 1fr + 흐려짐, 0.2초. 창을 처음 그릴 때는 움직이지 않고, `prefers-reduced-motion`이면 바로 바뀜). 다시 켜면 마지막으로 고른 구석(처음이면 오른쪽 아래)으로 돌아간다. 저장 값은 그대로 `screenshotStamp`(빈 값이면 끔). 기준은 드롭다운. 틀 너비는 날짜가 든 가장 긴 예시도 틀 안에 들어가게 정했다

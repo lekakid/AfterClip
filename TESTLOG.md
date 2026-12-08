@@ -2,6 +2,17 @@
 
 브라우저 동작과 이후에도 되풀이될 수 있는 현상의 근거 수치만 남긴다. 결론은 [docs/browser-notes.md](docs/browser-notes.md)에 있다. 새 기록은 위에 붙이고, 기준은 [AGENTS.md](AGENTS.md) "문서 갱신".
 
+## 2026-12-07 사이트별 유료 콘텐츠 값 (Tampermonkey 시험 Chrome 158.0.8127.108·Firefox, 로그인 안 함)
+- 치지직: 인기 라이브 50개 채널의 다시보기 상세 254개 `membershipBenefitType` 모두 `NONE`, `paidProduct` 모두 null, `paidPromotion` true 13개. 인기 200개 채널 다시보기 목록 12,213개 중 `paidProductId`가 있는 것 0개
+- SOOP: 방송국 29곳 다시보기 목록 3,139개 `authNo` 101: 2,984개, 107: 155개. 107 중 성인 등급(`grade` 19) 107개, 일반 등급 48개. `paidPpv` 모두 false. 107 다시보기(213827793)를 열면 "구독 플러스 전용" 안내, `videoWidth` 0
+- `guard.js`를 사이트 페이지에서 돌린 판별: SOOP 107 두 개 해당, 101 아님. 치지직 다시보기·라이브 아님. Bilibili는 쿠키 없이 412, 쿠키를 실으면 아님
+- Tampermonkey(`GM_xmlhttpRequest`, `@connect`)로 받은 판별: 치지직·SOOP(`vod.sooplive.com`)·Bilibili 일반 영상 모두 아님 (Chrome·Firefox 같음)
+
+## 2026-12-07 YouTube 멤버십 배지 (Tampermonkey 시험 Chrome 158.0.8127.108, 로그인하지 않은 한국어 YouTube, 멤버 전용 영상 `Ptwes6RezmQ`)
+- 시청 페이지: `badge-shape.ytBadgeShapeHost.ytBadgeShapeMembership.ytBadgeShapeModern`(글자 "회원 전용") 2개. `ytd-watch-metadata` 제목 줄 1개, `ytd-video-primary-info-renderer` 1개. `#movie_player video`의 `videoWidth` 0 (재생 안 됨)
+- 채널 멤버십 탭 목록 칸: `badge-shape…ytBadgeShapeCommerce` (`yt-lockup-view-model` 안). `guard.js` 판별: 멤버 전용 시청 페이지 해당, 일반 영상(`aqz-KE-bpKQ`)·채널 멤버십 탭 해당 없음
+- 페이지 안 이동 0.5초마다 판별: 멤버십 탭 → 멤버 영상 0.5초 해당 없음, 1초부터 해당. 멤버 영상 → 추천 영상 1초까지 해당(앞 영상 배지), 1.5초부터 해당 없음
+
 ## 2026-12-07 연사와 녹화 (puppeteer, Chrome, `test/replay.html?ui=1&src=1080&record=60`, 720p 녹화 중 Ctrl+S 길게 누르기)
 - 연사 4초(30장, 1080p 원본 PNG)를 녹화 중 두 번 → 그 구간 영상 빈 구간·삐 소리 간격 이상 없음, capturedFps 29.4 (연사 없이 같은 조작 29.4)
 - 고르는 창을 처음 띄운 순간 영상 패킷 빈 구간 0.21초 (연사 없이 같은 순서로 창만 처음 띄워도 0.17초). 두 번째부터는 없음. MP4로 묶으면 앞 프레임이 늘어나 빈 구간 0

@@ -38,7 +38,7 @@ export function createShots({ manager, getConfig, overlay, download, remoteCopy 
    */
   function grab(video, raw, format = 'png') {
     if (!video) throw new Error('영상이 없음');
-    const reason = manager.failed.get(video);
+    const reason = manager.blockedReason(video);
     if (reason) throw new Error(`이 영상은 녹화할 수 없음 - ${reason}`);
     const { screenshotStamp: stamp, screenshotStampSource: stampSource } = getConfig();
     const shot = captureFrame(video, { raw, format, stamp, stampSource });

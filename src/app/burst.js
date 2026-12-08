@@ -41,7 +41,7 @@ export function createBursts({ manager, getConfig, download, remotePicker }) {
    */
   function start(video, { onCount = () => {}, onEnd = () => {}, silent = false } = {}) {
     if (active || isBurstOpen()) return null;
-    const reason = video && manager.failed.get(video);
+    const reason = manager.blockedReason(video);
     if (!video || reason) {
       toast(`연사 실패: ${reason ? `이 영상은 녹화할 수 없음 - ${reason}` : '영상이 없음'}`, { error: true });
       return null;

@@ -2,6 +2,7 @@
 import { Output, Mp4OutputFormat, BufferTarget, CanvasSource, AudioBufferSource, Input, BlobSource, ALL_FORMATS, VideoSampleSink, canEncodeAudio } from 'mediabunny';
 import { ReplaySession } from '../src/record/replay-session.js';
 import { ReplayManager } from '../src/record/manager.js';
+import { clearPremiumCache, premiumRule } from '../src/record/guard.js';
 import { inspectMp4 } from '../src/output/diagnose.js';
 import { DEFAULTS } from '../src/prefs/defaults.js';
 import { createApp } from '../src/app.js';
@@ -179,6 +180,22 @@ $('start').onclick = async () => {
       }]);
       await video.setMediaKeys(await access.createMediaKeys());
     }
+    // ?premium=1 : 영상을 YouTube 시청 페이지 구조(ytd-watch-flexy > #movie_player, 제목 줄 ytd-watch-metadata)에 넣고
+    //   멤버 전용 배지를 단다 (guard.js의 YouTube 판별을 그대로 씀). window.__premium(false)로 배지를 떼고 true로 다시 단다
+    //   (영상을 바꾸지 않고 배지만 바뀌는 SPA 이동 흉내). premium=0이면 배지 없이 시작
+    if (params.has('premium')) {
+      const flexy = document.createElement('ytd-watch-flexy');
+      const player = Object.assign(document.createElement('div'), { id: 'movie_player' });
+      const meta = document.createElement('ytd-watch-metadata');
+      video.replaceWith(flexy);
+      player.append(video);
+      flexy.append(player, meta);
+      window.__premium = (on) => {
+        meta.replaceChildren();
+        if (on) meta.append(Object.assign(document.createElement('badge-shape'), { className: 'ytBadgeShapeHost ytBadgeShapeMembership', textContent: '회원 전용' }));
+      };
+      window.__premium(params.get('premium') !== '0');
+    }
     if (params.has('cross')) {
       // ?cross=1 : 개발 서버(/__clip)에 올린 뒤 다른 출처(localhost ↔ 127.0.0.1)에서 불러온다 → 교차 출처 영상
       await fetch('/__clip', { method: 'PUT', body: clip });
@@ -216,7 +233,25 @@ $('start').onclick = async () => {
     }
     // ?manager=1 : 실제 스크립트처럼 ReplayManager가 대상 선택·소스 교체를 처리
     //   &mode=manual : 수동 사이트처럼 녹화 대기로 시작 (영상 위 시작 버튼이나 window.__app.toggle()로 켬). 기본은 자동
-    const manager = params.has('manager') ? new ReplayManager({ getConfig: () => cfg, mode: params.get('mode') ?? 'auto' }) : null;
+    // ?premiumApi=MEMBER_ONLY : 사이트 API로 판별하는 사이트 흉내 (치지직 다시보기 주소로 판별, API 응답은 흉내 냄. 300ms 뒤 응답).
+    //   window.__premiumApi('NONE')로 응답 값을 바꾸고 받아 둔 결과를 비운다 (다음 판별 때 다시 받음). window.__premiumApiCalls: 받은 횟수
+    let premium = params.has('premium') ? premiumRule('youtube') : null;
+    if (params.has('premiumApi')) {
+      let type = params.get('premiumApi');
+      window.__premiumApiCalls = 0;
+      window.__premiumApi = (next) => {
+        type = next;
+        clearPremiumCache();
+      };
+      const fetchJson = () => new Promise((resolve) => {
+        window.__premiumApiCalls++;
+        setTimeout(() => resolve({ content: { membershipBenefitType: type, paidProduct: null } }), 300);
+      });
+      const rule = premiumRule('naver', { fetchJson });
+      const at = new URL('https://chzzk.naver.com/video/1');
+      premium = (v) => rule(v, at);
+    }
+    const manager = params.has('manager') ? new ReplayManager({ getConfig: () => cfg, mode: params.get('mode') ?? 'auto', premium }) : null;
     let direct = null;
     let frameBridge = null;
     if (manager) {

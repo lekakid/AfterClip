@@ -39,6 +39,7 @@ Firefox 소리 파이프라인을 캡처 트랙 → MediaRecorder로 정한 이�
 - **Firefox `new VideoFrame(video).timestamp`는 재생 위치와 무관한 값이다** (수 초씩 차이). 쓰지 않는다.
 - **교차 출처 영상은 `new VideoFrame(video)` 한 장만 만들어 봐도 `SecurityError`가 난다** (Chrome·Firefox 160). 녹화를 켜기 전 녹화 가능 여부 확인(`manager.js` `probe`)에 쓴다.
 - **1080p 하드웨어 H.264(`avc1.640033`)는 설정 비트레이트를 거의 그대로 따른다** (8Mbps 설정 → 실측 7.83Mbps).
+- **Chrome 하드웨어 H.264 인코더는 `bitrate ÷ framerate`를 프레임당 비트로 쓴다** (실제 들어오는 fps를 보지 않음). framerate 60에 30fps를 넣으면 실제 비트레이트가 목표의 절반이 되고, 화질은 framerate 60·비트레이트 2배와 같다. 영상이 너무 복잡하면 화질을 최저까지 내려도 목표를 넘겨 쓰고(6Mbps 목표에 약 15Mbps), 그때는 framerate와 관계없이 크기·화질이 같다 (TESTLOG 2026-12-12).
 - **Firefox(160) H.264 인코더의 avcC(`decoderConfig.description`)는 깨져 있다**: SPS·PPS 앞에 NAL 헤더 바이트가 한 번 더 붙고(`67 67 64 …`, `68 68 ce …`) 예약 비트가 0이다. Firefox 디코더는 그래도 풀지만 Windows 탐색기(Media Foundation)는 영상을 34×4294967286·코덱 `avc1` GUID로 보여 준다. 키프레임마다 정상 SPS·PPS가 함께 들어 있어 `encode/avcc.js`가 그것으로 avcC를 다시 만든다 (Chrome은 키프레임에 SPS·PPS가 없어 받은 avcC를 그대로 씀).
 - **Firefox H.264 인코더는 B-프레임을 쓰고**, GOP 경계에서 시각이 어긋난다: 앞 GOP의 마지막 프레임이 다음 키프레임보다 늦거나(최대 49ms), 새 GOP의 프레임이 앞 GOP 끝보다 이르다(약 7ms). Mediabunny는 키 패킷이 지금까지의 최대 시각보다, 일반 패킷이 자기 GOP 이전의 최대 시각보다 작으면 저장을 거부한다 → `mux/mp4.js`의 `alignGops`가 해당 프레임만 1µs 간격으로 옮긴다 (뒤 영상 전체를 밀면 보정이 쌓인다).
 

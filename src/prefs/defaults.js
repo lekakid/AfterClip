@@ -133,7 +133,7 @@ function num(value, key, { min = -Infinity, max = Infinity, int = false, positiv
   return Math.min(max, Math.max(min, v));
 }
 
-// 자동 비트레이트 기준: 720p(1280x720)에서 6Mbps. 30/60fps 모두 무난한 값 (30초 ≈ 23MB)
+// 자동 비트레이트 기준: 720p(1280x720)에서 6Mbps (60fps 원본 30초 ≈ 23MB). 인코더 framerate가 늘 60이라 30fps 원본은 실제로 약 절반
 const BASE_BITRATE = 6_000_000;
 const BASE_PIXELS = 1280 * 720;
 

@@ -14,7 +14,7 @@ function sameBytes(a, b) {
 }
 
 /** 해당 해상도에서 쓸 수 있는 첫 H.264 설정을 고른다. 없으면 null */
-export async function pickAvcConfig({ width, height, bitrate = 6e6, framerate = 30 }) {
+export async function pickAvcConfig({ width, height, bitrate = 6e6, framerate = 60 }) {
   for (const codec of AVC_CANDIDATES) {
     for (const hardwareAcceleration of ['prefer-hardware', 'no-preference']) {
       // latencyMode를 모르는 환경(일부 Firefox 인코더)도 있으므로 빼고 한 번 더 본다
@@ -108,26 +108,6 @@ export class AvcEncoder {
     }
     this.encoder.encode(frame, { keyFrame });
     this.stats.encoded++;
-  }
-
-  /**
-   * 새 설정으로 인코더를 새로 만든다 (framerate 보정용). 첫 프레임은 키프레임이 된다.
-   * configure()로 다시 설정하면 Chrome 하드웨어 인코더가 바뀐 framerate를 비트 배분에 반영하지 않아서
-   * (처음 설정한 framerate를 계속 씀, YouTube에서 확인) 닫고 새로 만든다.
-   * 이전 인코더에 남아 있던 프레임 몇 장(최대 maxQueue)은 버려진다.
-   */
-  reconfigure(config) {
-    if (this.reclaimed) {
-      this.config = config; // 다음 프레임 때 새 설정으로 만든다
-      return;
-    }
-    if (this.encoder.state !== 'configured') return;
-    this.config = config;
-    const old = this.encoder;
-    this.stats.dropped += old.encodeQueueSize;
-    this.encoder = this.#create(config);
-    old.close();
-    this.forceKeyFromUs = -Infinity;
   }
 
   /** 회수된 인코더를 같은 설정으로 새로 만든다. 첫 프레임은 키프레임이고, 이전 녹화는 onRevive에서 버린다 */

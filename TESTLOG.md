@@ -2,6 +2,13 @@
 
 브라우저 동작과 이후에도 되풀이될 수 있는 현상의 근거 수치만 남긴다. 결론은 [docs/browser-notes.md](docs/browser-notes.md)에 있다. 새 기록은 위에 붙이고, 기준은 [AGENTS.md](AGENTS.md) "문서 갱신".
 
+## 2026-12-12 하드웨어 인코더 framerate와 비트레이트·화질 (Chrome 159.0.8154.58, `avc1.640033` prefer-hardware, 1280x720 출력·목표 6Mbps)
+- 실제 녹화 (`test/replay.html?noise=1&record=20`, 30fps 원본, 인코더 framerate 30 / 60): 노이즈 세기 10%·25%(720p 원본, 회색 바탕에 노이즈 진폭을 줄여 임시로 만든 영상) 6.30 / 3.16Mbps, 6.36 / 3.16Mbps. 360p 원본 노이즈 100% 6.44 / 6.09Mbps, 720p 원본 노이즈 100% 14.56 / 14.45Mbps (목표 초과). 60fps 원본·framerate 60: 360p 노이즈 100% 11.93Mbps, 720p 노이즈 100% 28.62Mbps
+- 같은 프레임 인코딩 화질 (720p 30fps 노이즈 원본 10초를 실시간 속도로 넣고 디코딩해 원본과 휘도 PSNR, 30장): framerate 30·6Mbps / 60·6Mbps / 60·12Mbps
+  - 노이즈 10%: 6.35 / 3.25 / 6.54Mbps, 46.80 / 44.38 / 46.86dB
+  - 노이즈 25%: 6.40 / 3.20 / 6.58Mbps, 41.02 / 38.13 / 41.15dB (가장 나쁜 장 39.88 / 37.23 / 40.67dB)
+  - 노이즈 100%: 14.97 / 14.57 / 15.08Mbps, 21.22 / 21.11 / 21.22dB
+
 ## 2026-12-07 사이트별 유료 콘텐츠 값 (Tampermonkey 시험 Chrome 158.0.8127.108·Firefox, 로그인 안 함)
 - 치지직: 인기 라이브 50개 채널의 다시보기 상세 254개 `membershipBenefitType` 모두 `NONE`, `paidProduct` 모두 null, `paidPromotion` true 13개. 인기 200개 채널 다시보기 목록 12,213개 중 `paidProductId`가 있는 것 0개
 - SOOP: 방송국 29곳 다시보기 목록 3,139개 `authNo` 101: 2,984개, 107: 155개. 107 중 성인 등급(`grade` 19) 107개, 일반 등급 48개. `paidPpv` 모두 false. 107 다시보기(213827793)를 열면 "구독 플러스 전용" 안내, `videoWidth` 0
@@ -111,4 +118,4 @@
 - 중단할 때 소리가 영상 끝까지 들어오길 기다린 시간: Chrome 약 120ms, Firefox 약 200ms. 기다리면 소리 끝이 영상 끝과 20ms 안
 
 ## 날짜 미상 (초기) 인코더 비트레이트
-- YouTube 1080p60, 6Mbps 설정에서 5.48Mbps (= 6 × 56.3/60, framerate 60으로 올린 뒤)
+- YouTube 1080p60, 6Mbps 설정에서 5.48Mbps (= 6 × 56.3/60, 인코더 framerate 60)

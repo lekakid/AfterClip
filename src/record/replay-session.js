@@ -90,10 +90,9 @@ export class ReplaySession {
     // 줄이거나 키우는 것은 인코더가 한다. 녹화 중에 원본 해상도가 바뀌어도 출력 크기는 그대로다 (비율이 바뀌면 늘어남).
     ({ width: this.width, height: this.height } = outputSize(video.videoWidth, video.videoHeight, cfg.outputShortSide));
     this.sourceSize = `${video.videoWidth}x${video.videoHeight}`;
-    // 하드웨어 인코더는 framerate로 프레임당 비트를 정하므로 실제와 다르면 비트레이트가 그 비율만큼 어긋난다.
-    // 30으로 시작하고, 실제로 더 많이 받으면 #watchFps()가 60으로 올린다 (내리지는 않는다).
-    this.fps = cfg.initialFps ?? 30; // initialFps: 시험용
-    this.fpsChanges = 0;
+    // 인코더 framerate는 원본과 관계없이 늘 60이다. 하드웨어 인코더는 framerate로 프레임당 비트를 정하므로
+    // 원본이 60fps보다 적으면 실제 비트레이트가 그 비율만큼 낮아진다 (30fps 원본 → 약 절반).
+    this.fps = 60;
     // 비트레이트는 출력 크기에 맞춰 정한다 (720p 6Mbps 기준)
     this.bitrate = autoBitrate(this.width, this.height);
     const config = await pickAvcConfig({ width: this.width, height: this.height, bitrate: this.bitrate, framerate: this.fps });
@@ -122,7 +121,6 @@ export class ReplaySession {
     this.videoSource = new VideoFrameSource(video, this.clock, {
       onFrame: (f) => {
         this.videoEncoder.encode(f);
-        this.#watchFps(f.timestamp);
       },
       onError: (e) => this.#fatal(e),
     });
@@ -323,8 +321,7 @@ export class ReplaySession {
       state: this.state,
       size: `${this.width}x${this.height}`,
       bitrateMbps: this.bitrate ? this.bitrate / 1e6 : null, // 인코더에 준 목표 비트레이트
-      fps: this.fps ?? null, // 인코더에 준 framerate (30으로 시작, 더 많이 받으면 60)
-      fpsChanges: this.fpsChanges ?? 0, // 녹화 중 framerate를 올린 횟수 (0 또는 1)
+      fps: this.fps ?? null, // 인코더에 준 framerate (늘 60)
       // 버퍼에 실제로 담긴 fps. fps와 크게 다르면 actualMbps가 그 비율만큼 어긋난다
       frameVia: this.videoSource ? { ...this.videoSource.via } : null, // 새 프레임을 안 경로별 수 (Firefox raf, 그 밖 rvfc)
       capturedFps: dur > 0 ? +(this.buffer.gops.reduce((n, g) => n + g.packets.length, 0) / dur).toFixed(1) : 0,
@@ -400,30 +397,6 @@ export class ReplaySession {
     if (d.waitingGesture) return issue('소리 녹화는 페이지를 한 번 클릭하거나 키를 누른 뒤에 시작됨 (브라우저 자동 재생 정책)');
     if (!audioConfig) return issue(d.attached ? '소리 데이터가 아직 들어오지 않음' : '영상에 소리 트랙이 없음');
     return { issue: null, silent: d.recentPeak === 0 };
-  }
-
-  /**
-   * 최근 1.5초 동안 실제로 받은 fps를 0.5초마다 확인해, framerate보다 20% 넘게 많이 받으면
-   * framerate를 60으로 올려 인코더를 다시 설정한다. 받는 fps는 페이지가 바쁘면 아래로만 흔들리므로
-   * (프레임 콜백은 새 프레임이 나올 때만 불린다) 한 번 올리면 내리지 않는다.
-   * 타임스탬프는 재생 시계 기준이라 일시정지·멈춤 구간은 셈에 들어가지 않는다.
-   */
-  #watchFps(tsUs) {
-    if (this.fps >= 60) return;
-    const w = (this.fpsWindow ??= []);
-    w.push(tsUs);
-    while (w[0] < tsUs - 1.5e6) w.shift();
-    if (tsUs - (this.lastFpsCheckUs ?? -Infinity) < 0.5e6) return;
-    this.lastFpsCheckUs = tsUs;
-    if (tsUs - w[0] < 1.2e6) return;
-    const fps = (w.length - 1) / ((tsUs - w[0]) / 1e6);
-    if (fps <= this.fps * 1.2) return;
-    this.fpsChanges++;
-    console.log(TAG, `받는 fps ${fps.toFixed(1)} → framerate ${this.fps} → 60, 인코더 다시 설정`);
-    this.fps = 60;
-    this.fpsWindow = null;
-    this.encoderConfig = { ...this.encoderConfig, framerate: 60 };
-    this.videoEncoder.reconfigure(this.encoderConfig);
   }
 
   /**

@@ -1,6 +1,6 @@
 import { createLayer, el } from './layer.js';
 import { hotkeyLabel } from './hotkey.js';
-import { visibleRect } from './pointer.js';
+import { visibleRect, coveredAt } from './pointer.js';
 import { isPreviewVideo } from '../record/detector.js';
 import { BURST_HOLD_MS, BURST_MAX_MS } from '../app/burst.js';
 import CSS from './overlay.css?inline';
@@ -512,7 +512,7 @@ export class Overlay {
     let bestArea = Infinity;
     for (const v of new Set([target, ...document.querySelectorAll('video')])) {
       const r = this.#rectOf(v);
-      if (!r || !inside(r, x, y) || isPreviewVideo(v)) continue;
+      if (!r || !inside(r, x, y) || isPreviewVideo(v) || coveredAt(v, x, y)) continue;
       const area = r.width * r.height;
       if (area < bestArea) [best, bestArea] = [v, area];
     }
@@ -553,8 +553,9 @@ export class Overlay {
     const rect = this.#rectOf(video);
     const keep = this.saving || this.hovered || this.drag || this.burst;
     const idle = !keep && performance.now() - this.lastMove > HIDE_MS;
-    // 스크롤 등으로 영상이 마우스 아래에서 빠진 경우도 숨긴다
-    const away = !keep && (!this.pointer || !rect || !inside(rect, this.pointer.x, this.pointer.y));
+    // 스크롤 등으로 영상이 마우스 아래에서 빠지거나 페이지의 창·메뉴가 마우스 자리를 덮은 경우도 숨긴다
+    const p = this.pointer;
+    const away = !keep && (!p || !rect || !inside(rect, p.x, p.y) || coveredAt(video, p.x, p.y));
     if (!rect || idle || away || !this.enabled || this.isBlocked()) return this.#hide();
 
     const isTarget = video === this.getTarget();
